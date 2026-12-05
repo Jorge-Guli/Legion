@@ -1,0 +1,85 @@
+import type { AgentProfile, AgentProvider } from '@legion/shared';
+
+export interface RunRequest {
+  agent: AgentProfile;
+  prompt: string;
+  cwd: string;
+  externalSessionId?: string | null;
+  mcpConfigPath?: string | null;
+  mcpUrl?: string | null;
+  apiKey?: string | null;
+  permissionMode?: 'plan' | 'acceptEdits';
+  signal?: AbortSignal;
+}
+
+export interface RunResult {
+  text: string;
+  externalSessionId: string | null;
+  exitCode: number;
+  rateLimited: boolean;
+  errorMessage: string | null;
+  rawOutput: string;
+}
+
+export interface CommandSpec {
+  command: string;
+  args: string[];
+  env: Record<string, string | undefined>;
+}
+
+export interface AgentAdapter {
+  readonly provider: AgentProvider;
+  buildCommand(req: RunRequest): CommandSpec;
+  parseOutput(stdout: string, stderr: string, exitCode: number, fallbackSessionId?: string | null): RunResult;
+  run(req: RunRequest): Promise<RunResult>;
+}
+
+const RATE_LIMIT_PATTERNS = [
+  /\b429\b/i,
+  /rate[_\s-]?limit/i,
+  /quota\s*(exceeded|exhausted|limit)/i,
+  /usage\s*limit/i,
+  /limit\s*reached/i,
+  /too\s+many\s+requests/i,
+  /resource[_\s-]?exhausted/i,
+  /overloaded_error/i,
+  /try\s+again\s+in\s+\d+/i,
+];
+
+export function isRateLimitText(text: string): boolean {
+  if (!text) return false;
+  return RATE_LIMIT_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+export function extractJsonRecords(raw: string): Record<string, unknown>[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+
+  // Try whole stdout as single JSON object or array
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (Array.isArray(parsed)) {
+      return parsed.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'));
+    }
+    if (parsed && typeof parsed === 'object') {
+      return [parsed as Record<string, unknown>];
+    }
+  } catch {
+    // Fall through to NDJSON parsing
+  }
+
+  const records: Record<string, unknown>[] = [];
+  for (const line of trimmed.split(/\r?\n/)) {
+    const lineTrimmed = line.trim();
+    if (!lineTrimmed.startsWith('{')) continue;
+    try {
+      const obj = JSON.parse(lineTrimmed) as unknown;
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        records.push(obj as Record<string, unknown>);
+      }
+    } catch {
+      // Skip non-JSON diagnostic lines
+    }
+  }
+  return records;
+}

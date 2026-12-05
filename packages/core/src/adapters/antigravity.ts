@@ -1,0 +1,54 @@
+import { executeCliAdapter, extractSessionIdFromRecords, extractTextFromRecords } from './cli-base.js';
+import { resolveExecutable } from './discovery.js';
+import { extractJsonRecords, isRateLimitText, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
+
+export class AntigravityAdapter implements AgentAdapter {
+  readonly provider = 'antigravity' as const;
+
+  constructor(private readonly executableOverride?: string) {}
+
+  buildCommand(req: RunRequest): CommandSpec {
+    const command = this.executableOverride || resolveExecutable('antigravity') || 'agy';
+    const args: string[] = ['-p', req.prompt, '--output-format', 'json'];
+
+    if (req.externalSessionId) {
+      args.push('--conversation', req.externalSessionId);
+    }
+    if (req.agent.model) {
+      args.push('--model', req.agent.model);
+    }
+    if (req.permissionMode === 'plan') {
+      args.push('--mode', 'plan');
+    } else if (req.permissionMode === 'acceptEdits') {
+      args.push('--mode', 'accept-edits');
+    }
+
+    return {
+      command,
+      args,
+      env: {},
+    };
+  }
+
+  parseOutput(stdout: string, stderr: string, exitCode: number, fallbackSessionId?: string | null): RunResult {
+    const records = extractJsonRecords(stdout);
+    const sessionId = extractSessionIdFromRecords(records, fallbackSessionId);
+    const text = extractTextFromRecords(records) || stdout.trim();
+    const combined = `${stdout}\n${stderr}`;
+    const rateLimited = isRateLimitText(combined);
+    const errorMessage = exitCode !== 0 || rateLimited ? stderr.trim() || text || `agy exited with code ${exitCode}` : null;
+
+    return {
+      text,
+      externalSessionId: sessionId,
+      exitCode,
+      rateLimited,
+      errorMessage,
+      rawOutput: combined.trim(),
+    };
+  }
+
+  run(req: RunRequest): Promise<RunResult> {
+    return executeCliAdapter(this, req);
+  }
+}

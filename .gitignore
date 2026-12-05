@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+.vite/
+*.db
+*.db-wal
+*.db-shm
+.legion-wt/
+.env
+.env.local
+coverage/
+*.log

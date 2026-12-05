@@ -1,0 +1,279 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import {
+  ANTIGRAVITY_FALLBACK_MODELS,
+  CLAUDE_DEFAULT_MODELS,
+  type CliInfo,
+  type CliModelOption,
+} from '@legion/shared';
+
+function findInPath(names: string[]): string | null {
+  const locator = process.platform === 'win32' ? 'where.exe' : 'which';
+  for (const name of names) {
+    const res = spawnSync(locator, [name], { encoding: 'utf8', windowsHide: true });
+    if (res.status === 0 && res.stdout) {
+      const candidates = res.stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const exe = candidates.find((c) => c.toLowerCase().endsWith('.exe'));
+      if (exe && existsSync(exe)) return exe;
+      const first = candidates[0];
+      if (first && existsSync(first)) return first;
+    }
+  }
+  return null;
+}
+
+export function resolveExecutable(provider: 'antigravity' | 'claude' | 'opencode'): string | null {
+  if (provider === 'antigravity') {
+    const found = findInPath(['agy.exe', 'agy']);
+    if (found) return found;
+    if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+      const fallback = join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe');
+      if (existsSync(fallback)) return fallback;
+    }
+    return null;
+  }
+
+  if (provider === 'claude') {
+    const found = findInPath(['claude.exe', 'claude']);
+    if (found) return found;
+    if (process.platform === 'win32' && process.env.USERPROFILE) {
+      const fallback = join(process.env.USERPROFILE, '.local', 'bin', 'claude.exe');
+      if (existsSync(fallback)) return fallback;
+    }
+    return null;
+  }
+
+  // opencode: on Windows, npm installs opencode.ps1/opencode.cmd wrapper + native opencode.exe inside node_modules
+  if (process.platform === 'win32') {
+    const npmCmd = findInPath(['opencode.cmd', 'opencode.ps1', 'opencode']);
+    if (npmCmd) {
+      const binDir = dirname(npmCmd);
+      const nativeExe = join(binDir, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe');
+      if (existsSync(nativeExe)) return nativeExe;
+      return npmCmd;
+    }
+    if (process.env.APPDATA) {
+      const nativeExe = join(process.env.APPDATA, 'npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe');
+      if (existsSync(nativeExe)) return nativeExe;
+    }
+    return null;
+  }
+
+  return findInPath(['opencode']);
+}
+
+function getVersion(executablePath: string): string | null {
+  const isScript = /\.(cmd|bat|ps1)$/i.test(executablePath);
+  const res = spawnSync(executablePath, ['--version'], {
+    encoding: 'utf8',
+    timeout: 5000,
+    windowsHide: true,
+    shell: isScript,
+  });
+  if (res.status !== 0) return null;
+  const line = (res.stdout || res.stderr || '').trim().split(/\r?\n/)[0];
+  return line || null;
+}
+
+export function detectInstalledClis(): CliInfo[] {
+  const providers: Array<'antigravity' | 'claude' | 'opencode'> = ['antigravity', 'claude', 'opencode'];
+  return providers.map((provider) => {
+    const executablePath = resolveExecutable(provider);
+    if (!executablePath) {
+      return { provider, installed: false, executablePath: null, version: null };
+    }
+    const version = getVersion(executablePath);
+    return { provider, installed: true, executablePath, version };
+  });
+}
+
+export function parseAgyModelsOutput(stdout: string): CliModelOption[] {
+  const seen = new Set<string>();
+  const models: CliModelOption[] = [];
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const tabIdx = line.indexOf('\t');
+    if (tabIdx <= 0) continue;
+    const id = line.slice(0, tabIdx).trim();
+    const label = line.slice(tabIdx + 1).trim() || id;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    models.push({ id, label });
+  }
+  return models;
+}
+
+const OPENCODE_FALLBACK_MODELS: CliModelOption[] = [
+  { id: 'auto', label: 'Auto (Free Pool / Failover)' },
+  { id: 'opencode/deepseek-v4-pro', label: 'opencode/deepseek-v4-pro' },
+  { id: 'opencode/deepseek-v4.1-flash-free', label: 'opencode/deepseek-v4.1-flash-free' },
+  { id: 'opencode/deepseek-v4.1-flash', label: 'opencode/deepseek-v4.1-flash' },
+  { id: 'opencode/big-pickle', label: 'opencode/big-pickle' },
+];
+
+export function parseOpenCodeModelsOutput(stdout: string): CliModelOption[] {
+  const seen = new Set<string>();
+  const models: CliModelOption[] = [];
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || !line.includes('/') || /\s/.test(line)) continue;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    models.push({ id: line, label: line });
+  }
+  return models;
+}
+
+const CLI_MODELS_CACHE_TTL_MS = 5 * 60_000;
+let agyModelsCache: { models: CliModelOption[]; live: boolean; expiresAt: number } | null = null;
+let opencodeModelsCache: { models: CliModelOption[]; live: boolean; expiresAt: number } | null = null;
+
+export async function listCliModels(
+  provider: 'antigravity' | 'claude' | 'opencode',
+  opts?: { refresh?: boolean }
+): Promise<{ models: CliModelOption[]; live: boolean }> {
+  if (provider === 'claude') {
+    return { models: CLAUDE_DEFAULT_MODELS, live: false };
+  }
+
+  const now = Date.now();
+  if (provider === 'opencode') {
+    if (!opts?.refresh && opencodeModelsCache && opencodeModelsCache.expiresAt > now) {
+      return { models: opencodeModelsCache.models, live: opencodeModelsCache.live };
+    }
+    const ocExe = resolveExecutable('opencode');
+    if (ocExe) {
+      try {
+        const out = await spawnCommand(ocExe, ['models'], {
+          cwd: process.cwd(),
+          timeoutMs: 10_000,
+        });
+        const parsed = parseOpenCodeModelsOutput(out.stdout);
+        if (parsed.length > 0) {
+          const prioritized = parsed
+            .filter(
+              (m) =>
+                m.id.startsWith('deepseek/') ||
+                m.id.startsWith('opencode/') ||
+                m.id.startsWith('ollama/')
+            )
+            .slice(0, 40);
+          const merged = [
+            { id: 'auto', label: 'Auto (Free Pool / Failover)' },
+            ...(prioritized.length > 0 ? prioritized : parsed.slice(0, 40)),
+          ];
+          opencodeModelsCache = { models: merged, live: true, expiresAt: now + CLI_MODELS_CACHE_TTL_MS };
+          return { models: merged, live: true };
+        }
+      } catch {
+        // Fall back to curated OpenCode list
+      }
+    }
+    opencodeModelsCache = { models: OPENCODE_FALLBACK_MODELS, live: false, expiresAt: now + 30_000 };
+    return { models: OPENCODE_FALLBACK_MODELS, live: false };
+  }
+
+  if (!opts?.refresh && agyModelsCache && agyModelsCache.expiresAt > now) {
+    return { models: agyModelsCache.models, live: agyModelsCache.live };
+  }
+
+  const executable = resolveExecutable('antigravity');
+  if (!executable) {
+    return { models: ANTIGRAVITY_FALLBACK_MODELS, live: false };
+  }
+
+  try {
+    const out = await spawnCommand(executable, ['models'], {
+      cwd: process.cwd(),
+      timeoutMs: 10_000,
+    });
+    const parsed = parseAgyModelsOutput(out.stdout);
+    if (parsed.length > 0) {
+      agyModelsCache = { models: parsed, live: true, expiresAt: now + CLI_MODELS_CACHE_TTL_MS };
+      return { models: parsed, live: true };
+    }
+  } catch {
+    // Fall back to curated Antigravity model list
+  }
+
+  agyModelsCache = {
+    models: ANTIGRAVITY_FALLBACK_MODELS,
+    live: false,
+    expiresAt: now + 30_000,
+  };
+  return { models: ANTIGRAVITY_FALLBACK_MODELS, live: false };
+}
+
+export async function listAllCliModels(refresh = false): Promise<{
+  antigravity: CliModelOption[];
+  claude: CliModelOption[];
+  opencode: CliModelOption[];
+}> {
+  const [antigravity, claude, opencode] = await Promise.all([
+    listCliModels('antigravity', { refresh }),
+    listCliModels('claude', { refresh }),
+    listCliModels('opencode', { refresh }),
+  ]);
+  return {
+    antigravity: antigravity.models,
+    claude: claude.models,
+    opencode: opencode.models,
+  };
+}
+
+export interface ProcessOutput {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
+export function spawnCommand(
+  command: string,
+  args: string[],
+  opts: { cwd: string; env?: Record<string, string | undefined>; signal?: AbortSignal; timeoutMs?: number }
+): Promise<ProcessOutput> {
+  return new Promise((resolve, reject) => {
+    const isWinCmd = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
+    const child = spawn(command, args, {
+      cwd: opts.cwd,
+      env: { ...process.env, ...opts.env },
+      shell: isWinCmd,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      signal: opts.signal,
+    });
+
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
+    child.stdout?.on('data', (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr?.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+
+    let timer: NodeJS.Timeout | undefined;
+    if (opts.timeoutMs && opts.timeoutMs > 0) {
+      timer = setTimeout(() => {
+        child.kill('SIGTERM');
+      }, opts.timeoutMs);
+    }
+
+    child.on('error', (err) => {
+      if (timer) clearTimeout(timer);
+      reject(err);
+    });
+
+    child.on('close', (code) => {
+      if (timer) clearTimeout(timer);
+      resolve({ stdout, stderr, exitCode: code ?? 1 });
+    });
+  });
+}

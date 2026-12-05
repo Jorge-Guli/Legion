@@ -1,0 +1,13 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+const legionApi = {
+  apiUrl: 'http://127.0.0.1:4780',
+  wsUrl: 'ws://127.0.0.1:4780/ws',
+  selectFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:selectFolder'),
+  openInEditor: (path: string, editor?: 'code' | 'agy' | 'explorer'): Promise<void> =>
+    ipcRenderer.invoke('shell:openInEditor', path, editor),
+  loginClaudeProfile: (configDir: string): Promise<void> =>
+    ipcRenderer.invoke('auth:loginClaudeProfile', configDir),
+};
+
+contextBridge.exposeInMainWorld('legion', legionApi);

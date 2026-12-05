@@ -1,0 +1,10 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+
+allowBuilds:
+  esbuild: true
+  electron: true
+
+minimumReleaseAgeExclude:
+  - lucide-react@1.88.0
