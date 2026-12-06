@@ -76,14 +76,22 @@ export function buildSpecialistPrompt(input: BuildSpecialistPromptInput): string
   return [tier1, tier2, tier3Parts.join('\n\n')].join('\n\n');
 }
 
-const THREAD_MESSAGE_MAX_CHARS = 1200;
-const THREAD_CONTEXT_MAX_CHARS = 14_000;
-const THREAD_FRESH_MESSAGES = 30;
+/** Presupuesto total del contexto del hilo (~10k tokens). */
+const THREAD_CONTEXT_MAX_CHARS = 40_000;
+/** Tope por mensaje intermedio. El último mensaje y el objetivo inicial no se recortan salvo que excedan el total. */
+const THREAD_MESSAGE_MAX_CHARS = 6_000;
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}… [recortado]` : text;
+}
 
 /**
  * Contexto del hilo del proyecto para un agente: lo que este agente no vio.
  * - Con sesión previa: los mensajes posteriores a su último mensaje (lo que hicieron el usuario u otros agentes).
- * - Sin sesión (agente nuevo o cuenta cambiada): los últimos mensajes del hilo.
+ * - Sin sesión (agente nuevo o cuenta cambiada): el hilo desde el final hacia atrás, hasta llenar el presupuesto.
+ * Sin sesión conserva el primer mensaje del usuario (el objetivo) aunque el hilo no entre completo.
+ * El último mensaje va completo (suele ser la respuesta larga con la que se sigue trabajando).
+ * Es texto plano en el prompt: funciona igual con cualquier CLI o modelo.
  */
 export function buildThreadContext(input: {
   thread: Message[];
@@ -100,30 +108,47 @@ export function buildThreadContext(input: {
     });
     unseen = chat.slice(lastOwn + 1);
   } else {
-    unseen = chat.slice(-THREAD_FRESH_MESSAGES);
+    unseen = chat;
   }
   if (unseen.length === 0) return '';
 
-  const lines = unseen.map((m) => {
-    const body =
-      m.content.length > THREAD_MESSAGE_MAX_CHARS
-        ? `${m.content.slice(0, THREAD_MESSAGE_MAX_CHARS)}… [recortado]`
-        : m.content;
-    return `[${input.labelOf(m.fromId)}] ${body}`;
-  });
+  const line = (m: Message, max: number) => `[${input.labelOf(m.fromId)}] ${clip(m.content, max)}`;
 
-  // Conservar lo más reciente si excede el tope
-  let total = 0;
-  const kept: string[] = [];
-  for (let i = lines.length - 1; i >= 0; i--) {
-    total += lines[i].length + 1;
-    if (total > THREAD_CONTEXT_MAX_CHARS) break;
-    kept.unshift(lines[i]);
+  // Sin sesión: reservar el objetivo (primer mensaje del usuario) por si el hilo no entra completo.
+  // Con sesión el agente ya lo tiene en su propia sesión del CLI.
+  const opening = input.hasSession ? undefined : unseen.find((m) => m.fromId === 'human');
+  const goal = opening && opening !== unseen[unseen.length - 1] ? line(opening, THREAD_MESSAGE_MAX_CHARS) : null;
+  const rest = goal ? unseen.filter((m) => m !== opening) : unseen;
+  let budget = THREAD_CONTEXT_MAX_CHARS - (goal ? goal.length + 1 : 0);
+
+  // Del más reciente al más viejo; el último va completo (hasta el presupuesto).
+  const kept: Message[] = [];
+  const keptLines: string[] = [];
+  for (let i = rest.length - 1; i >= 0; i--) {
+    const isLast = i === rest.length - 1;
+    const text = line(rest[i], isLast ? budget : THREAD_MESSAGE_MAX_CHARS);
+    if (text.length + 1 > budget && !isLast) break;
+    kept.unshift(rest[i]);
+    keptLines.unshift(text);
+    budget -= text.length + 1;
   }
+  const omitted = rest.length - kept.length;
+
   const header = input.hasSession
     ? '[CONTEXTO DEL HILO DEL PROYECTO: lo ocurrido desde tu último turno]'
     : '[CONTEXTO DEL HILO DEL PROYECTO: conversación previa en este proyecto; retomala desde acá]';
-  return `${header}\n${kept.join('\n')}`;
+  const parts = [header];
+  if (goal && omitted > 0) {
+    parts.push(`[objetivo inicial del hilo]\n${goal}`);
+    parts.push(`[… ${omitted} mensajes anteriores omitidos …]`);
+  } else if (goal) {
+    // Entró todo: el objetivo va en su lugar natural dentro del hilo.
+    keptLines.splice(unseen.indexOf(opening!), 0, goal);
+  } else if (omitted > 0) {
+    parts.push(`[… ${omitted} mensajes anteriores omitidos …]`);
+  }
+  parts.push(keptLines.join('\n'));
+  return parts.join('\n');
 }
 
 /** Prompt de un agente genérico: instrucciones opcionales + contexto del hilo + el mensaje, nada más. */

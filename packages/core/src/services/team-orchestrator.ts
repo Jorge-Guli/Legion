@@ -593,7 +593,7 @@ export class TeamOrchestrator extends EventEmitter {
     };
     // El contexto se arma ANTES de registrar el mensaje actual para no duplicarlo.
     const threadContext = buildThreadContext({
-      thread: this.repo.listMessages(workspace.id, { threadId: thread.id, limit: 200 }),
+      thread: this.repo.listMessages(workspace.id, { threadId: thread.id, limit: 2000 }),
       agentSlug: specialist.slug,
       hasSession: Boolean(session?.externalSessionId),
       labelOf,
