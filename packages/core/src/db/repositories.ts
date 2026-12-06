@@ -8,6 +8,7 @@ import type {
   EndpointPreset,
   FileLock,
   Message,
+  Thread,
   MessageType,
   Session,
   Task,
@@ -70,11 +71,21 @@ function rowToMessage(row: Record<string, unknown>): Message {
   return {
     id: String(row.id),
     workspaceId: String(row.workspace_id),
+    threadId: row.thread_id === null || row.thread_id === undefined ? null : String(row.thread_id),
     fromId: String(row.from_id),
     toId: String(row.to_id),
     type: row.type as MessageType,
     content: String(row.content),
     metadataJson: row.metadata_json === null ? null : String(row.metadata_json),
+    createdAt: String(row.created_at),
+  };
+}
+
+function rowToThread(row: Record<string, unknown>): Thread {
+  return {
+    id: String(row.id),
+    workspaceId: String(row.workspace_id),
+    title: String(row.title),
     createdAt: String(row.created_at),
   };
 }
@@ -339,9 +350,18 @@ export class LegionRepository {
   }
 
   // --- Messages ---
-  listMessages(workspaceId: string, opts?: { limit?: number; toId?: string; types?: MessageType[] }): Message[] {
+  listMessages(
+    workspaceId: string,
+    opts?: { limit?: number; toId?: string; types?: MessageType[]; threadId?: string }
+  ): Message[] {
+    this.ensureDefaultThread(workspaceId);
     const conditions = ['workspace_id = ?'];
     const params: SQLInputValue[] = [workspaceId];
+
+    if (opts?.threadId) {
+      conditions.push('thread_id = ?');
+      params.push(opts.threadId);
+    }
 
     if (opts?.toId) {
       conditions.push('(to_id = ? OR to_id = ?)');
@@ -354,8 +374,8 @@ export class LegionRepository {
 
     const limit = opts?.limit ?? 200;
     const sql = `SELECT * FROM (
-      SELECT * FROM messages WHERE ${conditions.join(' AND ')} ORDER BY created_at DESC LIMIT ?
-    ) ORDER BY created_at ASC`;
+      SELECT *, rowid AS _r FROM messages WHERE ${conditions.join(' AND ')} ORDER BY created_at DESC, rowid DESC LIMIT ?
+    ) ORDER BY created_at ASC, _r ASC`;
     params.push(limit);
 
     const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
@@ -364,6 +384,7 @@ export class LegionRepository {
 
   createMessage(input: {
     workspaceId: string;
+    threadId?: string | null;
     fromId: string;
     toId: string;
     type: MessageType;
@@ -372,13 +393,113 @@ export class LegionRepository {
   }): Message {
     const id = randomUUID();
     const now = nowIso();
+    const threadId = input.threadId ?? this.ensureDefaultThread(input.workspaceId).id;
     this.db
       .prepare(
-        'INSERT INTO messages (id, workspace_id, from_id, to_id, type, content, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO messages (id, workspace_id, thread_id, from_id, to_id, type, content, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
-      .run(id, input.workspaceId, input.fromId, input.toId, input.type, input.content, input.metadataJson ?? null, now);
+      .run(id, input.workspaceId, threadId, input.fromId, input.toId, input.type, input.content, input.metadataJson ?? null, now);
     const row = this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Record<string, unknown>;
     return rowToMessage(row);
+  }
+
+  // --- Threads ---
+  /** Hilo General del proyecto (el más antiguo). Lo crea si falta y le asigna los mensajes sin hilo. */
+  ensureDefaultThread(workspaceId: string): Thread {
+    let row = this.db
+      .prepare('SELECT * FROM threads WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1')
+      .get(workspaceId) as Record<string, unknown> | undefined;
+    if (!row) {
+      const id = randomUUID();
+      this.db
+        .prepare('INSERT INTO threads (id, workspace_id, title, created_at) VALUES (?, ?, ?, ?)')
+        .run(id, workspaceId, 'General', nowIso());
+      row = this.db.prepare('SELECT * FROM threads WHERE id = ?').get(id) as Record<string, unknown>;
+    }
+    this.db
+      .prepare('UPDATE messages SET thread_id = ? WHERE workspace_id = ? AND thread_id IS NULL')
+      .run(String(row.id), workspaceId);
+    return rowToThread(row);
+  }
+
+  listThreads(workspaceId: string): Thread[] {
+    this.ensureDefaultThread(workspaceId);
+    const rows = this.db
+      .prepare('SELECT * FROM threads WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC')
+      .all(workspaceId) as Record<string, unknown>[];
+    return rows.map(rowToThread);
+  }
+
+  getThread(id: string): Thread | null {
+    const row = this.db.prepare('SELECT * FROM threads WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    return row ? rowToThread(row) : null;
+  }
+
+  createThread(workspaceId: string, title: string): Thread {
+    this.ensureDefaultThread(workspaceId);
+    const id = randomUUID();
+    this.db
+      .prepare('INSERT INTO threads (id, workspace_id, title, created_at) VALUES (?, ?, ?, ?)')
+      .run(id, workspaceId, title, nowIso());
+    return this.getThread(id)!;
+  }
+
+  renameThread(id: string, title: string): Thread | null {
+    this.db.prepare('UPDATE threads SET title = ? WHERE id = ?').run(title, id);
+    return this.getThread(id);
+  }
+
+  /** Borra un hilo y sus mensajes y sesiones. El hilo General no se puede borrar. */
+  deleteThread(id: string): boolean {
+    const thread = this.getThread(id);
+    if (!thread) return false;
+    if (this.ensureDefaultThread(thread.workspaceId).id === id) {
+      throw new Error('Cannot delete the General thread');
+    }
+    this.db.prepare('DELETE FROM messages WHERE thread_id = ?').run(id);
+    this.db.prepare('DELETE FROM thread_sessions WHERE thread_id = ?').run(id);
+    this.db.prepare('DELETE FROM threads WHERE id = ?').run(id);
+    return true;
+  }
+
+  getThreadSession(
+    threadId: string,
+    specialistId: string
+  ): { externalSessionId: string | null; worktreePath: string | null; branchName: string | null } | null {
+    const row = this.db
+      .prepare('SELECT * FROM thread_sessions WHERE thread_id = ? AND specialist_id = ?')
+      .get(threadId, specialistId) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      externalSessionId: row.external_session_id === null ? null : String(row.external_session_id),
+      worktreePath: row.worktree_path === null ? null : String(row.worktree_path),
+      branchName: row.branch_name === null ? null : String(row.branch_name),
+    };
+  }
+
+  upsertThreadSession(input: {
+    threadId: string;
+    specialistId: string;
+    externalSessionId: string | null;
+    worktreePath: string | null;
+    branchName: string | null;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO thread_sessions (thread_id, specialist_id, external_session_id, worktree_path, branch_name, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(thread_id, specialist_id) DO UPDATE SET
+           external_session_id = excluded.external_session_id,
+           worktree_path = excluded.worktree_path,
+           branch_name = excluded.branch_name,
+           updated_at = excluded.updated_at`
+      )
+      .run(input.threadId, input.specialistId, input.externalSessionId, input.worktreePath, input.branchName, nowIso());
+  }
+
+  /** Olvida la sesión de un agente en todos los hilos (al cambiarle la cuenta). */
+  clearThreadSessionsForSpecialist(specialistId: string): void {
+    this.db.prepare('UPDATE thread_sessions SET external_session_id = NULL WHERE specialist_id = ?').run(specialistId);
   }
 
   // --- Tasks ---

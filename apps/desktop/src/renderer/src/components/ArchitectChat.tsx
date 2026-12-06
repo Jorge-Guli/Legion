@@ -20,9 +20,11 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useLegionStore } from '../store/useLegionStore';
+import { isVisibleAgent } from '../lib/features';
 
 interface ArchitectChatProps {
   onEditPrimarySpecialist?: (specialist: Specialist) => void;
+  onCreateAgent?: () => void;
 }
 
 interface SpecialistHandoffMetadata {
@@ -85,19 +87,25 @@ function formatTime(iso: string): string {
   return date.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
 }
 
-export function ArchitectChat({ onEditPrimarySpecialist }: ArchitectChatProps) {
+export function ArchitectChat({ onEditPrimarySpecialist, onCreateAgent }: ArchitectChatProps) {
   const workspaces = useLegionStore((s) => s.workspaces);
   const activeWorkspaceId = useLegionStore((s) => s.activeWorkspaceId);
   const agents = useLegionStore((s) => s.agents);
   const specialists = useLegionStore((s) => s.specialists);
   const messages = useLegionStore((s) => s.messages);
-  const sending = useLegionStore((s) => s.sending);
+  const sendingKeys = useLegionStore((s) => s.sendingKeys);
+  const selectedAgentByWorkspace = useLegionStore((s) => s.selectedAgentByWorkspace);
+  const selectAgent = useLegionStore((s) => s.selectAgent);
+  const threads = useLegionStore((s) => s.threads);
+  const activeThreadByWorkspace = useLegionStore((s) => s.activeThreadByWorkspace);
+  const selectThread = useLegionStore((s) => s.selectThread);
+  const createThread = useLegionStore((s) => s.createThread);
+  const renameThread = useLegionStore((s) => s.renameThread);
+  const deleteThread = useLegionStore((s) => s.deleteThread);
   const wsConnected = useLegionStore((s) => s.wsConnected);
   const sendChat = useLegionStore((s) => s.sendChat);
-  const switchSpecialistAccount = useLegionStore((s) => s.switchSpecialistAccount);
 
   const [input, setInput] = useState('');
-  const [switchingAccount, setSwitchingAccount] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const activeWorkspace = useMemo(
@@ -105,12 +113,32 @@ export function ArchitectChat({ onEditPrimarySpecialist }: ArchitectChatProps) {
     [workspaces, activeWorkspaceId]
   );
 
-  const primarySpecialist = useMemo(
+  /** Agentes del proyecto: propios + globales, habilitados. */
+  const projectAgents = useMemo(
     () =>
-      specialists.find((s) => s.isPrimary) ??
-      specialists.find((s) => s.slug === 'legion') ??
-      null,
-    [specialists]
+      specialists.filter(
+        (s) => s.enabled && (s.workspaceId === null || s.workspaceId === activeWorkspaceId)
+      ),
+    [specialists, activeWorkspaceId]
+  );
+
+  const primarySpecialist = useMemo(() => {
+    const chosen = activeWorkspaceId ? selectedAgentByWorkspace[activeWorkspaceId] : undefined;
+    return (
+      projectAgents.find((s) => s.id === chosen) ??
+      projectAgents.find((s) => s.workspaceId === activeWorkspaceId) ??
+      projectAgents[0] ??
+      null
+    );
+  }, [projectAgents, selectedAgentByWorkspace, activeWorkspaceId]);
+
+  const activeThread = useMemo(() => {
+    const chosen = activeWorkspaceId ? activeThreadByWorkspace[activeWorkspaceId] : undefined;
+    return threads.find((t) => t.id === chosen) ?? threads[0] ?? null;
+  }, [threads, activeThreadByWorkspace, activeWorkspaceId]);
+
+  const sending = Boolean(
+    activeThread && primarySpecialist && sendingKeys[`${activeThread.id}:${primarySpecialist.id}`]
   );
 
   const agentById = useMemo(
@@ -131,15 +159,17 @@ export function ArchitectChat({ onEditPrimarySpecialist }: ArchitectChatProps) {
     if (primarySpecialist) {
       return agentById.get(primarySpecialist.accountId) ?? null;
     }
-    return agents.find((a) => a.role === 'architect') ?? null;
-  }, [primarySpecialist, agentById, agents]);
+    return null;
+  }, [primarySpecialist, agentById]);
 
   const chatMessages = useMemo(
     () =>
       messages.filter(
-        (m) => m.type === 'chat' || m.type === 'handoff' || m.type === 'system'
+        (m) =>
+          (m.type === 'chat' || m.type === 'handoff' || m.type === 'system') &&
+          (!activeThread || m.threadId === activeThread.id)
       ),
-    [messages]
+    [messages, activeThread]
   );
 
   useEffect(() => {
@@ -147,38 +177,20 @@ export function ArchitectChat({ onEditPrimarySpecialist }: ArchitectChatProps) {
   }, [chatMessages.length, sending]);
 
   const canSend = Boolean(
-    activeWorkspaceId && (primarySpecialist || activeAccount) && !sending
+    activeWorkspaceId && activeThread && (primarySpecialist || activeAccount) && !sending
   );
 
   const handleSubmit = async () => {
     const trimmed = input.trim();
     if (!trimmed || !canSend) return;
     setInput('');
-    await sendChat(trimmed);
+    await sendChat(trimmed, primarySpecialist?.id, activeThread?.id);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void handleSubmit();
-    }
-  };
-
-  const handleSwitchPrimaryAccount = async (newAccountId: string) => {
-    if (!primarySpecialist || !newAccountId || newAccountId === primarySpecialist.accountId) {
-      return;
-    }
-    setSwitchingAccount(true);
-    try {
-      await switchSpecialistAccount(
-        primarySpecialist.id,
-        newAccountId,
-        'Cambio desde Chat Principal'
-      );
-    } catch {
-      // Error surfaced via store.error banner
-    } finally {
-      setSwitchingAccount(false);
     }
   };
 
@@ -214,33 +226,15 @@ export function ArchitectChat({ onEditPrimarySpecialist }: ArchitectChatProps) {
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {primarySpecialist && (
-            <>
-              <select
-                aria-label="Cambiar cuenta de Legión"
-                value={primarySpecialist.accountId}
-                disabled={switchingAccount || sending}
-                onChange={(e) => void handleSwitchPrimaryAccount(e.target.value)}
-                className="rounded-lg border border-zinc-700/80 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-200 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
-              >
-                {agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    Cuenta: {a.name}
-                  </option>
-                ))}
-              </select>
-
-              {onEditPrimarySpecialist && (
-                <button
-                  type="button"
-                  onClick={() => onEditPrimarySpecialist(primarySpecialist)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-800"
-                >
-                  <Pencil className="h-3 w-3 text-indigo-400" />
-                  <span>Editar prompt</span>
-                </button>
-              )}
-            </>
+          {primarySpecialist && onEditPrimarySpecialist && (
+            <button
+              type="button"
+              onClick={() => onEditPrimarySpecialist(primarySpecialist)}
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-800"
+            >
+              <Pencil className="h-3 w-3 text-indigo-400" />
+              <span>Editar agente</span>
+            </button>
           )}
 
           {activeWorkspace && (
@@ -287,6 +281,96 @@ export function ArchitectChat({ onEditPrimarySpecialist }: ArchitectChatProps) {
         </div>
       </header>
 
+      {/* Hilos del proyecto */}
+      {activeWorkspace && activeThread && (
+        <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-zinc-800/60 bg-zinc-950/80 px-5 py-1.5">
+          {threads.map((t) => {
+            const busyHere = Object.keys(sendingKeys).some((k) => k.startsWith(`${t.id}:`));
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => selectThread(activeWorkspace.id, t.id)}
+                onDoubleClick={() => {
+                  const title = window.prompt('Nombre del hilo', t.title);
+                  if (title && title.trim()) void renameThread(t.id, title.trim());
+                }}
+                title="Doble clic para renombrar"
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                  t.id === activeThread.id
+                    ? 'bg-zinc-800 text-zinc-100 ring-1 ring-zinc-600'
+                    : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                }`}
+              >
+                {busyHere && <Loader2 className="h-3 w-3 animate-spin text-indigo-300" />}
+                <span>{t.title}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => {
+              const title = window.prompt('Nombre del hilo nuevo');
+              if (title && title.trim()) void createThread(title.trim());
+            }}
+            className="shrink-0 rounded-md border border-dashed border-zinc-600 px-2 py-1 text-[11px] text-zinc-400 transition hover:text-zinc-200"
+          >
+            + Hilo
+          </button>
+          {threads.length > 1 && activeThread.id !== threads[0].id && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`¿Borrar el hilo "${activeThread.title}" y sus mensajes?`)) {
+                  void deleteThread(activeThread.id);
+                }
+              }}
+              className="ml-auto shrink-0 rounded-md px-2 py-1 text-[11px] text-zinc-500 transition hover:text-rose-300"
+            >
+              Borrar hilo
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Agentes del proyecto: el hilo es compartido, cada mensaje va al agente elegido */}
+      {activeWorkspace && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-zinc-800/60 bg-zinc-950/60 px-5 py-2">
+          <span className="text-[10px] uppercase tracking-wider text-zinc-500">Hablar con</span>
+          {projectAgents.map((sp) => {
+            const acc = agentById.get(sp.accountId);
+            const busy = Boolean(activeThread && sendingKeys[`${activeThread.id}:${sp.id}`]);
+            const selected = sp.id === primarySpecialist?.id;
+            return (
+              <button
+                key={sp.id}
+                type="button"
+                onClick={() => selectAgent(activeWorkspace.id, sp.id)}
+                title={acc ? formatAccountBadge(acc) : sp.name}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  selected
+                    ? 'border-indigo-500/60 bg-indigo-500/20 text-indigo-200'
+                    : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                }`}
+              >
+                {busy && <Loader2 className="h-3 w-3 animate-spin text-indigo-300" />}
+                <span>{sp.name}</span>
+                {acc && <span className="text-[9px] text-zinc-500">{PROVIDER_LABEL[acc.provider]}</span>}
+              </button>
+            );
+          })}
+          {onCreateAgent && (
+            <button
+              type="button"
+              onClick={onCreateAgent}
+              className="rounded-full border border-dashed border-zinc-600 px-2.5 py-1 text-[11px] text-zinc-400 transition hover:text-zinc-200"
+            >
+              + Agente
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Stream */}
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
         {!activeWorkspace ? (
@@ -297,7 +381,7 @@ export function ArchitectChat({ onEditPrimarySpecialist }: ArchitectChatProps) {
               </p>
               <p className="mt-1.5 text-xs text-zinc-400">
                 Agrega una carpeta desde la barra izquierda para conversar con{' '}
-                <span className="font-mono text-zinc-300">Legión (@legion)</span> y delegar a tus especialistas.
+                un agente.
               </p>
             </div>
           </div>
@@ -308,8 +392,8 @@ export function ArchitectChat({ onEditPrimarySpecialist }: ArchitectChatProps) {
                 Listo para coordinar en {activeWorkspace.name}
               </p>
               <p className="mt-1.5 text-xs text-zinc-400">
-                Describe tu objetivo a <span className="font-mono text-zinc-300">Legión (@legion)</span>. Puede planificar,
-                investigar o delegar tareas aisladas a cualquier especialista de Mi Legión.
+                Escribile a un agente como lo harías directo en su CLI. El hilo es del proyecto: si una
+                cuenta se queda sin tokens, elegí otro agente y sigue donde quedó.
               </p>
             </div>
           </div>

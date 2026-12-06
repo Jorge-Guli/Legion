@@ -1,19 +1,20 @@
-import { useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
-  ANTIGRAVITY_FALLBACK_MODELS,
-  CLAUDE_DEFAULT_MODELS,
   ENDPOINT_PRESETS,
+  type AgentProfile,
   type AgentProvider,
   type AgentRole,
-  type CliModelOption,
   type EndpointPreset,
 } from '@legion/shared';
 import { KeyRound, Loader2, RefreshCw, Server, UserPlus, X } from 'lucide-react';
 import { useLegionStore } from '../store/useLegionStore';
+import { SHOW_LOCAL_ROUTERS } from '../lib/features';
 
 interface AddAgentModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Si se provee, el modal edita esta cuenta (solo cuentas /v1 / OpenCode). */
+  agent?: AgentProfile | null;
 }
 
 type SelectableProvider = Exclude<AgentProvider, 'mock'>;
@@ -22,37 +23,26 @@ const PROVIDER_OPTIONS: Array<{
   id: SelectableProvider;
   label: string;
   subtitle: string;
-  defaultModel: string;
-  suggestions: string[];
 }> = [
   {
     id: 'antigravity',
     label: 'Antigravity',
     subtitle: 'Gemini CLI (agy)',
-    defaultModel: 'gemini-4-neon-high',
-    suggestions: ANTIGRAVITY_FALLBACK_MODELS.map((m) => m.id),
   },
   {
     id: 'claude',
     label: 'Claude Code',
     subtitle: 'Suscripción aislada (CLAUDE_CONFIG_DIR)',
-    defaultModel: 'sonnet:high',
-    suggestions: CLAUDE_DEFAULT_MODELS.map((m) => m.id),
   },
-  {
-    id: 'opencode',
-    label: 'LLM Local / Agregador (/v1)',
-    subtitle: 'Free Pool, Ollama, OpenRouter, Groq, DeepSeek — motor embebido',
-    defaultModel: ENDPOINT_PRESETS.legion_free_pool.defaultModel,
-    suggestions: [
-      'auto',
-      'opencode/deepseek-v4-pro',
-      'opencode/deepseek-v4.1-flash-free',
-      'qwen3.5',
-      'deepseek/deepseek-r1:free',
-      'llama-3.3-70b-versatile',
-    ],
-  },
+  ...(SHOW_LOCAL_ROUTERS
+    ? [
+        {
+          id: 'opencode' as const,
+          label: 'LLM Local / Agregador (/v1)',
+          subtitle: 'Free Pool, Ollama, OpenRouter, Groq, DeepSeek — motor embebido',
+        },
+      ]
+    : []),
 ];
 
 const ENDPOINT_GROUPS: Array<{ title: string; presets: EndpointPreset[] }> = [
@@ -98,17 +88,16 @@ const PRESET_BUTTON_LABEL: Record<EndpointPreset, string> = {
   custom: 'Custom /v1',
 };
 
-export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
+export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalProps) {
+  const isEdit = agent !== null;
+  const updateAgent = useLegionStore((s) => s.updateAgent);
   const clis = useLegionStore((s) => s.clis);
-  const cliModels = useLegionStore((s) => s.cliModels);
-  const refreshCliModels = useLegionStore((s) => s.refreshCliModels);
   const loading = useLegionStore((s) => s.loading);
   const addAgent = useLegionStore((s) => s.addAgent);
   const discoverProviderModels = useLegionStore((s) => s.discoverProviderModels);
 
   const [provider, setProvider] = useState<SelectableProvider>('claude');
   const [name, setName] = useState('');
-  const [model, setModel] = useState('sonnet');
   const [role, setRole] = useState<AgentRole>('dev');
   const [configDir, setConfigDir] = useState('');
   const [oauthLaunched, setOauthLaunched] = useState(false);
@@ -118,7 +107,6 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
   const [baseUrl, setBaseUrl] = useState(ENDPOINT_PRESETS.legion_free_pool.baseUrl);
   const [apiKey, setApiKey] = useState('');
   const [discovering, setDiscovering] = useState(false);
-  const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
   const [discoverFeedback, setDiscoverFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -126,21 +114,31 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
 
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!agent) {
+      setName('');
+      setApiKey('');
+      return;
+    }
+    setProvider(agent.provider === 'mock' ? 'opencode' : agent.provider);
+    setName(agent.name);
+    setRole(agent.role);
+    setConfigDir(agent.configDir ?? '');
+    setEndpointPreset(agent.endpointPreset ?? 'custom');
+    setBaseUrl(agent.baseUrl ?? '');
+    setApiKey('');
+    setDiscoverFeedback(null);
+  }, [isOpen, agent]);
+
   if (!isOpen) return null;
 
-  const selectedProviderMeta =
-    PROVIDER_OPTIONS.find((p) => p.id === provider) ?? PROVIDER_OPTIONS[0];
   const activePresetMeta = ENDPOINT_PRESETS[endpointPreset];
 
   const handleProviderChange = (next: SelectableProvider) => {
     setProvider(next);
-    const meta = PROVIDER_OPTIONS.find((p) => p.id === next);
     if (next === 'opencode') {
-      const preset = ENDPOINT_PRESETS[endpointPreset];
-      setBaseUrl(preset.baseUrl);
-      setModel(preset.defaultModel);
-    } else if (meta) {
-      setModel(meta.defaultModel);
+      setBaseUrl(ENDPOINT_PRESETS[endpointPreset].baseUrl);
     }
     setOauthLaunched(false);
     setDiscoverFeedback(null);
@@ -150,8 +148,6 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
     const preset = ENDPOINT_PRESETS[presetId];
     setEndpointPreset(presetId);
     setBaseUrl(preset.baseUrl);
-    setModel(preset.defaultModel);
-    setDiscoveredModels([]);
     setDiscoverFeedback(null);
   };
 
@@ -163,7 +159,6 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
     try {
       const res = await discoverProviderModels(trimmedUrl, apiKey.trim() || undefined);
       if (res.models.length > 0) {
-        setDiscoveredModels(res.models);
         setDiscoverFeedback({
           ok: true,
           text: `${res.models.length} modelos detectados (${
@@ -171,14 +166,12 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
           }).`,
         });
       } else {
-        setDiscoveredModels([]);
         setDiscoverFeedback({
           ok: false,
           text: res.error || 'No se encontraron modelos en ese endpoint.',
         });
       }
     } catch (err) {
-      setDiscoveredModels([]);
       setDiscoverFeedback({
         ok: false,
         text: err instanceof Error ? err.message : 'No se pudo consultar el endpoint.',
@@ -199,14 +192,30 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !model.trim() || submitting) return;
+    if (!name.trim() || submitting) return;
     if (provider === 'opencode' && !baseUrl.trim()) return;
     setSubmitting(true);
     try {
+      if (agent) {
+        // apiKey vacío = conservar la actual.
+        await updateAgent(
+          agent.id,
+          agent.provider === 'opencode'
+            ? {
+                name: name.trim(),
+                baseUrl: baseUrl.trim() || null,
+                endpointPreset,
+                ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+              }
+            : { name: name.trim() }
+        );
+        setApiKey('');
+        onClose();
+        return;
+      }
       await addAgent({
         name: name.trim(),
         provider,
-        model: model.trim(),
         configDir: provider === 'claude' ? configDir.trim() || null : null,
         baseUrl: provider === 'opencode' ? baseUrl.trim() || null : null,
         apiKey: provider === 'opencode' ? apiKey.trim() || null : null,
@@ -216,7 +225,6 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
       setName('');
       setConfigDir('');
       setApiKey('');
-      setDiscoveredModels([]);
       setDiscoverFeedback(null);
       setOauthLaunched(false);
       onClose();
@@ -226,13 +234,6 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
       setSubmitting(false);
     }
   };
-
-  const modelSuggestions: CliModelOption[] =
-    provider === 'opencode' && discoveredModels.length > 0
-      ? discoveredModels.map((id) => ({ id, label: id }))
-      : provider !== 'opencode' && (cliModels[provider]?.length ?? 0) > 0
-        ? cliModels[provider]
-        : selectedProviderMeta.suggestions.map((id) => ({ id, label: id }));
 
   return (
     <div
@@ -246,7 +247,7 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
           <div className="flex items-center gap-2">
             <UserPlus className="h-4 w-4 text-indigo-400" />
             <h2 className="text-sm font-semibold text-zinc-100">
-              Agregar cuenta o modelo de agente
+              {isEdit ? `Editar cuenta: ${agent?.name}` : 'Conectar cuenta CLI (el modelo se elige en el agente)'}
             </h2>
           </div>
           <button
@@ -261,11 +262,11 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-5">
           {/* Provider */}
-          <div>
+          <div className={isEdit ? 'hidden' : undefined}>
             <label className="mb-1.5 block text-xs font-medium text-zinc-300">
               Motor / Proveedor
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {PROVIDER_OPTIONS.map((opt) => {
                 const cliInfo = clis.find((c) => c.provider === opt.id);
                 const selected = provider === opt.id;
@@ -371,7 +372,9 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
                     onChange={(e) => setApiKey(e.target.value)}
                     placeholder={
                       activePresetMeta.requiresApiKey
-                        ? 'Pega tu API Key'
+                        ? isEdit && agent?.hasApiKey
+                          ? 'Dejar vacío para conservar la actual'
+                          : 'Pega tu API Key'
                         : 'Opcional para Ollama / Pool local'
                     }
                     className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none"
@@ -394,7 +397,7 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
-                  <span>Detectar modelos</span>
+                  <span>Probar conexión</span>
                 </button>
               </div>
 
@@ -414,7 +417,7 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
 
           {/* Name & Role */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
+            <div className={isEdit ? 'sm:col-span-3' : 'sm:col-span-2'}>
               <label className="mb-1 block text-xs font-medium text-zinc-300">
                 Nombre del perfil
               </label>
@@ -434,7 +437,7 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
               />
             </div>
 
-            <div>
+            <div className={isEdit ? 'hidden' : undefined}>
               <label className="mb-1 block text-xs font-medium text-zinc-300">
                 Rol inicial
               </label>
@@ -450,51 +453,8 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
             </div>
           </div>
 
-          {/* Model */}
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label className="block text-xs font-medium text-zinc-300">
-                Modelo
-              </label>
-              {provider === 'antigravity' && (
-                <button
-                  type="button"
-                  onClick={() => void refreshCliModels()}
-                  className="inline-flex items-center gap-1 text-[10px] text-indigo-300 transition hover:text-indigo-200"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>Actualizar desde agy</span>
-                </button>
-              )}
-            </div>
-            <input
-              type="text"
-              required
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
-            />
-            <div className="mt-1.5 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
-              {modelSuggestions.map((sug) => (
-                <button
-                  key={sug.id}
-                  type="button"
-                  onClick={() => setModel(sug.id)}
-                  title={sug.id}
-                  className={`rounded border px-2 py-0.5 text-[10px] transition ${
-                    model === sug.id
-                      ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-300'
-                      : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  {sug.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Isolated CLAUDE_CONFIG_DIR + OAuth */}
-          {provider === 'claude' && (
+          {provider === 'claude' && !isEdit && (
             <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-medium text-zinc-200">
@@ -545,7 +505,6 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
               type="submit"
               disabled={
                 !name.trim() ||
-                !model.trim() ||
                 (provider === 'opencode' && !baseUrl.trim()) ||
                 submitting ||
                 loading
@@ -553,7 +512,7 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>Guardar cuenta</span>
+              <span>{isEdit ? 'Guardar cambios' : 'Guardar cuenta'}</span>
             </button>
           </div>
         </form>
@@ -561,3 +520,6 @@ export function AddAgentModal({ isOpen, onClose }: AddAgentModalProps) {
     </div>
   );
 }
+
+
+

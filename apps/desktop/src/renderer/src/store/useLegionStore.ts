@@ -1,6 +1,7 @@
 import {
   ANTIGRAVITY_FALLBACK_MODELS,
   CLAUDE_DEFAULT_MODELS,
+  type AccountInfo,
   type AgentProfile,
   type AgentProvider,
   type AgentRole,
@@ -19,6 +20,7 @@ import {
   SwarmMember,
   SwarmMemberRole,
   SwarmWorkspaceMode,
+  Thread,
   Task,
   Workspace,
   WorktreeDiff,
@@ -39,6 +41,14 @@ export interface LegionState {
   diffs: WorktreeDiff[];
   loading: boolean;
   sending: boolean;
+  /** Agente elegido por proyecto (id). */
+  selectedAgentByWorkspace: Record<string, string>;
+  /** Hilos del proyecto activo. */
+  threads: Thread[];
+  /** Hilo elegido por proyecto (id). */
+  activeThreadByWorkspace: Record<string, string>;
+  /** Turnos en curso: clave `${workspaceId}:${agentId}`. Permite varios agentes y proyectos a la vez. */
+  sendingKeys: Record<string, boolean>;
   error: string | null;
   wsConnected: boolean;
   swarms: Swarm[];
@@ -49,13 +59,17 @@ export interface LegionState {
   swarmLoading: boolean;
   routerStatus: RouterStatus | null;
   specialists: Specialist[];
+  accountInfo: Record<string, AccountInfo>;
+  accountInfoLoading: Record<string, boolean>;
+  accountInfoError: Record<string, string | null>;
+  loadAccountInfo: (agentId: string, refresh?: boolean) => Promise<void>;
   init: () => Promise<void>;
   selectWorkspace: (id: string) => Promise<void>;
   addWorkspace: (path: string, name?: string) => Promise<void>;
   addAgent: (input: {
     name: string;
     provider: AgentProvider;
-    model: string;
+    model?: string;
     configDir?: string | null;
     baseUrl?: string | null;
     apiKey?: string | null;
@@ -73,8 +87,14 @@ export interface LegionState {
       endpointPreset?: EndpointPreset | null;
     }
   ) => Promise<void>;
+  deleteAgent: (id: string) => Promise<void>;
   discoverProviderModels: (baseUrl: string, apiKey?: string) => Promise<DiscoverModelsResponse>;
-  sendChat: (message: string) => Promise<void>;
+  sendChat: (message: string, agentId?: string, threadId?: string) => Promise<void>;
+  selectThread: (workspaceId: string, threadId: string) => void;
+  createThread: (title: string) => Promise<void>;
+  renameThread: (threadId: string, title: string) => Promise<void>;
+  deleteThread: (threadId: string) => Promise<void>;
+  selectAgent: (workspaceId: string, agentId: string) => void;
   handoffArchitect: (toAgentId: string, reason?: string) => Promise<void>;
   dispatchDev: (agentId: string, prompt: string, taskTitle?: string) => Promise<void>;
   mergeDev: (agentId: string) => Promise<{ merged: boolean; message: string }>;
@@ -130,10 +150,11 @@ export interface LegionState {
   resetRouterCooldown: (id: string) => Promise<void>;
   loadSpecialists: () => Promise<void>;
   createSpecialist: (input: {
-    slug: string;
+    slug?: string;
     name: string;
     description?: string;
-    systemPrompt: string;
+    systemPrompt?: string;
+    workspaceId?: string | null;
     accountId: string;
     modelOverride?: string | null;
     permissionMode?: SpecialistPermissionMode;
@@ -375,6 +396,10 @@ export const useLegionStore = create<LegionState>((set, get) => ({
   diffs: [],
   loading: false,
   sending: false,
+  selectedAgentByWorkspace: {},
+  threads: [],
+  activeThreadByWorkspace: {},
+  sendingKeys: {},
   error: null,
   wsConnected: false,
   swarms: [],
@@ -384,6 +409,31 @@ export const useLegionStore = create<LegionState>((set, get) => ({
   boardMessages: [],
   swarmLoading: false,
   routerStatus: null,
+  accountInfo: {},
+  accountInfoLoading: {},
+  accountInfoError: {},
+
+  loadAccountInfo: async (agentId, refresh = false) => {
+    if (get().accountInfoLoading[agentId]) return;
+    set((s) => ({ accountInfoLoading: { ...s.accountInfoLoading, [agentId]: true } }));
+    try {
+      const info = await api.getAccountInfo(agentId, refresh);
+      set((s) => ({
+        accountInfo: { ...s.accountInfo, [agentId]: info },
+        accountInfoError: { ...s.accountInfoError, [agentId]: null },
+      }));
+    } catch (err) {
+      // Información opcional: un fallo no debe romper la UI
+      set((s) => ({
+        accountInfoError: {
+          ...s.accountInfoError,
+          [agentId]: err instanceof Error ? err.message : String(err),
+        },
+      }));
+    } finally {
+      set((s) => ({ accountInfoLoading: { ...s.accountInfoLoading, [agentId]: false } }));
+    }
+  },
   specialists: [],
 
   clearError: () => set({ error: null }),
@@ -444,14 +494,15 @@ export const useLegionStore = create<LegionState>((set, get) => ({
   selectWorkspace: async (id: string) => {
     set({ activeWorkspaceId: id, loading: true, error: null });
     try {
-      const [messages, tasks, locks, diffs] = await Promise.all([
+      const [messages, threads, tasks, locks, diffs] = await Promise.all([
         api.getMessages(id),
+        api.getThreads(id),
         api.getTasks(id),
         api.getLocks(id),
         api.getDiffs(id),
       ]);
       if (get().activeWorkspaceId === id) {
-        set({ messages, tasks, locks, diffs, loading: false });
+        set({ messages, threads, tasks, locks, diffs, loading: false });
       }
       await get().loadSwarms(id);
     } catch (err) {
@@ -505,6 +556,17 @@ export const useLegionStore = create<LegionState>((set, get) => ({
     }
   },
 
+  deleteAgent: async (id) => {
+    set({ error: null });
+    try {
+      await api.deleteAgent(id);
+      set((state) => ({ agents: state.agents.filter((a) => a.id !== id) }));
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+      throw err;
+    }
+  },
+
   discoverProviderModels: async (baseUrl, apiKey) => {
     set({ error: null });
     try {
@@ -516,16 +578,64 @@ export const useLegionStore = create<LegionState>((set, get) => ({
     }
   },
 
-  sendChat: async (message: string) => {
+  selectAgent: (workspaceId, agentId) => {
+    set((state) => ({
+      selectedAgentByWorkspace: { ...state.selectedAgentByWorkspace, [workspaceId]: agentId },
+    }));
+  },
+
+  selectThread: (workspaceId, threadId) => {
+    set((state) => ({
+      activeThreadByWorkspace: { ...state.activeThreadByWorkspace, [workspaceId]: threadId },
+    }));
+  },
+
+  createThread: async (title) => {
+    const workspaceId = get().activeWorkspaceId;
+    if (!workspaceId) return;
+    try {
+      const thread = await api.createThread(workspaceId, title);
+      set((state) => ({
+        threads: [...state.threads, thread],
+        activeThreadByWorkspace: { ...state.activeThreadByWorkspace, [workspaceId]: thread.id },
+      }));
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  renameThread: async (threadId, title) => {
+    try {
+      const thread = await api.renameThread(threadId, title);
+      set((state) => ({ threads: state.threads.map((t) => (t.id === thread.id ? thread : t)) }));
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  deleteThread: async (threadId) => {
+    try {
+      await api.deleteThread(threadId);
+      set((state) => ({
+        threads: state.threads.filter((t) => t.id !== threadId),
+        messages: state.messages.filter((m) => m.threadId !== threadId),
+      }));
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  sendChat: async (message, agentId, threadId) => {
     const workspaceId = get().activeWorkspaceId;
     if (!workspaceId) {
-      set({ error: 'Seleccioná o agregá un workspace primero.' });
+      set({ error: 'Seleccioná o agregá un proyecto primero.' });
       return;
     }
 
-    set({ sending: true, error: null });
+    const key = `${threadId ?? workspaceId}:${agentId ?? 'default'}`;
+    set((state) => ({ sendingKeys: { ...state.sendingKeys, [key]: true }, error: null }));
     try {
-      const { userMessage, replyMessage } = await api.sendChat(workspaceId, message);
+      const { userMessage, replyMessage } = await api.sendChat(workspaceId, message, agentId, threadId);
       if (get().activeWorkspaceId === workspaceId) {
         set((state) => ({
           messages: appendUniqueMessages(state.messages, [userMessage, replyMessage]),
@@ -534,7 +644,11 @@ export const useLegionStore = create<LegionState>((set, get) => ({
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
     } finally {
-      set({ sending: false });
+      set((state) => {
+        const next = { ...state.sendingKeys };
+        delete next[key];
+        return { sendingKeys: next };
+      });
     }
   },
 

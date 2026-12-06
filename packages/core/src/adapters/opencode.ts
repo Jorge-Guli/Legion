@@ -1,6 +1,6 @@
 import { executeCliAdapter, extractSessionIdFromRecords, extractTextFromRecords } from './cli-base.js';
 import { resolveExecutable } from './discovery.js';
-import { extractJsonRecords, isRateLimitText, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
+import { detectRateLimit, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
 export class OpenCodeAdapter implements AgentAdapter {
   readonly provider = 'opencode' as const;
@@ -87,10 +87,10 @@ export class OpenCodeAdapter implements AgentAdapter {
     const hasErrorRecords = errorMessages.length > 0 && !extractedText;
     const text = extractedText || (hasErrorRecords ? '' : stdout.trim());
     const combined = `${stdout}\n${stderr}`;
-    const rateLimited = isRateLimitText(combined);
     const effectiveExitCode = hasErrorRecords && exitCode === 0 ? 1 : exitCode;
+    const rateLimited = detectRateLimit(effectiveExitCode !== 0, stderr, errorMessages.join('\n'), text);
     const errorMessage =
-      effectiveExitCode !== 0 || rateLimited
+      effectiveExitCode !== 0
         ? errorMessages.join(' | ') || stderr.trim() || text || `opencode exited with code ${effectiveExitCode}`
         : null;
 

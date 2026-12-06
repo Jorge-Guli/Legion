@@ -1,6 +1,6 @@
 import { executeCliAdapter, extractSessionIdFromRecords, extractTextFromRecords } from './cli-base.js';
 import { resolveExecutable } from './discovery.js';
-import { extractJsonRecords, isRateLimitText, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
+import { detectRateLimit, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
 export class AntigravityAdapter implements AgentAdapter {
   readonly provider = 'antigravity' as const;
@@ -35,8 +35,8 @@ export class AntigravityAdapter implements AgentAdapter {
     const sessionId = extractSessionIdFromRecords(records, fallbackSessionId);
     const text = extractTextFromRecords(records) || stdout.trim();
     const combined = `${stdout}\n${stderr}`;
-    const rateLimited = isRateLimitText(combined);
-    const errorMessage = exitCode !== 0 || rateLimited ? stderr.trim() || text || `agy exited with code ${exitCode}` : null;
+    const rateLimited = detectRateLimit(exitCode !== 0, stderr, text);
+    const errorMessage = exitCode !== 0 ? stderr.trim() || text || `agy exited with code ${exitCode}` : null;
 
     return {
       text,

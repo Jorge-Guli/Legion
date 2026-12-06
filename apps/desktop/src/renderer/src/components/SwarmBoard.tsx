@@ -26,6 +26,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useLegionStore } from '../store/useLegionStore';
+import { isVisibleAgent } from '../lib/features';
 import { AddSwarmMemberModal } from './AddSwarmMemberModal';
 
 const SWARM_STATUS_META: Record<SwarmStatus, { label: string; className: string }> = {
@@ -526,7 +527,9 @@ export function SwarmBoard() {
                             onChange={(e) => void handleSwitchAccount(member, e.target.value)}
                             className="min-w-0 flex-1 rounded border border-zinc-700/80 bg-zinc-950 px-1.5 py-1 text-[10px] text-zinc-200 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
                           >
-                            {agents.map((a) => (
+                            {agents
+                              .filter((a) => isVisibleAgent(a) || a.id === member.agentId)
+                              .map((a) => (
                               <option key={a.id} value={a.id}>
                                 Cambiar cuenta: {a.name} ({formatAgentProvider(a)})
                               </option>

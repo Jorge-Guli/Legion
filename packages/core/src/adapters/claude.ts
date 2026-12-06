@@ -1,6 +1,6 @@
 import { executeCliAdapter, extractSessionIdFromRecords, extractTextFromRecords } from './cli-base.js';
 import { resolveExecutable } from './discovery.js';
-import { extractJsonRecords, isRateLimitText, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
+import { detectRateLimit, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
 const EFFORT_LEVEL_REGEX = /^(.*):(low|medium|high|xhigh|max)$/i;
 
@@ -36,9 +36,15 @@ export class ClaudeAdapter implements AgentAdapter {
     }
     if (req.mcpConfigPath) {
       args.push('--mcp-config', req.mcpConfigPath);
+      // Modo headless (-p): sin esto Claude pide aprobación interactiva para las tools del MCP de Legion
+      // (delegate_task, file_lock, board_post...) y falla. Solo se pre-aprueba NUESTRO servidor MCP.
+      args.push('--allowedTools', 'mcp__legion__*');
     }
     if (req.permissionMode) {
       args.push('--permission-mode', req.permissionMode);
+    }
+    if (req.disallowedTools?.length) {
+      args.push('--disallowedTools', ...req.disallowedTools);
     }
 
     const env: Record<string, string | undefined> = {};
@@ -55,9 +61,10 @@ export class ClaudeAdapter implements AgentAdapter {
     const text = extractTextFromRecords(records) || stdout.trim();
     const combined = `${stdout}\n${stderr}`;
     const isErrorFlag = records.some((r) => r.is_error === true);
-    const rateLimited = isRateLimitText(combined);
+    const failed = exitCode !== 0 || isErrorFlag;
+    const rateLimited = detectRateLimit(failed, stderr, text);
     const errorMessage =
-      exitCode !== 0 || isErrorFlag || rateLimited
+      failed
         ? stderr.trim() || text || `claude exited with code ${exitCode}`
         : null;
 

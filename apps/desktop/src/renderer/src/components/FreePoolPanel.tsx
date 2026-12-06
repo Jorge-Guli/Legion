@@ -10,6 +10,7 @@ import {
   Copy,
   Flame,
   Loader2,
+  Pencil,
   Plus,
   Power,
   RefreshCw,
@@ -105,6 +106,8 @@ export function FreePoolPanel() {
   );
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingHasKey, setEditingHasKey] = useState(false);
 
   const presetMeta = ENDPOINT_PRESETS[preset];
 
@@ -169,25 +172,57 @@ export function FreePoolPanel() {
     }
   };
 
+  const resetForm = () => {
+    setEditingId(null);
+    setEditingHasKey(false);
+    setApiKey('');
+    setDiscoveredModels([]);
+    setDiscoverMsg(null);
+    setShowAddForm(false);
+  };
+
+  const handleStartEdit = (entry: RouterProviderEntry) => {
+    setEditingId(entry.id);
+    setEditingHasKey(entry.hasApiKey);
+    setPreset(entry.preset);
+    setName(entry.name);
+    setBaseUrl(entry.baseUrl);
+    setModel(entry.model);
+    setPriority(String(entry.priority));
+    setApiKey('');
+    setDiscoveredModels([]);
+    setDiscoverMsg(null);
+    setShowAddForm(true);
+  };
+
   const handleAddProvider = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !baseUrl.trim() || !model.trim() || submitting) return;
     const parsedPriority = Number.parseInt(priority, 10);
     setSubmitting(true);
     try {
-      await addRouterProvider({
-        name: name.trim(),
-        preset,
-        baseUrl: baseUrl.trim(),
-        model: model.trim(),
-        apiKey: apiKey.trim() || null,
-        enabled: true,
-        priority: Number.isFinite(parsedPriority) ? parsedPriority : 10,
-      });
-      setApiKey('');
-      setDiscoveredModels([]);
-      setDiscoverMsg(null);
-      setShowAddForm(false);
+      if (editingId) {
+        // apiKey vacía = conservar la key cifrada actual.
+        await updateRouterProvider(editingId, {
+          name: name.trim(),
+          preset,
+          baseUrl: baseUrl.trim(),
+          model: model.trim(),
+          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+          priority: Number.isFinite(parsedPriority) ? parsedPriority : 10,
+        });
+      } else {
+        await addRouterProvider({
+          name: name.trim(),
+          preset,
+          baseUrl: baseUrl.trim(),
+          model: model.trim(),
+          apiKey: apiKey.trim() || null,
+          enabled: true,
+          priority: Number.isFinite(parsedPriority) ? parsedPriority : 10,
+        });
+      }
+      resetForm();
     } catch {
       // Error surfaced via store.error banner
     } finally {
@@ -216,9 +251,12 @@ export function FreePoolPanel() {
   };
 
   const handleDelete = async (id: string) => {
+    const target = providers.find((p) => p.id === id);
+    if (!window.confirm(`¿Eliminar "${target?.name ?? 'proveedor'}" del Free Pool?`)) return;
     setBusyId(id);
     try {
       await deleteRouterProvider(id);
+      if (editingId === id) resetForm();
     } finally {
       setBusyId(null);
     }
@@ -247,11 +285,14 @@ export function FreePoolPanel() {
             </button>
             <button
               type="button"
-              onClick={() => setShowAddForm((v) => !v)}
+              onClick={() => {
+                if (showAddForm) resetForm();
+                else setShowAddForm(true);
+              }}
               className="inline-flex items-center gap-1 rounded border border-indigo-500/40 bg-indigo-500/15 px-2 py-1 text-[10px] font-medium text-indigo-200 hover:bg-indigo-500/25"
             >
               <Plus className="h-3 w-3" />
-              <span>{showAddForm ? 'Ocultar' : 'Agregar API'}</span>
+              <span>{showAddForm ? 'Cerrar' : 'Agregar API'}</span>
             </button>
           </div>
         </div>
@@ -391,9 +432,11 @@ export function FreePoolPanel() {
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                   placeholder={
-                    presetMeta.requiresApiKey
-                      ? 'Cifrada con AES-256-GCM'
-                      : 'Opcional para Ollama local'
+                    editingId && editingHasKey
+                      ? 'Dejar vacío para conservar la actual'
+                      : presetMeta.requiresApiKey
+                        ? 'Cifrada con AES-256-GCM'
+                        : 'Opcional para Ollama local'
                   }
                   className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none"
                 />
@@ -480,8 +523,17 @@ export function FreePoolPanel() {
               ) : (
                 <Plus className="h-3.5 w-3.5" />
               )}
-              <span>Agregar al Free Pool</span>
+              <span>{editingId ? 'Guardar cambios' : 'Agregar al Free Pool'}</span>
             </button>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="w-full rounded-md border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+              >
+                Cancelar edición
+              </button>
+            )}
           </form>
         </section>
       )}
@@ -582,6 +634,16 @@ export function FreePoolPanel() {
                           <span>Reset</span>
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleStartEdit(entry)}
+                        title="Editar proveedor"
+                        className="rounded border border-zinc-700/80 bg-zinc-900 p-1 text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-40"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
 
                       <button
                         type="button"

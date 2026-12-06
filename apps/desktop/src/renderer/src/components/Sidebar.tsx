@@ -1,11 +1,8 @@
-import { useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import {
-  ANTIGRAVITY_FALLBACK_MODELS,
-  CLAUDE_DEFAULT_MODELS,
   type AgentProfile,
   type AgentProvider,
   type AgentStatus,
-  type CliModelOption,
   type EndpointPreset,
   type Specialist,
 } from '@legion/shared';
@@ -23,10 +20,14 @@ import {
   Trash2,
   UserPlus,
 } from 'lucide-react';
+import { api } from '../lib/api';
 import { useLegionStore } from '../store/useLegionStore';
+import { AccountInfoBlock } from './AccountInfoBlock';
+import { SHOW_LOCAL_ROUTERS, isVisibleAgent } from '../lib/features';
 
 interface SidebarProps {
   onOpenAddAgent: () => void;
+  onOpenEditAgent: (agent: AgentProfile) => void;
   onOpenSpecialistModal: (specialist?: Specialist | null) => void;
 }
 
@@ -70,51 +71,68 @@ const ENDPOINT_PRESET_LABEL: Record<EndpointPreset, string> = {
   custom: 'API /v1',
 };
 
-const MODEL_SUGGESTIONS: Partial<Record<AgentProvider, CliModelOption[]>> = {
-  antigravity: ANTIGRAVITY_FALLBACK_MODELS,
-  claude: CLAUDE_DEFAULT_MODELS,
-  opencode: [
-    { id: 'auto', label: 'Auto (Free Pool / Failover)' },
-    { id: 'qwen3.5', label: 'qwen3.5' },
-    { id: 'deepseek-chat', label: 'deepseek-chat' },
-    { id: 'llama-3.3-70b-versatile', label: 'llama-3.3-70b-versatile' },
-  ],
-};
-
 function formatAgentProvider(agent: AgentProfile): string {
   if (agent.endpointPreset) return ENDPOINT_PRESET_LABEL[agent.endpointPreset];
   if (agent.baseUrl) return 'API /v1';
   return PROVIDER_LABEL[agent.provider];
 }
 
-export function Sidebar({ onOpenAddAgent, onOpenSpecialistModal }: SidebarProps) {
+export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal }: SidebarProps) {
   const workspaces = useLegionStore((s) => s.workspaces);
   const activeWorkspaceId = useLegionStore((s) => s.activeWorkspaceId);
-  const agents = useLegionStore((s) => s.agents);
+  const allAgents = useLegionStore((s) => s.agents);
   const specialists = useLegionStore((s) => s.specialists);
   const clis = useLegionStore((s) => s.clis);
-  const cliModels = useLegionStore((s) => s.cliModels);
   const refreshCliModels = useLegionStore((s) => s.refreshCliModels);
   const loading = useLegionStore((s) => s.loading);
   const selectWorkspace = useLegionStore((s) => s.selectWorkspace);
   const addWorkspace = useLegionStore((s) => s.addWorkspace);
-  const updateAgent = useLegionStore((s) => s.updateAgent);
+  const deleteAgent = useLegionStore((s) => s.deleteAgent);
   const switchSpecialistAccount = useLegionStore((s) => s.switchSpecialistAccount);
   const deleteSpecialist = useLegionStore((s) => s.deleteSpecialist);
+
+  const agents = useMemo(() => allAgents.filter(isVisibleAgent), [allAgents]);
 
   const [showManualWs, setShowManualWs] = useState(false);
   const [manualPath, setManualPath] = useState('');
   const [manualName, setManualName] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [skills, setSkills] = useState<{
+    project: Array<{ name: string; description: string }>;
+    available: Array<{ name: string; description: string }>;
+  }>({ project: [], available: [] });
+
+  const reloadSkills = async (workspaceId: string | null) => {
+    if (!workspaceId) {
+      setSkills({ project: [], available: [] });
+      return;
+    }
+    try {
+      setSkills(await api.getSkills(workspaceId));
+    } catch {
+      setSkills({ project: [], available: [] });
+    }
+  };
+
+  useEffect(() => {
+    void reloadSkills(activeWorkspaceId);
+  }, [activeWorkspaceId]);
+
+  const handleInstallSkill = async (name: string) => {
+    if (!activeWorkspaceId || !name) return;
+    try {
+      await api.installSkill(activeWorkspaceId, name);
+    } finally {
+      await reloadSkills(activeWorkspaceId);
+    }
+  };
 
   const orderedSpecialists = useMemo(
     () =>
-      specialists.slice().sort((a, b) => {
-        if (a.isPrimary && !b.isPrimary) return -1;
-        if (!a.isPrimary && b.isPrimary) return 1;
-        return a.name.localeCompare(b.name);
-      }),
-    [specialists]
+      specialists
+        .filter((sp) => sp.workspaceId === null || sp.workspaceId === activeWorkspaceId)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [specialists, activeWorkspaceId]
   );
 
   const specialistCountByAccount = useMemo(() => {
@@ -187,11 +205,11 @@ export function Sidebar({ onOpenAddAgent, onOpenSpecialistModal }: SidebarProps)
     }
   };
 
-  const handleQuickModelChange = async (agent: AgentProfile, model: string) => {
-    if (!model || model === agent.model) return;
+  const handleDeleteAgent = async (agent: AgentProfile) => {
+    if (!window.confirm(`¿Eliminar la cuenta "${agent.name}"?`)) return;
     setBusyId(agent.id);
     try {
-      await updateAgent(agent.id, { model });
+      await deleteAgent(agent.id);
     } catch {
       // Error surfaced via store.error banner
     } finally {
@@ -214,7 +232,7 @@ export function Sidebar({ onOpenAddAgent, onOpenSpecialistModal }: SidebarProps)
         </div>
 
         <div className="flex items-center gap-1.5" title="CLIs locales detectados">
-          {clis.map((cli) => (
+          {clis.filter((cli) => SHOW_LOCAL_ROUTERS || cli.provider !== 'opencode').map((cli) => (
             <span
               key={cli.provider}
               title={`${PROVIDER_LABEL[cli.provider]}: ${
@@ -355,16 +373,15 @@ export function Sidebar({ onOpenAddAgent, onOpenSpecialistModal }: SidebarProps)
             <div className="flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
               <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
-                Mi Legión ({specialists.length})
+                Agentes ({orderedSpecialists.length})
               </span>
             </div>
             <button
               type="button"
-              onClick={() => onOpenSpecialistModal(null)}
-              className="inline-flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/15 px-2 py-1 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+              onClick={() => onOpenSpecialistModal()}
+              className="rounded border border-zinc-700/80 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:bg-zinc-800"
             >
-              <Plus className="h-3 w-3" />
-              <span>+ Nuevo especialista</span>
+              + Agente
             </button>
           </div>
 
@@ -432,7 +449,9 @@ export function Sidebar({ onOpenAddAgent, onOpenSpecialistModal }: SidebarProps)
                       }
                       className="min-w-0 flex-1 rounded border border-zinc-700/80 bg-zinc-950 px-1.5 py-1 text-[10px] text-zinc-200 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
                     >
-                      {agents.map((a) => (
+                      {allAgents
+                        .filter((a) => isVisibleAgent(a) || a.id === sp.accountId)
+                        .map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.name} ({formatAgentProvider(a)})
                         </option>
@@ -466,6 +485,49 @@ export function Sidebar({ onOpenAddAgent, onOpenSpecialistModal }: SidebarProps)
           </div>
         </section>
 
+        {/* Skills del proyecto */}
+        {activeWorkspaceId && (
+          <section className="border-t border-zinc-800/60 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
+                Skills del proyecto ({skills.project.length})
+              </span>
+            </div>
+            {skills.project.length === 0 ? (
+              <p className="text-[10px] text-zinc-500">
+                Ninguna. Los agentes de Claude cargan las skills de la carpeta .claude/skills del proyecto.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1">
+                {skills.project.map((sk) => (
+                  <span
+                    key={sk.name}
+                    title={sk.description}
+                    className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300"
+                  >
+                    {sk.name}
+                  </span>
+                ))}
+              </div>
+            )}
+            {skills.available.length > 0 && (
+              <select
+                aria-label="Agregar skill al proyecto"
+                value=""
+                onChange={(e) => void handleInstallSkill(e.target.value)}
+                className="mt-2 w-full rounded border border-zinc-700/80 bg-zinc-950 px-1.5 py-1 text-[10px] text-zinc-200 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="">+ Agregar skill instalada…</option>
+                {skills.available.map((sk) => (
+                  <option key={sk.name} value={sk.name}>
+                    {sk.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </section>
+        )}
+
         {/* 3. Cuentas LLM (Pool) */}
         <section className="p-3">
           <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -476,7 +538,7 @@ export function Sidebar({ onOpenAddAgent, onOpenSpecialistModal }: SidebarProps)
               <button
                 type="button"
                 onClick={() => void refreshCliModels()}
-                title="Actualizar modelos desde CLIs instalados (agy models)"
+                title="Actualizar modelos disponibles de los CLIs"
                 className="rounded border border-zinc-800 bg-zinc-900 p-1 text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-200"
               >
                 <RefreshCw className="h-3 w-3" />
@@ -495,15 +557,6 @@ export function Sidebar({ onOpenAddAgent, onOpenSpecialistModal }: SidebarProps)
           <div className="space-y-2">
             {agents.map((agent) => {
               const assignedCount = specialistCountByAccount.get(agent.id) ?? 0;
-              const baseOptions =
-                agent.provider === 'opencode' && agent.baseUrl
-                  ? (MODEL_SUGGESTIONS.opencode ?? [])
-                  : (cliModels[agent.provider]?.length
-                      ? cliModels[agent.provider]
-                      : (MODEL_SUGGESTIONS[agent.provider] ?? []));
-              const modelOptions = baseOptions.some((o) => o.id === agent.model)
-                ? baseOptions
-                : [{ id: agent.model, label: agent.model }, ...baseOptions];
               const isBusy = busyId === agent.id;
 
               return (
@@ -522,9 +575,38 @@ export function Sidebar({ onOpenAddAgent, onOpenSpecialistModal }: SidebarProps)
                       </span>
                     </div>
 
-                    <span className="shrink-0 rounded-full border border-zinc-700/80 bg-zinc-800/80 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
-                      {assignedCount} {assignedCount === 1 ? 'agente' : 'agentes'}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="rounded-full border border-zinc-700/80 bg-zinc-800/80 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                        {assignedCount} {assignedCount === 1 ? 'agente' : 'agentes'}
+                      </span>
+                      {/* Renombrar / eliminar la cuenta (el login se gestiona en la consola del CLI) */}
+                      {(
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => onOpenEditAgent(agent)}
+                            title={`Editar ${agent.name}`}
+                            className="rounded border border-zinc-700/80 bg-zinc-950 p-1 text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-40"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy || assignedCount > 0}
+                            onClick={() => void handleDeleteAgent(agent)}
+                            title={
+                              assignedCount > 0
+                                ? 'Reasigná sus especialistas antes de eliminarla'
+                                : `Eliminar ${agent.name}`
+                            }
+                            className="rounded border border-zinc-700/80 bg-zinc-950 p-1 text-zinc-400 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-30"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-zinc-400">
@@ -534,21 +616,7 @@ export function Sidebar({ onOpenAddAgent, onOpenSpecialistModal }: SidebarProps)
                     <span className="text-zinc-500">{STATUS_LABEL[agent.status]}</span>
                   </div>
 
-                  <div className="mt-1.5">
-                    <select
-                      aria-label={`Modelo de ${agent.name}`}
-                      value={agent.model}
-                      disabled={isBusy}
-                      onChange={(e) => void handleQuickModelChange(agent, e.target.value)}
-                      className="w-full rounded border border-zinc-700/80 bg-zinc-950 px-1.5 py-1 font-mono text-[10px] text-zinc-200 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
-                    >
-                      {modelOptions.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          Modelo: {m.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <AccountInfoBlock agent={agent} />
 
                   {agent.configDir && (
                     <p

@@ -93,9 +93,18 @@ export interface Session {
   updatedAt: string;
 }
 
+export interface Thread {
+  id: string;
+  workspaceId: string;
+  title: string;
+  createdAt: string;
+}
+
 export interface Message {
   id: string;
   workspaceId: string;
+  /** Hilo del proyecto al que pertenece el mensaje. */
+  threadId: string | null;
   fromId: string;
   toId: string;
   type: MessageType;
@@ -205,6 +214,8 @@ export interface Specialist {
   permissionMode: SpecialistPermissionMode;
   useWorktree: boolean;
   isPrimary: boolean;
+  /** Proyecto al que pertenece el agente; null = disponible en todos los proyectos. */
+  workspaceId: string | null;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
@@ -283,4 +294,44 @@ export interface BoardMessage {
   isDone: boolean;
   isStall: boolean;
   createdAt: string;
+}
+
+// --- Account info (login identity + usage) ---
+
+export interface AccountIdentity {
+  loggedIn: boolean;
+  email: string | null;
+  orgName: string | null;
+  plan: string | null;
+  authMethod: string | null;
+  error: string | null;
+}
+
+export type UsageWindow = '5h' | 'weekly' | 'other';
+
+export interface UsageBucket {
+  id: string;
+  group: string | null;
+  label: string;
+  window: UsageWindow;
+  /** Fracción restante 0..1 (solo cuando el proveedor la expone oficialmente). */
+  remainingFraction: number | null;
+  /** Tokens consumidos (estimación local, cuando no hay dato oficial de restante). */
+  usedTokens: number | null;
+  resetTime: string | null;
+}
+
+export interface AccountUsage {
+  source: 'agy-quota' | 'claude-local' | 'none';
+  /** true = número estimado localmente, no dato oficial del proveedor. */
+  estimated: boolean;
+  buckets: UsageBucket[];
+  note: string | null;
+}
+
+export interface AccountInfo {
+  agentId: string;
+  identity: AccountIdentity | null;
+  usage: AccountUsage | null;
+  fetchedAt: string;
 }

@@ -4,6 +4,7 @@ import {
   AcquireLockSchema,
   AddSwarmMemberSchema,
   ChatRequestSchema,
+  ThreadSchema,
   CreateAgentSchema,
   CreateChannelSchema,
   CreateRouterProviderSchema,
@@ -23,6 +24,7 @@ import {
   UpdateAgentSchema,
   UpdateRouterProviderSchema,
   UpdateSpecialistSchema,
+  defaultModelForProvider,
   type WsEvent,
 } from '@legion/shared';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -34,6 +36,8 @@ import type { LegionRepository } from '../db/repositories.js';
 import type { RouterRepository } from '../db/router-repository.js';
 import { createLegionMcpServer } from '../mcp/mcp-server.js';
 import type { FreeRouterService } from '../services/free-router-service.js';
+import { AccountInfoService } from '../services/account-info-service.js';
+import { SkillsService } from '../services/skills-service.js';
 import type { SwarmEngine } from '../services/swarm-engine.js';
 import type { TeamOrchestrator } from '../services/team-orchestrator.js';
 
@@ -158,14 +162,29 @@ export function createLegionHttpApp(
   });
 
   // --- Agents ---
+  const accountInfo = new AccountInfoService();
+
+  // Login activo + consumo/resto de una cuenta (claude: auth status + estimación local; agy: cuota oficial).
+  app.get('/api/agents/:id/info', async (c) => {
+    const agent = repo.getAgent(c.req.param('id'));
+    if (!agent) return c.json({ error: 'Agent not found' }, 404);
+    const info = await accountInfo.getInfo(agent, c.req.query('refresh') === '1');
+    return c.json({ info });
+  });
+
   app.get('/api/agents', (c) => {
     return c.json({ agents: repo.listAgents() });
   });
 
   app.post('/api/agents', async (c) => {
     const body = CreateAgentSchema.parse(await c.req.json());
-    const agent = repo.createAgent(body);
+    const agent = repo.createAgent({
+      ...body,
+      model: body.model ?? defaultModelForProvider(body.provider, body.endpointPreset),
+    });
     orchestrator.emitWs({ type: 'agent:status', agent });
+    const autoAgent = orchestrator.ensureAgentForAccount(agent);
+    if (autoAgent) orchestrator.emitWs({ type: 'specialist:updated', specialist: autoAgent });
     return c.json({ agent }, 201);
   });
 
@@ -173,12 +192,26 @@ export function createLegionHttpApp(
     const body = UpdateAgentSchema.parse(await c.req.json());
     const agent = repo.updateAgent(c.req.param('id'), body);
     if (!agent) return c.json({ error: 'Agent not found' }, 404);
+    accountInfo.invalidate(agent.id);
     orchestrator.emitWs({ type: 'agent:status', agent });
     return c.json({ agent });
   });
 
   app.delete('/api/agents/:id', (c) => {
-    const deleted = repo.deleteAgent(c.req.param('id'));
+    const agentId = c.req.param('id');
+    // specialists.account_id usa ON DELETE CASCADE: evitar borrar especialistas por accidente.
+    const assigned = orchestrator.specialistRepo?.list().filter((sp) => sp.accountId === agentId) ?? [];
+    if (assigned.length > 0) {
+      return c.json(
+        {
+          error: `La cuenta está asignada a ${assigned.length} especialista(s) (${assigned
+            .map((sp) => '@' + sp.slug)
+            .join(', ')}). Reasignalos antes de eliminarla.`,
+        },
+        409
+      );
+    }
+    const deleted = repo.deleteAgent(agentId);
     return deleted ? c.json({ deleted: true }) : c.json({ error: 'Agent not found' }, 404);
   });
 
@@ -186,7 +219,38 @@ export function createLegionHttpApp(
   app.get('/api/workspaces/:id/messages', (c) => {
     const workspace = repo.getWorkspace(c.req.param('id'));
     if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    return c.json({ messages: repo.listMessages(workspace.id) });
+    const threadId = c.req.query('threadId') || undefined;
+    return c.json({ messages: repo.listMessages(workspace.id, { threadId }) });
+  });
+
+  app.get('/api/workspaces/:id/threads', (c) => {
+    const workspace = repo.getWorkspace(c.req.param('id'));
+    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
+    return c.json({ threads: repo.listThreads(workspace.id) });
+  });
+
+  app.post('/api/workspaces/:id/threads', async (c) => {
+    const workspace = repo.getWorkspace(c.req.param('id'));
+    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
+    const body = ThreadSchema.parse(await c.req.json());
+    return c.json({ thread: repo.createThread(workspace.id, body.title) }, 201);
+  });
+
+  app.patch('/api/threads/:threadId', async (c) => {
+    const body = ThreadSchema.parse(await c.req.json());
+    const thread = repo.renameThread(c.req.param('threadId'), body.title);
+    if (!thread) return c.json({ error: 'Thread not found' }, 404);
+    return c.json({ thread });
+  });
+
+  app.delete('/api/threads/:threadId', (c) => {
+    try {
+      const deleted = repo.deleteThread(c.req.param('threadId'));
+      if (!deleted) return c.json({ error: 'Thread not found' }, 404);
+      return c.json({ deleted: true });
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
   });
 
   app.get('/api/workspaces/:id/sessions', (c) => {
@@ -234,6 +298,26 @@ export function createLegionHttpApp(
     return c.json({ released });
   });
 
+  const skillsService = new SkillsService();
+
+  app.get('/api/workspaces/:id/skills', (c) => {
+    const workspace = repo.getWorkspace(c.req.param('id'));
+    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
+    return c.json(skillsService.list(workspace.path));
+  });
+
+  app.post('/api/workspaces/:id/skills', async (c) => {
+    const workspace = repo.getWorkspace(c.req.param('id'));
+    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
+    const body = (await c.req.json()) as { name?: unknown };
+    if (typeof body.name !== 'string') return c.json({ error: 'name is required' }, 400);
+    try {
+      return c.json({ skill: skillsService.install(workspace.path, body.name) }, 201);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
+
   app.get('/api/workspaces/:id/diffs', (c) => {
     const diffs = orchestrator.getDiffs(c.req.param('id'));
     return c.json({ diffs });
@@ -241,7 +325,12 @@ export function createLegionHttpApp(
 
   app.post('/api/workspaces/:id/chat', async (c) => {
     const body = ChatRequestSchema.parse(await c.req.json());
-    const res = await orchestrator.sendHumanMessage(c.req.param('id'), body.message);
+    const res = await orchestrator.sendHumanMessage(
+      c.req.param('id'),
+      body.message,
+      body.agentId,
+      body.threadId
+    );
     return c.json(res);
   });
 
@@ -446,7 +535,7 @@ export function createLegionHttpApp(
     if (!repo.getAgent(body.accountId)) {
       return c.json({ error: `Account not found: ${body.accountId}` }, 404);
     }
-    if (sRepo.getBySlug(body.slug)) {
+    if (body.slug && sRepo.getBySlug(body.slug)) {
       return c.json({ error: `Specialist slug already exists: ${body.slug}` }, 400);
     }
     const specialist = sRepo.create(body);

@@ -69,7 +69,7 @@ describe('HTTP API Server & MCP endpoint', () => {
           body: JSON.stringify({ message: 'Hola Arquitecto' }),
         }
       );
-      expect(chatRes.replyMessage.fromId).toBe('legion');
+      expect(chatRes.replyMessage.fromId).toMatch(/^cuenta-/);
 
       const handoffRes = await fetchJson<{ packet: HandoffPacket }>(
         `${base}/api/workspaces/${wsRes.workspace.id}/handoff`,

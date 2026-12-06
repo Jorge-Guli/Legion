@@ -1,4 +1,4 @@
-import type { AgentProfile, Specialist, Workspace } from '@legion/shared';
+import type { AgentProfile, Message, Specialist, Workspace } from '@legion/shared';
 
 export interface BuildSpecialistPromptInput {
   specialist: Specialist;
@@ -74,4 +74,71 @@ export function buildSpecialistPrompt(input: BuildSpecialistPromptInput): string
   tier3Parts.push(`${incomingHeader}\n${userMessage}`);
 
   return [tier1, tier2, tier3Parts.join('\n\n')].join('\n\n');
+}
+
+const THREAD_MESSAGE_MAX_CHARS = 1200;
+const THREAD_CONTEXT_MAX_CHARS = 14_000;
+const THREAD_FRESH_MESSAGES = 30;
+
+/**
+ * Contexto del hilo del proyecto para un agente: lo que este agente no vio.
+ * - Con sesión previa: los mensajes posteriores a su último mensaje (lo que hicieron el usuario u otros agentes).
+ * - Sin sesión (agente nuevo o cuenta cambiada): los últimos mensajes del hilo.
+ */
+export function buildThreadContext(input: {
+  thread: Message[];
+  agentSlug: string;
+  hasSession: boolean;
+  labelOf: (fromId: string) => string;
+}): string {
+  const chat = input.thread.filter((m) => m.type === 'chat' || m.type === 'reply');
+  let unseen: Message[];
+  if (input.hasSession) {
+    let lastOwn = -1;
+    chat.forEach((m, i) => {
+      if (m.fromId === input.agentSlug) lastOwn = i;
+    });
+    unseen = chat.slice(lastOwn + 1);
+  } else {
+    unseen = chat.slice(-THREAD_FRESH_MESSAGES);
+  }
+  if (unseen.length === 0) return '';
+
+  const lines = unseen.map((m) => {
+    const body =
+      m.content.length > THREAD_MESSAGE_MAX_CHARS
+        ? `${m.content.slice(0, THREAD_MESSAGE_MAX_CHARS)}… [recortado]`
+        : m.content;
+    return `[${input.labelOf(m.fromId)}] ${body}`;
+  });
+
+  // Conservar lo más reciente si excede el tope
+  let total = 0;
+  const kept: string[] = [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    total += lines[i].length + 1;
+    if (total > THREAD_CONTEXT_MAX_CHARS) break;
+    kept.unshift(lines[i]);
+  }
+  const header = input.hasSession
+    ? '[CONTEXTO DEL HILO DEL PROYECTO: lo ocurrido desde tu último turno]'
+    : '[CONTEXTO DEL HILO DEL PROYECTO: conversación previa en este proyecto; retomala desde acá]';
+  return `${header}\n${kept.join('\n')}`;
+}
+
+/** Prompt de un agente genérico: instrucciones opcionales + contexto del hilo + el mensaje, nada más. */
+export function buildAgentPrompt(input: {
+  instructions: string;
+  threadContext: string;
+  handoffBriefing?: string | null;
+  userMessage: string;
+}): string {
+  const parts: string[] = [];
+  if (input.instructions.trim()) {
+    parts.push(`<instrucciones_del_agente>\n${input.instructions.trim()}\n</instrucciones_del_agente>`);
+  }
+  if (input.handoffBriefing) parts.push(`[RELEVO DE CUENTA]\n${input.handoffBriefing}`);
+  if (input.threadContext) parts.push(input.threadContext);
+  parts.push(input.userMessage);
+  return parts.join('\n\n');
 }

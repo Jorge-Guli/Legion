@@ -36,7 +36,7 @@ export const CreateAgentSchema = z.object({
   id: z.string().min(1).max(64).optional(),
   name: z.string().min(1).max(120),
   provider: AgentProviderSchema,
-  model: z.string().min(1).max(120),
+  model: z.string().min(1).max(120).optional(),
   configDir: z.string().nullable().optional(),
   baseUrl: z.string().url().nullable().optional(),
   apiKey: z.string().nullable().optional(),
@@ -63,6 +63,14 @@ export const DiscoverModelsSchema = z.object({
 
 export const ChatRequestSchema = z.object({
   message: z.string().min(1),
+  /** Agente (id o slug) que recibe el mensaje; si falta, el primero disponible. */
+  agentId: z.string().min(1).optional(),
+  /** Hilo del proyecto; si falta, el hilo General. */
+  threadId: z.string().min(1).optional(),
+});
+
+export const ThreadSchema = z.object({
+  title: z.string().trim().min(1).max(120),
 });
 
 export const HandoffRequestSchema = z.object({
@@ -173,10 +181,13 @@ export const SpecialistPermissionModeSchema = z.enum(['plan', 'acceptEdits']);
 export const CreateSpecialistSchema = z.object({
   slug: z
     .string()
-    .regex(/^[a-z0-9][a-z0-9_-]{0,47}$/, 'Slug must match ^[a-z0-9][a-z0-9_-]{0,47}$'),
+    .regex(/^[a-z0-9][a-z0-9_-]{0,47}$/, 'Slug must match ^[a-z0-9][a-z0-9_-]{0,47}$')
+    .optional(),
   name: z.string().min(1).max(120),
   description: z.string().max(500).default(''),
-  systemPrompt: z.string().min(1),
+  /** Instrucciones del agente; vacío = agente genérico, como hablar directo con el CLI. */
+  systemPrompt: z.string().default(''),
+  workspaceId: z.string().min(1).nullable().optional(),
   accountId: z.string().min(1),
   modelOverride: z.string().min(1).max(120).nullable().optional(),
   permissionMode: SpecialistPermissionModeSchema.optional(),
@@ -188,7 +199,7 @@ export const CreateSpecialistSchema = z.object({
 export const UpdateSpecialistSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   description: z.string().max(500).optional(),
-  systemPrompt: z.string().min(1).optional(),
+  systemPrompt: z.string().optional(),
   accountId: z.string().min(1).optional(),
   modelOverride: z.string().min(1).max(120).nullable().optional(),
   permissionMode: SpecialistPermissionModeSchema.optional(),

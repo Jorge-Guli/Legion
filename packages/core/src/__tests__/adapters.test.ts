@@ -3,7 +3,7 @@ import { AntigravityAdapter } from '../adapters/antigravity.js';
 import { ClaudeAdapter } from '../adapters/claude.js';
 import { parseAgyModelsOutput, parseOpenCodeModelsOutput } from '../adapters/discovery.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
-import { isRateLimitText } from '../adapters/types.js';
+import { isRateLimitText, resolveRunPolicy } from '../adapters/types.js';
 
 describe('Adapters', () => {
   it('builds ClaudeAdapter command with isolated CLAUDE_CONFIG_DIR, --resume, and --mcp-config', () => {
@@ -226,5 +226,57 @@ describe('Adapters', () => {
       { id: 'opencode/deepseek-v4-pro', label: 'opencode/deepseek-v4-pro' },
       { id: 'opencode/big-pickle', label: 'opencode/big-pickle' },
     ]);
+  });
+});
+
+describe('Rate-limit detection (sin falsos positivos)', () => {
+  const claude = new ClaudeAdapter('C:/fake/claude.exe');
+
+  it('no marca rate limit en una respuesta exitosa que menciona "usage limit" / 429', () => {
+    const stdout = JSON.stringify({
+      type: 'result',
+      is_error: false,
+      duration_ms: 429,
+      session_id: 'abc',
+      result: 'Revisé el manejo de rate limit y el usage limit reached; el HTTP 429 se reintenta.',
+    });
+    const res = claude.parseOutput(stdout, '', 0);
+    expect(res.rateLimited).toBe(false);
+    expect(res.errorMessage).toBeNull();
+  });
+
+  it('marca rate limit cuando la ejecución falla con mensaje de límite', () => {
+    const stdout = JSON.stringify({
+      type: 'result',
+      is_error: true,
+      result: 'Claude AI usage limit reached|1765000000',
+    });
+    const res = claude.parseOutput(stdout, '', 1);
+    expect(res.rateLimited).toBe(true);
+  });
+
+  it('orquestador Claude corre en acceptEdits con tools de edición vetadas (plan bloquea delegate_task)', () => {
+    const policy = resolveRunPolicy('claude', true, 'plan');
+    expect(policy.permissionMode).toBe('acceptEdits');
+    expect(policy.disallowedTools).toEqual(expect.arrayContaining(['Edit', 'Write', 'Bash']));
+    expect(resolveRunPolicy('claude', false, 'plan')).toEqual({ permissionMode: 'plan' });
+    expect(resolveRunPolicy('antigravity', true, 'plan')).toEqual({ permissionMode: 'plan' });
+
+    const spec = new ClaudeAdapter('C:/fake/claude.exe').buildCommand({
+      agent: { id: 'a', name: 'a', provider: 'claude', model: 'sonnet', role: 'dev', status: 'ready' } as never,
+      prompt: 'x',
+      cwd: '.',
+      ...policy,
+    });
+    expect(spec.args).not.toContain('--allowedTools'); // sin mcpConfigPath no se pre-aprueba nada
+    const withMcp = new ClaudeAdapter('C:/fake/claude.exe').buildCommand({
+      agent: { id: 'a', name: 'a', provider: 'claude', model: 'sonnet', role: 'dev', status: 'ready' } as never,
+      prompt: 'x',
+      cwd: '.',
+      mcpConfigPath: 'C:/tmp/mcp.json',
+    });
+    expect(withMcp.args).toEqual(expect.arrayContaining(['--allowedTools', 'mcp__legion__*']));
+    expect(spec.args).toContain('--disallowedTools');
+    expect(spec.args).toContain('acceptEdits');
   });
 });

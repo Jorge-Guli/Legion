@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   AgentProfile,
   AgentProvider,
@@ -6,16 +6,16 @@ import type {
   Specialist,
   SpecialistPermissionMode,
 } from '@legion/shared';
+import { AGENT_TEMPLATES } from '@legion/shared';
 import { Loader2, Sparkles, X } from 'lucide-react';
 import { useLegionStore } from '../store/useLegionStore';
+import { isVisibleAgent } from '../lib/features';
 
 interface SpecialistModalProps {
   isOpen: boolean;
   specialist?: Specialist | null;
   onClose: () => void;
 }
-
-const SLUG_REGEX = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 
 const PROVIDER_LABEL: Record<AgentProvider, string> = {
   antigravity: 'Antigravity',
@@ -49,23 +49,29 @@ function formatAccountLabel(account: AgentProfile): string {
     : account.baseUrl
       ? 'API /v1'
       : PROVIDER_LABEL[account.provider];
-  return `${account.name} (${provider}/${account.model})`;
+  return `${account.name} (${provider})`;
 }
 
 export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModalProps) {
-  const agents = useLegionStore((s) => s.agents);
+  const allAgents = useLegionStore((s) => s.agents);
+  const agents = useMemo(
+    () => allAgents.filter((a) => isVisibleAgent(a) || a.id === specialist?.accountId),
+    [allAgents, specialist?.accountId]
+  );
   const cliModels = useLegionStore((s) => s.cliModels);
   const createSpecialist = useLegionStore((s) => s.createSpecialist);
   const updateSpecialist = useLegionStore((s) => s.updateSpecialist);
+  const activeWorkspaceId = useLegionStore((s) => s.activeWorkspaceId);
 
   const isEditing = Boolean(specialist);
+  const [templateSlug, setTemplateSlug] = useState('');
+  const [allProjects, setAllProjects] = useState(false);
 
   const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
   const [accountId, setAccountId] = useState('');
   const [modelOverride, setModelOverride] = useState('');
-  const [permissionMode, setPermissionMode] = useState<SpecialistPermissionMode>('plan');
+  const [permissionMode, setPermissionMode] = useState<SpecialistPermissionMode>('acceptEdits');
   const [useWorktree, setUseWorktree] = useState(false);
   const [enabled, setEnabled] = useState(true);
   const [systemPrompt, setSystemPrompt] = useState('');
@@ -76,7 +82,6 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
     if (!isOpen) return;
     if (specialist) {
       setName(specialist.name);
-      setSlug(specialist.slug);
       setDescription(specialist.description);
       setAccountId(specialist.accountId);
       setModelOverride(specialist.modelOverride ?? '');
@@ -84,16 +89,18 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
       setUseWorktree(specialist.useWorktree);
       setEnabled(specialist.enabled);
       setSystemPrompt(specialist.systemPrompt);
+      setAllProjects(specialist.workspaceId === null);
     } else {
       setName('');
-      setSlug('');
       setDescription('');
       setAccountId(agents[0]?.id ?? '');
       setModelOverride('');
-      setPermissionMode('plan');
+      setPermissionMode('acceptEdits');
       setUseWorktree(false);
       setEnabled(true);
       setSystemPrompt('');
+      setTemplateSlug('');
+      setAllProjects(false);
     }
     setLocalError(null);
   }, [isOpen, specialist, agents]);
@@ -106,28 +113,27 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
     ? (cliModels[selectedAccount.provider] ?? []).slice(0, 8)
     : [];
 
+  const applyTemplate = (slugValue: string) => {
+    setTemplateSlug(slugValue);
+    const tpl = AGENT_TEMPLATES.find((t) => t.slug === slugValue);
+    if (!tpl) return;
+    if (!name.trim()) setName(tpl.name);
+    setDescription(tpl.description);
+    setSystemPrompt(tpl.systemPrompt);
+    setPermissionMode(tpl.permissionMode);
+    setUseWorktree(tpl.useWorktree);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = name.trim();
-    const cleanSlug = slug.trim().toLowerCase();
-    const cleanPrompt = systemPrompt.trim();
 
     if (!cleanName) {
-      setLocalError('El nombre del especialista es obligatorio.');
-      return;
-    }
-    if (!isEditing && !SLUG_REGEX.test(cleanSlug)) {
-      setLocalError(
-        'El @slug debe ser en minúsculas (a-z, 0-9, guiones o guion bajo, sin espacios).'
-      );
+      setLocalError('El nombre del agente es obligatorio.');
       return;
     }
     if (!effectiveAccountId) {
-      setLocalError('Selecciona una cuenta LLM para atender a este especialista.');
-      return;
-    }
-    if (!cleanPrompt) {
-      setLocalError('El system prompt no puede estar vacío.');
+      setLocalError('Seleccioná una cuenta para este agente.');
       return;
     }
 
@@ -138,19 +144,19 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
         await updateSpecialist(specialist.id, {
           name: cleanName,
           description: description.trim(),
-          systemPrompt: cleanPrompt,
+          systemPrompt: systemPrompt.trim(),
           accountId: effectiveAccountId,
           modelOverride: modelOverride.trim() || null,
           permissionMode,
           useWorktree,
-          enabled: specialist.isPrimary ? true : enabled,
+          enabled,
         });
       } else {
         await createSpecialist({
-          slug: cleanSlug,
           name: cleanName,
           description: description.trim(),
-          systemPrompt: cleanPrompt,
+          systemPrompt: systemPrompt.trim(),
+          workspaceId: allProjects ? null : activeWorkspaceId,
           accountId: effectiveAccountId,
           modelOverride: modelOverride.trim() || null,
           permissionMode,
@@ -170,7 +176,7 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={isEditing ? 'Editar especialista' : 'Nuevo especialista'}
+      aria-label={isEditing ? 'Editar agente' : 'Nuevo agente'}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
     >
       <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
@@ -179,8 +185,8 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
             <Sparkles className="h-4 w-4 text-indigo-400" />
             <h2 className="text-sm font-semibold text-zinc-100">
               {isEditing
-                ? `Editar especialista: ${specialist?.name} (@${specialist?.slug})`
-                : 'Nuevo especialista en Mi Legión'}
+                ? `Editar agente: ${specialist?.name}`
+                : 'Nuevo agente'}
             </h2>
           </div>
           <button
@@ -202,38 +208,41 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
-                Nombre visible
-              </label>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">Nombre</label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ej. Data Analyst, Dev Mobile"
+                placeholder="Ej. Claude 1, Dev, Revisor"
                 className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
-                Identificador (@slug)
-              </label>
-              <input
-                type="text"
-                required
-                disabled={isEditing || specialist?.isPrimary}
-                value={slug}
-                onChange={(e) => setSlug(e.target.value.toLowerCase())}
-                placeholder="ej. data-analyst"
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-              />
-            </div>
+            {!isEditing && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  Plantilla (opcional)
+                </label>
+                <select
+                  value={templateSlug}
+                  onChange={(e) => applyTemplate(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="">Sin plantilla (agente genérico)</option>
+                  {AGENT_TEMPLATES.map((t) => (
+                    <option key={t.slug} value={t.slug}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-300">
-              Descripción (cuándo debe delegarle Legión)
+              Descripción (opcional)
             </label>
             <input
               type="text"
@@ -270,7 +279,7 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
                 type="text"
                 value={modelOverride}
                 onChange={(e) => setModelOverride(e.target.value)}
-                placeholder="Vacío = usa el modelo de la cuenta"
+                placeholder="Vacío = modelo por defecto del CLI"
                 className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none"
               />
               {overrideSuggestions.length > 0 && (
@@ -320,12 +329,12 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
                   onChange={(e) => setUseWorktree(e.target.checked)}
                   className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-950 text-indigo-500 focus:ring-indigo-500"
                 />
-                <span>Aislar en Git Worktree (`legion/&lt;slug&gt;`)</span>
+                <span>Aislar en Git Worktree (recomendado si hay varios agentes editando)</span>
               </label>
             </div>
           </div>
 
-          {!specialist?.isPrimary && (
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
               <input
                 type="checkbox"
@@ -333,20 +342,30 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
                 onChange={(e) => setEnabled(e.target.checked)}
                 className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-950 text-indigo-500 focus:ring-indigo-500"
               />
-              <span>Especialista habilitado en el catálogo del Comandante</span>
+              <span>Habilitado</span>
             </label>
-          )}
+            {!isEditing && (
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={allProjects}
+                  onChange={(e) => setAllProjects(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-950 text-indigo-500 focus:ring-indigo-500"
+                />
+                <span>Disponible en todos los proyectos</span>
+              </label>
+            )}
+          </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-300">
-              System Prompt (identidad y reglas de este especialista)
+              Instrucciones (opcional)
             </label>
             <textarea
-              rows={6}
-              required
+              rows={5}
               value={systemPrompt}
               onChange={(e) => setSystemPrompt(e.target.value)}
-              placeholder="Define rol, alcance, formato de salida y límites de este especialista..."
+              placeholder="Vacío = agente genérico, como hablar directo con el CLI."
               className="w-full resize-y rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
@@ -365,7 +384,7 @@ export function SpecialistModal({ isOpen, specialist, onClose }: SpecialistModal
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>{isEditing ? 'Guardar cambios' : 'Crear especialista'}</span>
+              <span>{isEditing ? 'Guardar cambios' : 'Crear agente'}</span>
             </button>
           </div>
         </form>

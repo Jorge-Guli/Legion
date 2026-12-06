@@ -18,6 +18,7 @@ function rowToSpecialist(row: Record<string, unknown>): Specialist {
     permissionMode: row.permission_mode as SpecialistPermissionMode,
     useWorktree: Number(row.use_worktree) === 1,
     isPrimary: Number(row.is_primary) === 1,
+    workspaceId: row.workspace_id === null || row.workspace_id === undefined ? null : String(row.workspace_id),
     enabled: Number(row.enabled) === 1,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -68,20 +69,38 @@ export class SpecialistRepository {
     return row ? rowToSpecialist(row) : null;
   }
 
+  /** Slug único a partir de un nombre: `mi-agente-a1b2`. */
+  uniqueSlug(name: string): string {
+    const base =
+      name
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 36) || 'agente';
+    for (;;) {
+      const slug = `${base}-${randomUUID().slice(0, 4)}`;
+      if (!this.getBySlug(slug)) return slug;
+    }
+  }
+
   create(input: {
     id?: string;
-    slug: string;
+    slug?: string;
     name: string;
     description?: string;
-    systemPrompt: string;
+    systemPrompt?: string;
     accountId: string;
     modelOverride?: string | null;
     permissionMode?: SpecialistPermissionMode;
     useWorktree?: boolean;
     isPrimary?: boolean;
+    workspaceId?: string | null;
     enabled?: boolean;
   }): Specialist {
     const id = input.id ?? randomUUID();
+    const slug = input.slug ?? this.uniqueSlug(input.name);
     const now = nowIso();
     const isPrimary = input.isPrimary === true;
     if (isPrimary) {
@@ -92,20 +111,21 @@ export class SpecialistRepository {
       .prepare(
         `INSERT INTO specialists (
           id, slug, name, description, system_prompt, account_id, model_override,
-          permission_mode, use_worktree, is_primary, enabled, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          permission_mode, use_worktree, is_primary, workspace_id, enabled, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
-        input.slug,
+        slug,
         input.name,
         input.description ?? '',
-        input.systemPrompt,
+        input.systemPrompt ?? '',
         input.accountId,
         input.modelOverride ?? null,
-        input.permissionMode ?? 'plan',
+        input.permissionMode ?? 'acceptEdits',
         input.useWorktree ? 1 : 0,
         isPrimary ? 1 : 0,
+        input.workspaceId ?? null,
         input.enabled === false ? 0 : 1,
         now,
         now

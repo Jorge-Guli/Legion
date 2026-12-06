@@ -3,11 +3,11 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import {
   DEFAULT_AGENT_PRESETS,
-  DEFAULT_SPECIALIST_PRESETS,
   type AgentProfile,
   type FileLock,
   type HandoffPacket,
   type Message,
+  type Thread,
   type Specialist,
   type Task,
   type Workspace,
@@ -20,8 +20,9 @@ import type { LegionRepository } from '../db/repositories.js';
 import type { SpecialistRepository } from '../db/specialist-repository.js';
 import type { FileLockService, LockResult } from './file-lock-service.js';
 import type { HandoffEngine } from './handoff-engine.js';
+import { resolveRunPolicy } from '../adapters/types.js';
 import { buildMcpEndpointUrl, generateAgentMcpConfig } from './mcp-config-gen.js';
-import { buildSpecialistPrompt } from './prompt-builder.js';
+import { buildAgentPrompt, buildSpecialistPrompt, buildThreadContext } from './prompt-builder.js';
 import type { WorkspaceManager } from './workspace-manager.js';
 
 export interface OrchestratorOptions {
@@ -33,6 +34,10 @@ export interface OrchestratorOptions {
 export class TeamOrchestrator extends EventEmitter {
   private pendingHandoffBriefing = new Map<string, string>();
   private pendingSpecialistBriefing = new Map<string, string>();
+  /** Cola por (proyecto, agente): un agente atiende un mensaje a la vez; agentes distintos corren en paralelo. */
+  private readonly agentChains = new Map<string, Promise<unknown>>();
+  /** Turnos en curso por cuenta, para no marcar `ready` una cuenta que otro agente sigue usando. */
+  private readonly accountBusy = new Map<string, number>();
 
   constructor(
     private readonly repo: LegionRepository,
@@ -76,27 +81,30 @@ export class TeamOrchestrator extends EventEmitter {
     );
   }
 
-  seedDefaultSpecialistsIfEmpty(): Specialist[] {
+  /** Crea un agente genérico (sin instrucciones) para cada cuenta que todavía no tiene ninguno. */
+  ensureAgentPerAccount(): Specialist[] {
     if (!this.specialistRepo) return [];
-    const existing = this.specialistRepo.list();
-    if (existing.length > 0) return existing;
+    const created: Specialist[] = [];
+    for (const account of this.repo.listAgents()) {
+      const agent = this.ensureAgentForAccount(account);
+      if (agent) created.push(agent);
+    }
+    return created;
+  }
 
-    const fallbackAccount = this.repo.listAgents()[0]?.id;
-    if (!fallbackAccount) return [];
-
-    return DEFAULT_SPECIALIST_PRESETS.map((preset) => {
-      const resolvedAccount = this.repo.getAgent(preset.defaultAccountId)?.id ?? fallbackAccount;
-      return this.specialistRepo!.create({
-        slug: preset.slug,
-        name: preset.name,
-        description: preset.description,
-        systemPrompt: preset.systemPrompt,
-        accountId: resolvedAccount,
-        permissionMode: preset.permissionMode,
-        useWorktree: preset.useWorktree,
-        isPrimary: preset.isPrimary,
-        enabled: true,
-      });
+  /** Devuelve el agente nuevo si la cuenta no tenía ninguno; null si ya había uno. */
+  ensureAgentForAccount(account: AgentProfile): Specialist | null {
+    if (!this.specialistRepo) return null;
+    if (this.specialistRepo.list().some((sp) => sp.accountId === account.id)) return null;
+    return this.specialistRepo.create({
+      slug: `cuenta-${account.id.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}`.slice(0, 48),
+      name: account.name,
+      description: `Agente de la cuenta ${account.name}`,
+      systemPrompt: '',
+      accountId: account.id,
+      permissionMode: 'acceptEdits',
+      useWorktree: false,
+      workspaceId: null,
     });
   }
 
@@ -138,15 +146,19 @@ export class TeamOrchestrator extends EventEmitter {
     return updated;
   }
 
-  async sendHumanMessage(workspaceId: string, text: string): Promise<{ userMessage: Message; replyMessage: Message }> {
+  async sendHumanMessage(
+    workspaceId: string,
+    text: string,
+    agentRef?: string | null,
+    threadId?: string | null
+  ): Promise<{ userMessage: Message; replyMessage: Message }> {
     const workspace = this.repo.getWorkspace(workspaceId);
     if (!workspace) {
       throw new Error(`Workspace not found: ${workspaceId}`);
     }
 
-    const primarySpecialist = this.specialistRepo?.getPrimary();
-    if (primarySpecialist && this.specialistRepo) {
-      return this.runPrimarySpecialistChat(workspace, primarySpecialist, text);
+    if (this.specialistRepo && (agentRef || this.pickDefaultAgent(workspace.id))) {
+      return this.chatWithAgent(workspace.id, text, agentRef, threadId);
     }
 
     const architect = this.repo.getActiveArchitect();
@@ -196,7 +208,7 @@ export class TeamOrchestrator extends EventEmitter {
           agentId: architect.id,
         }),
         apiKey: this.repo.getAgentApiKey(architect.id),
-        permissionMode: 'plan',
+        ...resolveRunPolicy(architect.provider, true, 'plan'),
       });
 
       if (pendingBriefing) {
@@ -431,7 +443,7 @@ export class TeamOrchestrator extends EventEmitter {
           agentId: newArch.id,
         }),
         apiKey: this.repo.getAgentApiKey(newArch.id),
-        permissionMode: 'plan',
+        ...resolveRunPolicy(newArch.provider, true, 'plan'),
       });
       if (res.externalSessionId) {
         this.repo.upsertSession({
@@ -499,18 +511,97 @@ export class TeamOrchestrator extends EventEmitter {
     return ok;
   }
 
-  private async runPrimarySpecialistChat(
+  /** Agente por defecto de un proyecto: los propios del proyecto primero, luego los globales. */
+  private pickDefaultAgent(workspaceId: string): Specialist | null {
+    const enabled = (this.specialistRepo?.list() ?? []).filter(
+      (sp) => sp.enabled && (sp.workspaceId === null || sp.workspaceId === workspaceId)
+    );
+    return enabled.find((sp) => sp.workspaceId === workspaceId) ?? enabled[0] ?? null;
+  }
+
+  private enqueueAgentTurn<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.agentChains.get(key) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(fn);
+    this.agentChains.set(key, next);
+    const cleanup = () => {
+      if (this.agentChains.get(key) === next) this.agentChains.delete(key);
+    };
+    next.then(cleanup, cleanup);
+    return next;
+  }
+
+  private beginAccountTurn(accountId: string): void {
+    this.accountBusy.set(accountId, (this.accountBusy.get(accountId) ?? 0) + 1);
+    this.setAgentStatus(accountId, 'working', null);
+  }
+
+  private endAccountTurn(accountId: string, status: AgentProfile['status'], lastError: string | null): void {
+    const remaining = Math.max(0, (this.accountBusy.get(accountId) ?? 1) - 1);
+    if (remaining === 0) this.accountBusy.delete(accountId);
+    else this.accountBusy.set(accountId, remaining);
+    // Un error o límite siempre se refleja; `ready` solo cuando nadie más usa la cuenta.
+    if (status !== 'ready' || remaining === 0) this.setAgentStatus(accountId, status, lastError);
+  }
+
+  /**
+   * Mensaje del usuario a un agente del proyecto. El hilo es del proyecto: el agente recibe lo que
+   * no vio (mensajes del usuario y de otros agentes), así se puede seguir con otra cuenta sin copiar y pegar.
+   */
+  async chatWithAgent(
+    workspaceId: string,
+    text: string,
+    agentRef?: string | null,
+    threadId?: string | null
+  ): Promise<{ userMessage: Message; replyMessage: Message }> {
+    const workspace = this.repo.getWorkspace(workspaceId);
+    if (!workspace) throw new Error(`Workspace not found: ${workspaceId}`);
+    const thread = threadId ? this.repo.getThread(threadId) : this.repo.ensureDefaultThread(workspace.id);
+    if (!thread || thread.workspaceId !== workspace.id) throw new Error(`Thread not found: ${threadId}`);
+    if (!this.specialistRepo) throw new Error('SpecialistRepository is not initialized.');
+
+    const specialist = agentRef
+      ? (this.specialistRepo.get(agentRef) ?? this.specialistRepo.getBySlug(agentRef))
+      : this.pickDefaultAgent(workspace.id);
+    if (!specialist) throw new Error('Agent not found: creá un agente o conectá una cuenta.');
+    if (!specialist.enabled) throw new Error(`Agent is disabled: ${specialist.name}`);
+    if (specialist.workspaceId && specialist.workspaceId !== workspace.id) {
+      throw new Error(`Agent not found en este proyecto: ${specialist.name}`);
+    }
+
+    return this.enqueueAgentTurn(`${thread.id}:${specialist.id}`, () =>
+      this.runAgentTurn(workspace, thread, specialist, text)
+    );
+  }
+
+  private async runAgentTurn(
     workspace: Workspace,
+    thread: Thread,
     specialist: Specialist,
     text: string
   ): Promise<{ userMessage: Message; replyMessage: Message }> {
     const account = this.repo.getAgent(specialist.accountId);
     if (!account) {
-      throw new Error(`Account not found for specialist ${specialist.slug}: ${specialist.accountId}`);
+      throw new Error(`Account not found for agent ${specialist.name}: ${specialist.accountId}`);
     }
+
+    const session = this.repo.getThreadSession(thread.id, specialist.id);
+    const isDefaultThread = this.repo.ensureDefaultThread(workspace.id).id === thread.id;
+    const labelOf = (fromId: string): string => {
+      if (fromId === 'human') return 'usuario';
+      const sp = this.specialistRepo!.getBySlug(fromId);
+      return sp ? `agente ${sp.name}` : fromId;
+    };
+    // El contexto se arma ANTES de registrar el mensaje actual para no duplicarlo.
+    const threadContext = buildThreadContext({
+      thread: this.repo.listMessages(workspace.id, { threadId: thread.id, limit: 200 }),
+      agentSlug: specialist.slug,
+      hasSession: Boolean(session?.externalSessionId),
+      labelOf,
+    });
 
     const userMessage = this.repo.createMessage({
       workspaceId: workspace.id,
+      threadId: thread.id,
       fromId: 'human',
       toId: specialist.slug,
       type: 'chat',
@@ -518,27 +609,22 @@ export class TeamOrchestrator extends EventEmitter {
     });
     this.emitWs({ type: 'message:created', message: userMessage });
 
-    this.setAgentStatus(account.id, 'working', null);
+    this.beginAccountTurn(account.id);
+    let finalStatus: AgentProfile['status'] = 'ready';
+    let finalError: string | null = null;
 
     try {
-      const session = this.specialistRepo!.getSession(workspace.id, specialist.id);
-      const mcpConfigPath = generateAgentMcpConfig({
-        dataDir: this.opts.dataDir,
-        workspaceId: workspace.id,
-        agentId: account.id,
-        mcpUrl: this.opts.mcpUrl,
-      });
+      const { workingDir, branchName } = specialist.useWorktree
+        ? this.workspaceManager.ensureWorktree(workspace, isDefaultThread ? specialist.slug : `${specialist.slug}-${thread.id.slice(0, 6)}`)
+        : { workingDir: workspace.path, branchName: null };
 
       const briefingKey = `${workspace.id}:${specialist.id}`;
-      const pendingBriefing = this.pendingSpecialistBriefing.get(briefingKey);
-      const prompt = buildSpecialistPrompt({
-        specialist,
-        account,
-        workspace,
-        allSpecialists: this.specialistRepo!.list(),
-        accounts: this.repo.listAgents(),
-        userMessage: text,
+      const pendingBriefing = this.pendingSpecialistBriefing.get(briefingKey) ?? null;
+      const prompt = buildAgentPrompt({
+        instructions: specialist.systemPrompt,
+        threadContext,
         handoffBriefing: pendingBriefing,
+        userMessage: text,
       });
 
       const effectiveAgent = specialist.modelOverride
@@ -548,79 +634,83 @@ export class TeamOrchestrator extends EventEmitter {
       const res = await this.adapters.get(account.provider).run({
         agent: effectiveAgent,
         prompt,
-        cwd: workspace.path,
+        cwd: workingDir,
         externalSessionId: session?.externalSessionId ?? null,
-        mcpConfigPath,
-        mcpUrl: buildMcpEndpointUrl({
-          mcpUrl: this.opts.mcpUrl,
-          workspaceId: workspace.id,
-          agentId: account.id,
-        }),
         apiKey: this.repo.getAgentApiKey(account.id),
-        permissionMode: specialist.permissionMode,
+        ...resolveRunPolicy(account.provider, false, specialist.permissionMode),
       });
 
-      if (pendingBriefing) {
-        this.pendingSpecialistBriefing.delete(briefingKey);
-      }
+      if (pendingBriefing) this.pendingSpecialistBriefing.delete(briefingKey);
 
-      if (res.externalSessionId) {
-        this.specialistRepo!.upsertSession({
-          workspaceId: workspace.id,
-          specialistId: specialist.id,
-          externalSessionId: res.externalSessionId,
-          worktreePath: workspace.path,
-          branchName: workspace.defaultBranch,
-        });
-      }
+      this.repo.upsertThreadSession({
+        threadId: thread.id,
+        specialistId: specialist.id,
+        externalSessionId: res.externalSessionId ?? session?.externalSessionId ?? null,
+        worktreePath: workingDir,
+        branchName,
+      });
 
       if (res.rateLimited) {
-        const limitedAgent = this.setAgentStatus(account.id, 'rate_limited', res.errorMessage ?? 'Rate limit');
+        finalStatus = 'rate_limited';
+        finalError = res.errorMessage ?? 'Rate limit';
+        const limitedAgent = this.repo.getAgent(account.id);
         if (limitedAgent) {
           this.emitWs({
             type: 'agent:rate_limited',
-            agent: limitedAgent,
-            reason: res.errorMessage ?? 'Límite de cuota alcanzado',
+            agent: { ...limitedAgent, status: 'rate_limited', lastError: finalError },
+            reason: finalError,
           });
         }
         const sysMsg = this.repo.createMessage({
           workspaceId: workspace.id,
+          threadId: thread.id,
           fromId: 'system',
           toId: 'human',
           type: 'system',
-          content: `${account.name} (@${specialist.slug}) alcanzó su límite de uso. Reasigná la cuenta de @${specialist.slug} sin perder las sesiones ni worktrees de los demás especialistas.`,
+          content: `${account.name} (${specialist.name}) alcanzó su límite de uso. Escribile a otro agente: recibirá el hilo del proyecto y sigue donde quedó.`,
         });
         this.emitWs({ type: 'message:created', message: sysMsg });
         return { userMessage, replyMessage: sysMsg };
       }
 
       if (res.exitCode !== 0 && !res.text) {
-        this.setAgentStatus(account.id, 'error', res.errorMessage ?? 'Error de ejecución');
+        finalStatus = 'error';
+        finalError = res.errorMessage ?? 'Error de ejecución';
         const errMsg = this.repo.createMessage({
           workspaceId: workspace.id,
+          threadId: thread.id,
           fromId: specialist.slug,
           toId: 'human',
           type: 'system',
-          content: `Error en @${specialist.slug} (${account.name}): ${res.errorMessage ?? 'Sin respuesta'}`,
+          content: `Error en ${specialist.name} (${account.name}): ${finalError}`,
         });
         this.emitWs({ type: 'message:created', message: errMsg });
         return { userMessage, replyMessage: errMsg };
       }
 
-      this.setAgentStatus(account.id, 'ready', null);
       const replyMessage = this.repo.createMessage({
         workspaceId: workspace.id,
+        threadId: thread.id,
         fromId: specialist.slug,
         toId: 'human',
         type: 'chat',
         content: res.text || '(sin contenido)',
+        metadataJson: JSON.stringify({
+          specialistId: specialist.id,
+          accountId: account.id,
+          worktreePath: workingDir,
+          branchName,
+        }),
       });
       this.emitWs({ type: 'message:created', message: replyMessage });
+      this.emitWs({ type: 'diff:updated', workspaceId: workspace.id, agentId: specialist.slug });
       return { userMessage, replyMessage };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.setAgentStatus(account.id, 'error', msg);
+      finalStatus = 'error';
+      finalError = err instanceof Error ? err.message : String(err);
       throw err;
+    } finally {
+      this.endAccountTurn(account.id, finalStatus, finalError);
     }
   }
 
@@ -728,7 +818,7 @@ export class TeamOrchestrator extends EventEmitter {
           agentId: account.id,
         }),
         apiKey: this.repo.getAgentApiKey(account.id),
-        permissionMode: specialist.permissionMode,
+        ...resolveRunPolicy(account.provider, specialist.isPrimary, specialist.permissionMode),
       });
 
       if (pendingBriefing) {
@@ -822,6 +912,7 @@ export class TeamOrchestrator extends EventEmitter {
 
     // Clear ONLY this specialist's externalSessionId; preserve its worktree and ALL other specialists' sessions
     this.specialistRepo.clearExternalSession(workspaceId, specialist.id);
+    this.repo.clearThreadSessionsForSpecialist(specialist.id);
 
     const recentMessages = this.repo
       .listMessages(workspaceId, { limit: 10 })

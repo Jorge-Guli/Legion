@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { SwarmMemberRole, SwarmWorkspaceMode } from '@legion/shared';
 import { Loader2, Users, X } from 'lucide-react';
 import { useLegionStore } from '../store/useLegionStore';
+import { isVisibleAgent } from '../lib/features';
 
 interface AddSwarmMemberModalProps {
   isOpen: boolean;
@@ -11,7 +12,8 @@ interface AddSwarmMemberModalProps {
 const NAME_REGEX = /^[a-z0-9][a-z0-9_-]{0,23}$/;
 
 export function AddSwarmMemberModal({ isOpen, onClose }: AddSwarmMemberModalProps) {
-  const agents = useLegionStore((s) => s.agents);
+  const allAgents = useLegionStore((s) => s.agents);
+  const agents = useMemo(() => allAgents.filter(isVisibleAgent), [allAgents]);
   const specialists = useLegionStore((s) => s.specialists);
   const swarmChannels = useLegionStore((s) => s.swarmChannels);
   const addSwarmMember = useLegionStore((s) => s.addSwarmMember);
@@ -192,7 +194,7 @@ export function AddSwarmMemberModal({ isOpen, onClose }: AddSwarmMemberModalProp
               >
                 {agents.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} ({a.provider}/{a.model})
+                    {a.name} ({a.provider})
                   </option>
                 ))}
               </select>

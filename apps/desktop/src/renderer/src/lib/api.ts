@@ -1,4 +1,6 @@
 import type {
+  Thread,
+  AccountInfo,
   AgentProfile,
   AgentProvider,
   AgentRole,
@@ -202,7 +204,7 @@ export const api = {
     id?: string;
     name: string;
     provider: AgentProvider;
-    model: string;
+    model?: string;
     configDir?: string | null;
     baseUrl?: string | null;
     apiKey?: string | null;
@@ -235,6 +237,27 @@ export const api = {
       body: JSON.stringify(patch),
     });
     return data.agent;
+  },
+
+  getSkills(workspaceId: string): Promise<{
+    project: Array<{ name: string; description: string }>;
+    available: Array<{ name: string; description: string }>;
+  }> {
+    return request(`/api/workspaces/${encodeURIComponent(workspaceId)}/skills`);
+  },
+
+  installSkill(workspaceId: string, name: string): Promise<unknown> {
+    return request(`/api/workspaces/${encodeURIComponent(workspaceId)}/skills`, {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  async getAccountInfo(id: string, refresh = false): Promise<AccountInfo> {
+    const data = await request<{ info: AccountInfo }>(
+      `/api/agents/${encodeURIComponent(id)}/info${refresh ? '?refresh=1' : ''}`
+    );
+    return data.info;
   },
 
   deleteAgent(id: string): Promise<{ deleted: boolean }> {
@@ -322,10 +345,44 @@ export const api = {
     return data.diffs;
   },
 
-  sendChat(workspaceId: string, message: string): Promise<ChatResponse> {
+  async getThreads(workspaceId: string): Promise<Thread[]> {
+    const data = await request<{ threads: Thread[] }>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/threads`
+    );
+    return data.threads;
+  },
+
+  async createThread(workspaceId: string, title: string): Promise<Thread> {
+    const data = await request<{ thread: Thread }>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/threads`,
+      { method: 'POST', body: JSON.stringify({ title }) }
+    );
+    return data.thread;
+  },
+
+  async renameThread(threadId: string, title: string): Promise<Thread> {
+    const data = await request<{ thread: Thread }>(`/api/threads/${encodeURIComponent(threadId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    });
+    return data.thread;
+  },
+
+  deleteThread(threadId: string): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(`/api/threads/${encodeURIComponent(threadId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  sendChat(
+    workspaceId: string,
+    message: string,
+    agentId?: string,
+    threadId?: string
+  ): Promise<ChatResponse> {
     return request<ChatResponse>(`/api/workspaces/${encodeURIComponent(workspaceId)}/chat`, {
       method: 'POST',
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, agentId, threadId }),
     });
   },
 
@@ -564,10 +621,11 @@ export const api = {
   },
 
   async createSpecialist(input: {
-    slug: string;
+    slug?: string;
     name: string;
     description?: string;
-    systemPrompt: string;
+    systemPrompt?: string;
+    workspaceId?: string | null;
     accountId: string;
     modelOverride?: string | null;
     permissionMode?: SpecialistPermissionMode;

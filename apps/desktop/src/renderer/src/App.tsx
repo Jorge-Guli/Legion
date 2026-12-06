@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { Specialist } from '@legion/shared';
+import type { AgentProfile, Specialist } from '@legion/shared';
 import { AlertTriangle, GitCompare, Layers, MessageSquare, Users, X, Zap } from 'lucide-react';
+import { SHOW_LOCAL_ROUTERS } from './lib/features';
 import { AddAgentModal } from './components/AddAgentModal';
 import { ArchitectChat } from './components/ArchitectChat';
 import { DiffsPanel } from './components/DiffsPanel';
@@ -8,6 +9,7 @@ import { FreePoolPanel } from './components/FreePoolPanel';
 import { Sidebar } from './components/Sidebar';
 import { SpecialistModal } from './components/SpecialistModal';
 import { SwarmBoard } from './components/SwarmBoard';
+import { SHOW_SWARM_BOARD } from './lib/features';
 import { TeamFeed } from './components/TeamFeed';
 import { useLegionStore } from './store/useLegionStore';
 
@@ -26,6 +28,7 @@ export function App() {
   const [centerView, setCenterView] = useState<CenterView>('chat');
   const [rightTab, setRightTab] = useState<RightTab>('team');
   const [isAddAgentOpen, setIsAddAgentOpen] = useState(false);
+  const [editingAgent, setEditingAgent] = useState<AgentProfile | null>(null);
   const [specialistModal, setSpecialistModal] = useState<{
     open: boolean;
     specialist: Specialist | null;
@@ -66,7 +69,14 @@ export function App() {
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
-          onOpenAddAgent={() => setIsAddAgentOpen(true)}
+          onOpenAddAgent={() => {
+            setEditingAgent(null);
+            setIsAddAgentOpen(true);
+          }}
+          onOpenEditAgent={(a) => {
+            setEditingAgent(a);
+            setIsAddAgentOpen(true);
+          }}
           onOpenSpecialistModal={(sp) =>
             setSpecialistModal({ open: true, specialist: sp ?? null })
           }
@@ -85,8 +95,9 @@ export function App() {
                 }`}
               >
                 <MessageSquare className="h-3.5 w-3.5" />
-                <span>Chat Principal</span>
+                <span>Chat</span>
               </button>
+              {SHOW_SWARM_BOARD && (
               <button
                 type="button"
                 onClick={() => setCenterView('swarm')}
@@ -104,12 +115,14 @@ export function App() {
                   </span>
                 )}
               </button>
+              )}
             </div>
           </div>
 
           <div className="min-h-0 flex-1 overflow-hidden">
             {centerView === 'chat' ? (
               <ArchitectChat
+                onCreateAgent={() => setSpecialistModal({ open: true, specialist: null })}
                 onEditPrimarySpecialist={(sp) =>
                   setSpecialistModal({ open: true, specialist: sp })
                 }
@@ -158,6 +171,7 @@ export function App() {
               )}
             </button>
 
+            {SHOW_LOCAL_ROUTERS && (
             <button
               type="button"
               onClick={() => setRightTab('pool')}
@@ -175,6 +189,7 @@ export function App() {
                 </span>
               )}
             </button>
+            )}
           </div>
 
           <div className="min-h-0 flex-1 overflow-hidden">
@@ -182,16 +197,20 @@ export function App() {
               <TeamFeed />
             ) : rightTab === 'diffs' ? (
               <DiffsPanel />
-            ) : (
+            ) : SHOW_LOCAL_ROUTERS ? (
               <FreePoolPanel />
-            )}
+            ) : null}
           </div>
         </aside>
       </div>
 
       <AddAgentModal
         isOpen={isAddAgentOpen}
-        onClose={() => setIsAddAgentOpen(false)}
+        agent={editingAgent}
+        onClose={() => {
+          setIsAddAgentOpen(false);
+          setEditingAgent(null);
+        }}
       />
 
       <SpecialistModal

@@ -12,6 +12,28 @@ export function resolveDefaultDbPath(): string {
   return join(baseDir, 'legion.db');
 }
 
+/** Slugs del roster fijo retirado (migración única, ver `migrateSchema`). */
+const RETIRED_ROSTER_SLUGS = [
+  'legion',
+  'principal',
+  'product-analyst',
+  'ux-designer',
+  'ux-researcher',
+  'arquitecto',
+  'dev-frontend',
+  'dev-backend',
+  'dev',
+  'qa',
+  'qa-lead',
+  'qa-automation',
+  'reviewer',
+  'security-auditor',
+  'debugger',
+  'devops',
+  'tech-writer',
+  'investigador',
+];
+
 export function openDatabase(dbPath: string = resolveDefaultDbPath()): DatabaseSync {
   if (dbPath !== ':memory:') {
     mkdirSync(dirname(dbPath), { recursive: true });
@@ -77,6 +99,24 @@ function migrateSchema(db: DatabaseSync): void {
       content TEXT NOT NULL,
       metadata_json TEXT,
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS threads (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_threads_ws ON threads(workspace_id);
+
+    CREATE TABLE IF NOT EXISTS thread_sessions (
+      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+      specialist_id TEXT NOT NULL,
+      external_session_id TEXT,
+      worktree_path TEXT,
+      branch_name TEXT,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (thread_id, specialist_id)
     );
 
     CREATE TABLE IF NOT EXISTS tasks (
@@ -233,6 +273,32 @@ function migrateSchema(db: DatabaseSync): void {
   }
   if (!colNames.has('endpoint_preset')) {
     db.exec('ALTER TABLE agents ADD COLUMN endpoint_preset TEXT;');
+  }
+
+  // Hilos: los mensajes cuelgan de un hilo (los anteriores se asignan al hilo General al primer uso)
+  const messageColumns = new Set(
+    (db.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!messageColumns.has('thread_id')) {
+    db.exec('ALTER TABLE messages ADD COLUMN thread_id TEXT;');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id);');
+
+  // Agentes por proyecto (workspace_id NULL = disponible en todos los proyectos)
+  const specialistColumns = new Set(
+    (db.prepare('PRAGMA table_info(specialists)').all() as Array<{ name: string }>).map((col) => String(col.name))
+  );
+  if (!specialistColumns.has('workspace_id')) {
+    db.exec('ALTER TABLE specialists ADD COLUMN workspace_id TEXT;');
+  }
+
+  // Una sola vez: retirar el roster de especialistas sembrado por versiones anteriores.
+  // Los agentes pasan a ser genéricos (uno por cuenta) y el usuario crea los suyos por proyecto.
+  const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  if (userVersion < 1) {
+    const retired = RETIRED_ROSTER_SLUGS.map((slug) => `'${slug}'`).join(', ');
+    db.exec(`DELETE FROM specialists WHERE slug IN (${retired});`);
+    db.exec('PRAGMA user_version = 1;');
   }
 
   // Upgrade legacy default gemini-3-pro on seeded gemini-architect to current Gemini 4 Neon

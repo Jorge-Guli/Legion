@@ -90,7 +90,7 @@ export async function startLegionCore(options: StartLegionCoreOptions = {}) {
 
   if (options.seedDefaultAgents !== false) {
     orchestrator.seedDefaultAgentsIfEmpty();
-    orchestrator.seedDefaultSpecialistsIfEmpty();
+    orchestrator.ensureAgentPerAccount();
   }
 
   return {

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Message, Specialist } from '@legion/shared';
@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MockAdapter } from '../adapters/mock.js';
 import { AdapterRegistry } from '../adapters/registry.js';
 import { startLegionCore } from '../index.js';
+import { SkillsService } from '../services/skills-service.js';
 
 const tempDirs: string[] = [];
 
@@ -27,7 +28,7 @@ function createTempGitRepo(): string {
   execFileSync('git', ['init'], { cwd: dir });
   execFileSync('git', ['config', 'user.email', 'test@legion.local'], { cwd: dir });
   execFileSync('git', ['config', 'user.name', 'Legion Test'], { cwd: dir });
-  writeFileSync(join(dir, 'README.md'), '# Legion Specialists Test\n', 'utf8');
+  writeFileSync(join(dir, 'README.md'), '# Legion Agents Test\n', 'utf8');
   execFileSync('git', ['add', '.'], { cwd: dir });
   execFileSync('git', ['commit', '-m', 'init'], { cwd: dir });
   return dir;
@@ -39,235 +40,312 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<{ status: 
   return { status: res.status, data };
 }
 
-describe('Hermes 2-Layer Specialists (v0.4)', () => {
-  it('runs 3 specialists on 1 account (claude-dev-1) with isolated externalSessionIds and worktree isolation', async () => {
-    const gitRepo = createTempGitRepo();
-    const dataDir = createTempDir('legion-spec-data-');
+async function boot(handler: ConstructorParameters<typeof MockAdapter>[0]) {
+  const dataDir = createTempDir('legion-spec-data-');
+  const mock = new MockAdapter(handler);
+  const core = await startLegionCore({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    dataDir,
+    adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
+  });
+  return { core, mock, base: `http://127.0.0.1:${core.port}` };
+}
 
-    const mock = new MockAdapter((req) => {
-      const slugMatch = req.prompt.match(/slug="([a-z0-9_-]+)"/);
-      const slug = slugMatch ? slugMatch[1] : 'unknown';
-      return {
-        text: `Respuesta de @${slug}`,
-        externalSessionId: `sess-${slug}-001`,
-      };
-    });
-
-    const core = await startLegionCore({
-      port: 0,
-      host: '127.0.0.1',
-      dbPath: ':memory:',
-      dataDir,
-      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
-    });
-
+describe('Agentes genéricos por proyecto', () => {
+  it('crea un agente genérico por cuenta y no siembra roster', async () => {
+    const { core } = await boot(() => ({ text: 'ok', externalSessionId: 's1' }));
     try {
-      const ws = core.orchestrator.createWorkspace({ path: gitRepo, name: 'SpecGit' });
-
-      // All 3 specialists (arquitecto, dev-backend, reviewer) share account 'claude-dev-1'
-      const dArch = await core.orchestrator.delegateTask({
-        workspaceId: ws.id,
-        specialistSlug: 'arquitecto',
-        prompt: 'Diseñá API REST',
-      });
-      const dBack = await core.orchestrator.delegateTask({
-        workspaceId: ws.id,
-        specialistSlug: 'dev-backend',
-        prompt: 'Implementá endpoints',
-        taskTitle: 'Endpoints API',
-      });
-      const dRev = await core.orchestrator.delegateTask({
-        workspaceId: ws.id,
-        specialistSlug: 'reviewer',
-        prompt: 'Revisá seguridad',
-      });
-
-      expect(dArch.account.id).toBe('claude-dev-1');
-      expect(dBack.account.id).toBe('claude-dev-1');
-      expect(dRev.account.id).toBe('claude-dev-1');
-
-      // 3 distinct isolated externalSessionIds in specialist_sessions
-      expect(dArch.externalSessionId).toBe('sess-arquitecto-001');
-      expect(dBack.externalSessionId).toBe('sess-dev-backend-001');
-      expect(dRev.externalSessionId).toBe('sess-reviewer-001');
-
-      // Only dev-backend has useWorktree: true
-      expect(dArch.branchName).toBeNull();
-      expect(dBack.branchName).toBe('legion/dev-backend');
-      expect(dBack.worktreePath).toContain('dev-backend');
-      expect(dRev.branchName).toBeNull();
-
-      // Re-delegating to dev-backend resumes its own session, not arquitecto/reviewer
-      const callsBefore = mock.calls.length;
-      await core.orchestrator.delegateTask({
-        workspaceId: ws.id,
-        specialistSlug: 'dev-backend',
-        prompt: 'Agregá tests',
-      });
-      expect(mock.calls[callsBefore].externalSessionId).toBe('sess-dev-backend-001');
-      expect(mock.calls[callsBefore].cwd).toBe(dBack.worktreePath);
+      const accounts = core.repo.listAgents();
+      const agents = core.specialistRepo.list();
+      expect(agents.length).toBe(accounts.length);
+      for (const a of agents) {
+        expect(a.systemPrompt).toBe('');
+        expect(a.workspaceId).toBeNull();
+      }
+      expect(core.specialistRepo.getBySlug('arquitecto')).toBeNull();
+      // idempotente
+      expect(core.orchestrator.ensureAgentPerAccount()).toHaveLength(0);
     } finally {
       await core.close();
     }
   });
 
-  it('routes @principal chat, delegates to @investigador on shared Antigravity account, switches @principal account preserving Dev sessions, and enforces REST CRUD', async () => {
-    const wsDir = createTempDir('legion-spec-ws-');
-    const dataDir = createTempDir('legion-spec-rest-');
-
-    let callCounter = 0;
-    const mock: MockAdapter = new MockAdapter((req) => {
-      callCounter += 1;
-      const slugMatch = req.prompt.match(/slug="([a-z0-9_-]+)"/);
-      const slug = slugMatch ? slugMatch[1] : 'unknown';
-      return {
-        text: `OK from @${slug}`,
-        externalSessionId: `sess-${slug}-${callCounter}`,
-      };
-    });
-
-    const core = await startLegionCore({
-      port: 0,
-      host: '127.0.0.1',
-      dbPath: ':memory:',
-      dataDir,
-      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
-    });
-
+  it('crea y borra agentes por REST con slug automático', async () => {
+    const { core, base } = await boot(() => ({ text: 'ok', externalSessionId: 's1' }));
     try {
-      const base = `http://127.0.0.1:${core.port}`;
-      const ws = core.orchestrator.createWorkspace({ path: wsDir, name: 'HermesWS', mode: 'folder' });
-
-      // 8 seeded specialists
-      const listRes = await fetchJson<{ specialists: Specialist[] }>(`${base}/api/specialists`);
-      expect(listRes.status).toBe(200);
-      expect(listRes.data.specialists).toHaveLength(8);
-      const legionPrimary = listRes.data.specialists.find((s) => s.slug === 'legion')!;
-      expect(legionPrimary.isPrimary).toBe(true);
-
-      // Cannot delete primary specialist -> 400
-      const delPrimary = await fetchJson<{ error: string }>(`${base}/api/specialists/${legionPrimary.id}`, {
-        method: 'DELETE',
-      });
-      expect(delPrimary.status).toBe(400);
-
-      // Create custom specialist and verify it appears in Tier 2 catalog of @legion
-      const customRes = await fetchJson<{ specialist: Specialist }>(`${base}/api/specialists`, {
+      const account = core.repo.listAgents()[0];
+      const ws = core.orchestrator.createWorkspace({ path: createTempDir('legion-spec-ws-'), name: 'P1' });
+      const created = await fetchJson<{ specialist: Specialist }>(`${base}/api/specialists`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          slug: 'seo-auditor',
-          name: 'SEO Auditor',
-          description: 'Audita metadatos y performance web',
-          systemPrompt: 'Sos @seo-auditor.',
-          accountId: 'legion-free-pool',
-          permissionMode: 'plan',
-          useWorktree: false,
-        }),
+        body: JSON.stringify({ name: 'Mi Agente Ñandú', accountId: account.id, workspaceId: ws.id }),
       });
-      expect(customRes.status).toBe(201);
+      expect(created.status).toBe(201);
+      expect(created.data.specialist.slug).toMatch(/^mi-agente-nandu-[a-f0-9]{4}$/);
+      expect(created.data.specialist.systemPrompt).toBe('');
+      expect(created.data.specialist.workspaceId).toBe(ws.id);
 
-      // Chat with @legion -> Tier 1 + Tier 2 dynamic catalog (includes @seo-auditor + @investigador)
-      const chat1 = await fetchJson<{ replyMessage: Message }>(`${base}/api/workspaces/${ws.id}/chat`, {
+      const del = await fetchJson<unknown>(`${base}/api/specialists/${created.data.specialist.id}`, { method: 'DELETE' });
+      expect(del.status).toBe(200);
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('el hilo es del proyecto: otro agente recibe lo que no vio y cada uno mantiene su sesión', async () => {
+    const { core, mock } = await boot((req) => ({
+      text: `resp ${mock_calls_counter(req.prompt)}`,
+      externalSessionId: req.externalSessionId ?? `sess-${Math.random().toString(36).slice(2, 8)}`,
+    }));
+    try {
+      const accounts = core.repo.listAgents();
+      const a1 = core.specialistRepo.list().find((s) => s.accountId === accounts[0].id)!;
+      const a2 = core.specialistRepo.create({ name: 'Segundo', accountId: accounts[0].id });
+      const ws = core.orchestrator.createWorkspace({ path: createTempDir('legion-spec-ws-'), name: 'P1' });
+
+      await core.orchestrator.chatWithAgent(ws.id, 'Armá el modelo de datos', a1.slug);
+      const first = mock.calls[0];
+      // Agente genérico sin historia: el prompt es solo el mensaje
+      expect(first.prompt).toBe('Armá el modelo de datos');
+      expect(first.externalSessionId).toBeNull();
+
+      await core.orchestrator.chatWithAgent(ws.id, 'Seguí con la API', a2.slug);
+      const second = mock.calls[1];
+      expect(second.externalSessionId).toBeNull(); // sesión propia, vacía
+      expect(second.prompt).toContain('CONTEXTO DEL HILO');
+      expect(second.prompt).toContain('Armá el modelo de datos');
+      expect(second.prompt).toContain('Seguí con la API');
+
+      // a1 vuelve: ve lo ocurrido desde su último turno, no su propio mensaje previo repetido
+      await core.orchestrator.chatWithAgent(ws.id, 'Volvé a revisar', a1.slug);
+      const third = mock.calls[2];
+      expect(third.externalSessionId).not.toBeNull();
+      expect(third.prompt).toContain('Seguí con la API');
+      expect(third.prompt).not.toContain('Armá el modelo de datos');
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('agentes distintos del mismo proyecto corren en paralelo; el mismo agente hace cola', async () => {
+    let active = 0;
+    let maxActive = 0;
+    const order: string[] = [];
+    const dataDir = createTempDir('legion-spec-par-');
+    const slow = {
+      async run(req: { prompt: string }) {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        order.push(`start:${req.prompt.split(String.fromCharCode(10)).pop()}`);
+        await new Promise((r) => setTimeout(r, 60));
+        order.push(`end:${req.prompt.split(String.fromCharCode(10)).pop()}`);
+        active -= 1;
+        return { text: 'ok', externalSessionId: null, exitCode: 0, rateLimited: false };
+      },
+    };
+    const reg = new AdapterRegistry({ antigravity: slow as never, claude: slow as never, opencode: slow as never, mock: slow as never });
+    const core = await startLegionCore({ port: 0, host: '127.0.0.1', dbPath: ':memory:', dataDir, adapters: reg });
+    try {
+      const acc = core.repo.listAgents()[0];
+      const a1 = core.specialistRepo.create({ name: 'A', accountId: acc.id });
+      const a2 = core.specialistRepo.create({ name: 'B', accountId: acc.id });
+      const ws = core.orchestrator.createWorkspace({ path: createTempDir('legion-spec-ws-'), name: 'P1' });
+
+      await Promise.all([
+        core.orchestrator.chatWithAgent(ws.id, 'm1', a1.slug),
+        core.orchestrator.chatWithAgent(ws.id, 'm2', a2.slug),
+      ]);
+      expect(maxActive).toBe(2);
+
+      active = 0;
+      maxActive = 0;
+      order.length = 0;
+      await Promise.all([
+        core.orchestrator.chatWithAgent(ws.id, 'x1', a1.slug),
+        core.orchestrator.chatWithAgent(ws.id, 'x2', a1.slug),
+      ]);
+      expect(maxActive).toBe(1);
+      expect(order.indexOf('end:x1')).toBeLessThan(order.indexOf('start:x2'));
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('agente con worktree trabaja en rama propia; los demás en la carpeta del proyecto', async () => {
+    const repoDir = createTempGitRepo();
+    const { core, mock } = await boot(() => ({ text: 'ok', externalSessionId: 's1' }));
+    try {
+      const acc = core.repo.listAgents()[0];
+      const wt = core.specialistRepo.create({ name: 'Dev', accountId: acc.id, useWorktree: true });
+      const plain = core.specialistRepo.create({ name: 'Plain', accountId: acc.id });
+      const ws = core.orchestrator.createWorkspace({ path: repoDir, name: 'Git' });
+
+      await core.orchestrator.chatWithAgent(ws.id, 'hola', wt.slug);
+      await core.orchestrator.chatWithAgent(ws.id, 'hola', plain.slug);
+      expect(mock.calls[0].cwd).toContain('.legion-wt');
+      expect(mock.calls[1].cwd).toBe(ws.path);
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('un agente de otro proyecto no atiende mensajes de este', async () => {
+    const { core } = await boot(() => ({ text: 'ok', externalSessionId: 's1' }));
+    try {
+      const acc = core.repo.listAgents()[0];
+      const ws1 = core.orchestrator.createWorkspace({ path: createTempDir('legion-spec-ws-'), name: 'P1' });
+      const ws2 = core.orchestrator.createWorkspace({ path: createTempDir('legion-spec-ws-'), name: 'P2' });
+      const only1 = core.specialistRepo.create({ name: 'Solo P1', accountId: acc.id, workspaceId: ws1.id });
+      await expect(core.orchestrator.chatWithAgent(ws2.id, 'hola', only1.slug)).rejects.toThrow(/proyecto/);
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('chat REST con agentId guarda el mensaje y la respuesta en el hilo', async () => {
+    const { core, base } = await boot(() => ({ text: 'hola de vuelta', externalSessionId: 's1' }));
+    try {
+      const agent = core.specialistRepo.list()[0];
+      const ws = core.orchestrator.createWorkspace({ path: createTempDir('legion-spec-ws-'), name: 'P1' });
+      const res = await fetchJson<{ replyMessage: Message }>(`${base}/api/workspaces/${ws.id}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: 'Investigá el codebase y planificá SEO' }),
+        body: JSON.stringify({ message: 'hola', agentId: agent.id }),
       });
-      expect(chat1.data.replyMessage.fromId).toBe('legion');
-      const legionPrompt = mock.calls.at(-1)!.prompt;
-      expect(legionPrompt).toContain('<legion_specialist slug="legion"');
-      expect(legionPrompt).toContain('delegate_task');
-      expect(legionPrompt).toContain('@seo-auditor');
-
-      // Delegate to @investigador (shares gemini-architect with @legion, isolated session) and @dev-frontend (claude-dev-2)
-      const invRes = await fetchJson<{ externalSessionId: string }>(`${base}/api/workspaces/${ws.id}/delegate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          specialistSlug: 'investigador',
-          prompt: 'Analizá estructura de archivos',
-        }),
-      });
-      expect(invRes.status).toBe(200);
-      const frontRes = await fetchJson<{ externalSessionId: string }>(`${base}/api/workspaces/${ws.id}/delegate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          specialistSlug: 'dev-frontend',
-          prompt: 'Agregá meta tags',
-        }),
-      });
-      expect(frontRes.status).toBe(200);
-
-      const legionSessionBefore = core.specialistRepo.getSession(ws.id, legionPrimary.id)!.externalSessionId;
-      expect(legionSessionBefore).toBeTruthy();
-      expect(invRes.data.externalSessionId).not.toBe(legionSessionBefore);
-
-      // Switch @legion's account from gemini-architect to claude-dev-1
-      const switchRes = await fetchJson<{ specialist: Specialist; message: Message }>(
-        `${base}/api/workspaces/${ws.id}/specialists/${legionPrimary.id}/switch-account`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ accountId: 'claude-dev-1', reason: 'Cuota Gemini agotada' }),
-        }
-      );
-      expect(switchRes.status).toBe(200);
-      expect(switchRes.data.specialist.accountId).toBe('claude-dev-1');
-      expect(switchRes.data.message.type).toBe('handoff');
-
-      // @legion externalSessionId cleared, while @investigador & @dev-frontend sessions remained untouched!
-      expect(core.specialistRepo.getSession(ws.id, legionPrimary.id)?.externalSessionId).toBeNull();
-      const invSpec = core.specialistRepo.getBySlug('investigador')!;
-      const frontSpec = core.specialistRepo.getBySlug('dev-frontend')!;
-      expect(core.specialistRepo.getSession(ws.id, invSpec.id)?.externalSessionId).toBe(invRes.data.externalSessionId);
-      expect(core.specialistRepo.getSession(ws.id, frontSpec.id)?.externalSessionId).toBe(
-        frontRes.data.externalSessionId
-      );
-
-      // Next chat to @principal runs on claude-dev-1 and injects [RELEVO DE CUENTA] briefing
-      await fetchJson<{ replyMessage: Message }>(`${base}/api/workspaces/${ws.id}/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: 'Continuemos el plan' }),
-      });
-      const postSwitchCall = mock.calls.at(-1)!;
-      expect(postSwitchCall.agent.id).toBe('claude-dev-1');
-      expect(postSwitchCall.externalSessionId).toBeNull();
-      expect(postSwitchCall.prompt).toContain('[RELEVO DE CUENTA]');
-
-      // Update & Delete custom specialist
-      const patchCustom = await fetchJson<{ specialist: Specialist }>(
-        `${base}/api/specialists/${customRes.data.specialist.id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ enabled: false }),
-        }
-      );
-      expect(patchCustom.data.specialist.enabled).toBe(false);
-
-      const delCustom = await fetchJson<{ deleted: boolean }>(
-        `${base}/api/specialists/${customRes.data.specialist.id}`,
-        { method: 'DELETE' }
-      );
-      expect(delCustom.status).toBe(200);
-      expect(delCustom.data.deleted).toBe(true);
-
-      // Verify MCP tools/list includes delegate_task and list_specialists
-      const mcpListRes = await fetch(`${base}/mcp?workspaceId=${ws.id}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/event-stream',
-        },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-      });
-      const mcpJson = (await mcpListRes.json()) as { result: { tools: Array<{ name: string }> } };
-      const toolNames = mcpJson.result.tools.map((t) => t.name);
-      expect(toolNames).toEqual(expect.arrayContaining(['delegate_task', 'list_specialists']));
+      expect(res.status).toBe(200);
+      expect(res.data.replyMessage.fromId).toBe(agent.slug);
+      expect(res.data.replyMessage.content).toBe('hola de vuelta');
     } finally {
       await core.close();
     }
   });
 });
+
+describe('Skills por proyecto', () => {
+  it('lista las globales y las copia al proyecto', () => {
+    const globalRoot = createTempDir('legion-skills-global-');
+    const project = createTempDir('legion-skills-proj-');
+    mkdirSync(join(globalRoot, 'openspec'), { recursive: true });
+    writeFileSync(join(globalRoot, 'openspec', 'SKILL.md'), ['---', 'name: openspec', 'description: Specs primero', '---', '# x'].join('\n'), 'utf8');
+    const svc = new SkillsService(globalRoot);
+
+    expect(svc.list(project)).toEqual({ project: [], available: [{ name: 'openspec', description: 'Specs primero' }] });
+    svc.install(project, 'openspec');
+    const after = svc.list(project);
+    expect(after.project.map((s) => s.name)).toEqual(['openspec']);
+    expect(after.available).toEqual([]);
+    expect(() => svc.install(project, '../etc')).toThrow(/Invalid/);
+    expect(() => svc.install(project, 'nope')).toThrow(/not found/);
+  });
+});
+
+describe('Proyectos simultáneos', () => {
+  it('un turno en curso en el proyecto A sigue y se guarda aunque se trabaje en el proyecto B', async () => {
+    const slow = {
+      async run(req: { cwd: string }) {
+        await new Promise((r) => setTimeout(r, 150));
+        return { text: `listo en ${req.cwd}`, externalSessionId: null, exitCode: 0, rateLimited: false };
+      },
+    };
+    const reg = new AdapterRegistry({ antigravity: slow as never, claude: slow as never, opencode: slow as never, mock: slow as never });
+    const core = await startLegionCore({ port: 0, host: '127.0.0.1', dbPath: ':memory:', dataDir: createTempDir('legion-spec-multi-'), adapters: reg });
+    try {
+      const base = `http://127.0.0.1:${core.port}`;
+      const agent = core.specialistRepo.list()[0];
+      const dirA = createTempDir('legion-proj-a-');
+      const dirB = createTempDir('legion-proj-b-');
+      const wsA = core.orchestrator.createWorkspace({ path: dirA, name: 'A' });
+      const wsB = core.orchestrator.createWorkspace({ path: dirB, name: 'B' });
+      const post = (id: string, message: string) =>
+        fetchJson<{ replyMessage: Message }>(`${base}/api/workspaces/${id}/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message, agentId: agent.id }),
+        });
+
+      const pA = post(wsA.id, 'tarea larga A');
+      await new Promise((r) => setTimeout(r, 30)); // "el usuario cambia a B" mientras A sigue
+      const pB = post(wsB.id, 'tarea B');
+      const [rA, rB] = await Promise.all([pA, pB]);
+
+      expect(rA.data.replyMessage.content).toContain(dirA);
+      expect(rB.data.replyMessage.content).toContain(dirB);
+      const histA = core.repo.listMessages(wsA.id).map((m) => m.content);
+      const histB = core.repo.listMessages(wsB.id).map((m) => m.content);
+      expect(histA.some((c) => c.includes(dirA))).toBe(true);
+      expect(histB.some((c) => c.includes(dirA))).toBe(false);
+    } finally {
+      await core.close();
+    }
+  });
+});
+
+describe('Varios hilos en el mismo proyecto', () => {
+  it('hilos aislados: historial, sesión del agente y paralelismo propios', async () => {
+    let active = 0;
+    let maxActive = 0;
+    const calls: Array<{ prompt: string; externalSessionId: string | null }> = [];
+    const slow = {
+      async run(req: { prompt: string; externalSessionId: string | null }) {
+        calls.push({ prompt: req.prompt, externalSessionId: req.externalSessionId });
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((r) => setTimeout(r, 60));
+        active -= 1;
+        return { text: 'ok', externalSessionId: req.externalSessionId ?? `s-${calls.length}`, exitCode: 0, rateLimited: false };
+      },
+    };
+    const reg = new AdapterRegistry({ antigravity: slow as never, claude: slow as never, opencode: slow as never, mock: slow as never });
+    const core = await startLegionCore({ port: 0, host: '127.0.0.1', dbPath: ':memory:', dataDir: createTempDir('legion-spec-thr-'), adapters: reg });
+    try {
+      const base = `http://127.0.0.1:${core.port}`;
+      const agent = core.specialistRepo.list()[0];
+      const ws = core.orchestrator.createWorkspace({ path: createTempDir('legion-thr-ws-'), name: 'P' });
+
+      const threads0 = await fetchJson<{ threads: Array<{ id: string; title: string }> }>(`${base}/api/workspaces/${ws.id}/threads`);
+      expect(threads0.data.threads.map((t) => t.title)).toEqual(['General']);
+      const general = threads0.data.threads[0];
+      const created = await fetchJson<{ thread: { id: string } }>(`${base}/api/workspaces/${ws.id}/threads`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Bug login' }),
+      });
+      const t2 = created.data.thread;
+
+      // Mismo agente, hilos distintos: corren en paralelo
+      await Promise.all([
+        core.orchestrator.chatWithAgent(ws.id, 'mensaje en general', agent.id, general.id),
+        core.orchestrator.chatWithAgent(ws.id, 'mensaje en login', agent.id, t2.id),
+      ]);
+      expect(maxActive).toBe(2);
+
+      // Historial aislado
+      const hGeneral = core.repo.listMessages(ws.id, { threadId: general.id }).map((m) => m.content);
+      const hT2 = core.repo.listMessages(ws.id, { threadId: t2.id }).map((m) => m.content);
+      expect(hGeneral).toContain('mensaje en general');
+      expect(hGeneral).not.toContain('mensaje en login');
+      expect(hT2).toContain('mensaje en login');
+
+      // Sesión del agente por hilo, y el contexto de un hilo no se filtra al otro
+      calls.length = 0;
+      await core.orchestrator.chatWithAgent(ws.id, 'segundo en login', agent.id, t2.id);
+      expect(calls[0].externalSessionId).not.toBeNull();
+      expect(calls[0].prompt).not.toContain('mensaje en general');
+
+      // El hilo General no se borra; los otros sí, con sus mensajes
+      const delGeneral = await fetchJson<unknown>(`${base}/api/threads/${general.id}`, { method: 'DELETE' });
+      expect(delGeneral.status).toBe(400);
+      const delT2 = await fetchJson<unknown>(`${base}/api/threads/${t2.id}`, { method: 'DELETE' });
+      expect(delT2.status).toBe(200);
+      expect(core.repo.listMessages(ws.id, { threadId: t2.id })).toHaveLength(0);
+    } finally {
+      await core.close();
+    }
+  });
+});
+
+function mock_calls_counter(prompt: string): number {
+  return prompt.length;
+}
