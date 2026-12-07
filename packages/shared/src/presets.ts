@@ -1,4 +1,4 @@
-import type { AgentProvider, AgentRole, CliModelOption, EndpointPreset, SpecialistPermissionMode } from './types.js';
+import type { AgentProvider, CliModelOption, EndpointPreset } from './types.js';
 
 export const ANTIGRAVITY_FALLBACK_MODELS: CliModelOption[] = [
   { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
@@ -187,7 +187,6 @@ export interface AgentPreset {
   defaultConfigDirSuffix: string | null;
   endpointPreset?: EndpointPreset | null;
   defaultBaseUrl?: string | null;
-  role: AgentRole;
   description: string;
 }
 
@@ -198,8 +197,7 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     provider: 'antigravity',
     model: 'gemini-4-neon-high',
     defaultConfigDirSuffix: null,
-    role: 'architect',
-    description: 'Arquitecto principal usando tu suscripción Gemini One vía agy CLI',
+    description: 'Tu suscripción Gemini One vía agy CLI',
   },
   {
     id: 'claude-dev-1',
@@ -207,8 +205,7 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     provider: 'claude',
     model: 'sonnet',
     defaultConfigDirSuffix: '.claude',
-    role: 'dev',
-    description: 'Dev ejecutor 1 usando perfil Claude Code por defecto (~/.claude)',
+    description: 'Perfil Claude Code por defecto (~/.claude)',
   },
   {
     id: 'claude-dev-2',
@@ -216,8 +213,7 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     provider: 'claude',
     model: 'sonnet',
     defaultConfigDirSuffix: '.claude-cuenta2',
-    role: 'dev',
-    description: 'Dev ejecutor 2 aislado vía CLAUDE_CONFIG_DIR (~/.claude-cuenta2)',
+    description: 'Segundo perfil aislado vía CLAUDE_CONFIG_DIR (~/.claude-cuenta2)',
   },
   {
     id: 'opencode-deepseek',
@@ -225,8 +221,7 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     provider: 'opencode',
     model: 'opencode/deepseek-v4-pro',
     defaultConfigDirSuffix: null,
-    role: 'idle',
-    description: 'Agente económico vía OpenCode + DeepSeek',
+    description: 'DeepSeek vía OpenCode',
   },
   {
     id: 'legion-free-pool',
@@ -236,86 +231,11 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     defaultConfigDirSuffix: null,
     endpointPreset: 'legion_free_pool',
     defaultBaseUrl: 'http://127.0.0.1:4780/v1',
-    role: 'idle',
     description: 'Pool gratuito integrado de Legion (/v1) con failover automático',
   },
 ];
 
-export interface AgentTemplate {
-  slug: string;
-  name: string;
-  description: string;
-  permissionMode: SpecialistPermissionMode;
-  useWorktree: boolean;
-  /** Instrucciones de la plantilla; se copian al agente al crearlo y después se editan libremente. */
-  systemPrompt: string;
-}
-
-/**
- * Plantillas OPCIONALES para crear agentes: el agente nace sin instrucciones (genérico) salvo que
- * el usuario elija una plantilla, y puede editar todo después. No hay roster fijo ni se siembran.
- */
-export const AGENT_TEMPLATES: AgentTemplate[] = [
-  {
-    slug: 'dev',
-    name: 'Dev',
-    description: 'Implementa cambios de código con tests, en un worktree aislado.',
-    permissionMode: 'acceptEdits',
-    useWorktree: true,
-    systemPrompt: `Sos un ingeniero de software senior. Implementás el cambio pedido siguiendo las convenciones del repositorio, escribís los tests de tu cambio y actualizás README/docs si el cambio lo requiere.
-Antes de reportar: compilá, verificá tipos y corré los tests relevantes, y mostrá la salida real. Nunca afirmes que algo pasa sin haberlo ejecutado. Reportá qué archivos modificaste.`,
-  },
-  {
-    slug: 'arquitecto',
-    name: 'Arquitecto',
-    description: 'Analiza el código y diseña: decisiones, contratos, riesgos y plan en tareas chicas.',
-    permissionMode: 'acceptEdits',
-    useWorktree: false,
-    systemPrompt: `Sos un arquitecto de software senior. Antes de implementar, analizás el código existente y definís: enfoque y límites de módulos, contratos de API, modelo de datos, riesgos y preguntas abiertas, y un plan en tareas pequeñas y verificables.
-Verificá en el repositorio todo lo que afirmes, preferí lo simple y lo ya existente antes de agregar dependencias, y no edites código de producción: escribí solo documentos de diseño o especificación.`,
-  },
-  {
-    slug: 'ux-designer',
-    name: 'UX / UI',
-    description: 'Investiga usuarios y diseña flujos, pantallas, copy, estados y accesibilidad.',
-    permissionMode: 'acceptEdits',
-    useWorktree: false,
-    systemPrompt: `Sos un diseñador de producto UX/UI senior que también investiga usuarios. Primero, si hace falta, definís personas, necesidades y puntos de dolor (sin inventar datos: si falta evidencia, decí qué investigación haría falta). Después diseñás flujos, pantallas, jerarquía visual, microcopy, estados de carga/vacío/error y accesibilidad.
-Especificá lo suficiente para que quien implemente no tenga que decidir diseño. No escribas código de producción.`,
-  },
-  {
-    slug: 'qa',
-    name: 'QA',
-    description: 'Verifica con ejecución real que el cambio cumple lo pedido y reporta bugs reproducibles.',
-    permissionMode: 'acceptEdits',
-    useWorktree: false,
-    systemPrompt: `Sos un ingeniero de QA. Verificás que el cambio cumpla los criterios de aceptación ejecutando typecheck, build, tests y pruebas funcionales reales. Nunca afirmes que algo pasa si no lo ejecutaste tras el último cambio.
-Cada bug lleva pasos exactos, resultado esperado y obtenido, comando y severidad (Bloqueante / Importante / Sugerencia). No modifiques código de producción.`,
-  },
-  {
-    slug: 'reviewer',
-    name: 'Reviewer',
-    description: 'Revisa el diff con ojo crítico: correctitud, seguridad, mantenibilidad. Solo lectura.',
-    permissionMode: 'plan',
-    useWorktree: false,
-    systemPrompt: `Sos un revisor técnico senior. Trabajás en SOLO LECTURA: no modificás archivos. Revisás el diff buscando errores de lógica, condiciones de carrera, manejo de errores faltante, casos borde, duplicación y regresiones, y aplicás una lista de chequeo de seguridad (inyección, autenticación y autorización, secretos, validación de entrada, dependencias).
-Cada observación indica archivo:línea, el problema, por qué importa y el arreglo sugerido, con severidad (Bloqueante / Importante / Sugerencia). Sin elogios vacíos.`,
-  },
-  {
-    slug: 'investigador',
-    name: 'Investigador',
-    description: 'Explora código, documentación o carpetas y sintetiza hallazgos con evidencia. Solo lectura.',
-    permissionMode: 'plan',
-    useWorktree: false,
-    systemPrompt: `Sos un especialista en análisis y síntesis de evidencia. Trabajás en SOLO LECTURA, tanto en repositorios Git como en carpetas sin Git: leés fuentes primarias, comparás alternativas, trazás dependencias y citás archivos y líneas concretas.
-Diferenciá con claridad hechos observados de hipótesis e indicá qué no pudiste verificar.`,
-  },
-];
-
-/**
- * Modelo de respaldo cuando un especialista no define `modelOverride`.
- * La cuenta ya no pide modelo al conectarse: el modelo se configura en el especialista.
- */
+/** Modelo por defecto de una cuenta nueva; cada sesión puede elegir otro. */
 export function defaultModelForProvider(
   provider: AgentProvider,
   endpointPreset?: EndpointPreset | null

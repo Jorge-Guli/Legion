@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { AgentProfile, CliInfo, HandoffPacket, Message, Workspace } from '@legion/shared';
+import type { AgentProfile, ChatSession, CliInfo, Message, Workspace } from '@legion/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MockAdapter } from '../adapters/mock.js';
 import { AdapterRegistry } from '../adapters/registry.js';
@@ -24,8 +24,8 @@ afterEach(() => {
   }
 });
 
-describe('HTTP API Server & MCP endpoint', () => {
-  it('serves health, CLI discovery, workspaces, chat, handoff, and locks', async () => {
+describe('HTTP API Server', () => {
+  it('serves health, CLI discovery, workspaces, sessions and chat', async () => {
     const wsDir = mkdtempSync(join(tmpdir(), 'legion-api-ws-'));
     const dataDir = mkdtempSync(join(tmpdir(), 'legion-api-data-'));
     tempDirs.push(wsDir, dataDir);
@@ -61,25 +61,21 @@ describe('HTTP API Server & MCP endpoint', () => {
       });
       expect(wsRes.workspace.mode).toBe('folder');
 
-      const chatRes = await fetchJson<{ replyMessage: Message }>(
-        `${base}/api/workspaces/${wsRes.workspace.id}/chat`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: 'Hola Arquitecto' }),
-        }
+      const { sessions } = await fetchJson<{ sessions: ChatSession[] }>(
+        `${base}/api/workspaces/${wsRes.workspace.id}/sessions`
       );
-      expect(chatRes.replyMessage.fromId).toMatch(/^cuenta-/);
+      expect(sessions).toHaveLength(1);
 
-      const handoffRes = await fetchJson<{ packet: HandoffPacket }>(
-        `${base}/api/workspaces/${wsRes.workspace.id}/handoff`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ toAgentId: 'claude-dev-1', reason: 'Test handoff' }),
-        }
-      );
-      expect(handoffRes.packet.toAgentId).toBe('claude-dev-1');
+      const chatRes = await fetchJson<{ replyMessage: Message }>(`${base}/api/sessions/${sessions[0].id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Hola', accountId: 'claude-dev-1' }),
+      });
+      expect(chatRes.replyMessage).toMatchObject({ role: 'assistant', accountId: 'claude-dev-1', model: 'sonnet' });
+
+      // El MCP integrado y los endpoints de agentes/swarm ya no existen
+      expect((await fetch(`${base}/mcp`, { method: 'POST' })).status).toBe(404);
+      expect((await fetch(`${base}/api/specialists`)).status).toBe(404);
     } finally {
       await core.close();
     }

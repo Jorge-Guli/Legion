@@ -3,68 +3,41 @@ import { openDatabase } from '../db/database.js';
 import { LegionRepository } from '../db/repositories.js';
 
 describe('Database & LegionRepository', () => {
-  it('initializes tables and handles CRUD + single-architect invariant', () => {
+  it('cuentas, sesiones, sesiones de CLI y mensajes', () => {
     const db = openDatabase(':memory:');
     const repo = new LegionRepository(db);
 
-    const ws = repo.createWorkspace({
-      name: 'demo-repo',
-      path: '/tmp/demo-repo',
-      mode: 'git',
-      defaultBranch: 'main',
-    });
-    expect(ws.mode).toBe('git');
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo', mode: 'git', defaultBranch: 'main' });
     expect(repo.listWorkspaces()).toHaveLength(1);
 
-    const gemini = repo.createAgent({
-      id: 'gemini-1',
-      name: 'Gemini One',
-      provider: 'antigravity',
-      model: 'gemini-3-pro',
-      role: 'architect',
-    });
-    const claude1 = repo.createAgent({
-      id: 'claude-1',
-      name: 'Claude 1',
-      provider: 'claude',
-      model: 'sonnet',
-      configDir: 'C:/Users/test/.claude',
-      role: 'dev',
-    });
-    expect(repo.getActiveArchitect()?.id).toBe(gemini.id);
+    const claude = repo.createAgent({ id: 'claude-1', name: 'Claude 1', provider: 'claude', model: 'sonnet' });
+    expect(claude).toMatchObject({ status: 'ready', hasApiKey: false });
+    expect('role' in claude).toBe(false);
 
-    // Promoting claude1 to architect demotes gemini automatically
-    repo.updateAgent(claude1.id, { role: 'architect' });
-    expect(repo.getActiveArchitect()?.id).toBe(claude1.id);
-    expect(repo.getAgent(gemini.id)?.role).toBe('idle');
+    const s1 = repo.createSession({ workspaceId: ws.id, accountId: claude.id });
+    const s2 = repo.createSession({ workspaceId: ws.id });
+    expect(s1).toMatchObject({ title: 'Sesión 1', accountId: 'claude-1', model: null, permissionMode: 'acceptEdits', busy: false });
+    expect(s2.title).toBe('Sesión 2');
+    expect(repo.updateSession(s2.id, { model: 'opus', permissionMode: 'plan' })).toMatchObject({ model: 'opus', permissionMode: 'plan' });
 
-    // Sessions, tasks, messages, locks
-    const session = repo.upsertSession({
-      workspaceId: ws.id,
-      agentId: claude1.id,
-      externalSessionId: 'sess-abc',
-      worktreePath: '/tmp/demo-repo/.legion-wt/claude-1',
-      branchName: 'legion/claude-1',
-    });
-    expect(session.externalSessionId).toBe('sess-abc');
+    repo.setCliSessionId(s1.id, claude.id, 'cli-1');
+    repo.setCliSessionId(s1.id, claude.id, 'cli-2');
+    expect(repo.getCliSessionId(s1.id, claude.id)).toBe('cli-2');
+    expect(repo.getCliSessionId(s2.id, claude.id)).toBeNull();
 
-    const task = repo.createTask({
-      workspaceId: ws.id,
-      title: 'Implement auth',
-      assignedAgentId: claude1.id,
-    });
-    expect(task.status).toBe('todo');
+    const m = repo.createMessage({ sessionId: s1.id, role: 'user', content: 'Hola', accountId: claude.id });
+    expect(m).toMatchObject({ workspaceId: ws.id, sessionId: s1.id, role: 'user' });
+    expect(repo.listMessages(s1.id)).toHaveLength(1);
+    expect(repo.listMessages(s2.id)).toHaveLength(0);
 
-    const msg = repo.createMessage({
-      workspaceId: ws.id,
-      fromId: 'human',
-      toId: claude1.id,
-      type: 'chat',
-      content: 'Hola equipo',
-    });
-    expect(msg.content).toBe('Hola equipo');
-    expect(repo.listMessages(ws.id)).toHaveLength(1);
+    // Borrar la cuenta deja la sesión sin cuenta y conserva el historial
+    repo.deleteAgent(claude.id);
+    expect(repo.getSession(s1.id)?.accountId).toBeNull();
+    expect(repo.listMessages(s1.id)).toHaveLength(1);
 
+    // Borrar la sesión borra sus mensajes
+    repo.deleteSession(s1.id);
+    expect(repo.listMessages(s1.id)).toHaveLength(0);
     db.close();
   });
 });

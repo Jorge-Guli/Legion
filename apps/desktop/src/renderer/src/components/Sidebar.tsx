@@ -4,18 +4,15 @@ import {
   type AgentProvider,
   type AgentStatus,
   type EndpointPreset,
-  type Specialist,
 } from '@legion/shared';
 import {
-  Crown,
   FolderPlus,
   FolderSearch,
   GitBranch,
+  Loader2,
   Pencil,
-  Plus,
   RefreshCw,
   Shield,
-  Sparkles,
   Terminal,
   Trash2,
   UserPlus,
@@ -28,7 +25,6 @@ import { SHOW_LOCAL_ROUTERS, isVisibleAgent } from '../lib/features';
 interface SidebarProps {
   onOpenAddAgent: () => void;
   onOpenEditAgent: (agent: AgentProfile) => void;
-  onOpenSpecialistModal: (specialist?: Specialist | null) => void;
 }
 
 const STATUS_DOT_CLASS: Record<AgentStatus, string> = {
@@ -77,19 +73,17 @@ function formatAgentProvider(agent: AgentProfile): string {
   return PROVIDER_LABEL[agent.provider];
 }
 
-export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal }: SidebarProps) {
+export function Sidebar({ onOpenAddAgent, onOpenEditAgent }: SidebarProps) {
   const workspaces = useLegionStore((s) => s.workspaces);
   const activeWorkspaceId = useLegionStore((s) => s.activeWorkspaceId);
   const allAgents = useLegionStore((s) => s.agents);
-  const specialists = useLegionStore((s) => s.specialists);
+  const busy = useLegionStore((s) => s.busy);
   const clis = useLegionStore((s) => s.clis);
   const refreshCliModels = useLegionStore((s) => s.refreshCliModels);
   const loading = useLegionStore((s) => s.loading);
   const selectWorkspace = useLegionStore((s) => s.selectWorkspace);
   const addWorkspace = useLegionStore((s) => s.addWorkspace);
   const deleteAgent = useLegionStore((s) => s.deleteAgent);
-  const switchSpecialistAccount = useLegionStore((s) => s.switchSpecialistAccount);
-  const deleteSpecialist = useLegionStore((s) => s.deleteSpecialist);
 
   const agents = useMemo(() => allAgents.filter(isVisibleAgent), [allAgents]);
 
@@ -127,21 +121,8 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
     }
   };
 
-  const orderedSpecialists = useMemo(
-    () =>
-      specialists
-        .filter((sp) => sp.workspaceId === null || sp.workspaceId === activeWorkspaceId)
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [specialists, activeWorkspaceId]
-  );
-
-  const specialistCountByAccount = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const sp of specialists) {
-      counts.set(sp.accountId, (counts.get(sp.accountId) ?? 0) + 1);
-    }
-    return counts;
-  }, [specialists]);
+  /** Proyectos con alguna sesión trabajando. */
+  const busyWorkspaces = useMemo(() => new Set(Object.values(busy)), [busy]);
 
   const handleAddWorkspaceClick = async () => {
     if (!window.legion?.selectFolder) {
@@ -174,34 +155,6 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
       setShowManualWs(false);
     } catch {
       // Error surfaced via store.error banner
-    }
-  };
-
-  const handleSwitchSpecialistAccount = async (sp: Specialist, newAccountId: string) => {
-    if (!newAccountId || newAccountId === sp.accountId) return;
-    setBusyId(sp.id);
-    try {
-      await switchSpecialistAccount(
-        sp.id,
-        newAccountId,
-        `Relevo 1-click en @${sp.slug}`
-      );
-    } catch {
-      // Error surfaced via store.error banner
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDeleteSpecialist = async (sp: Specialist) => {
-    if (sp.isPrimary) return;
-    setBusyId(sp.id);
-    try {
-      await deleteSpecialist(sp.id);
-    } catch {
-      // Error surfaced via store.error banner
-    } finally {
-      setBusyId(null);
     }
   };
 
@@ -261,7 +214,7 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
         <section className="p-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Workspaces
+              Proyectos
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -279,7 +232,7 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
                 className="inline-flex items-center gap-1 rounded-md border border-zinc-700/80 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
               >
                 <FolderPlus className="h-3 w-3 text-indigo-400" />
-                <span>+ Agregar workspace</span>
+                <span>+ Agregar proyecto</span>
               </button>
             </div>
           </div>
@@ -342,8 +295,14 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-semibold text-zinc-100">
-                        {ws.name}
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {busyWorkspaces.has(ws.id) && (
+                          <Loader2
+                            aria-label="Trabajando"
+                            className="h-3 w-3 shrink-0 animate-spin text-indigo-300"
+                          />
+                        )}
+                        <span className="truncate text-xs font-semibold text-zinc-100">{ws.name}</span>
                       </span>
                       {ws.mode === 'git' ? (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
@@ -367,124 +326,6 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
           )}
         </section>
 
-        {/* 2. Mi Legión (Especialistas) */}
-        <section className="p-3">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
-                Agentes ({orderedSpecialists.length})
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenSpecialistModal()}
-              className="rounded border border-zinc-700/80 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:bg-zinc-800"
-            >
-              + Agente
-            </button>
-          </div>
-
-          <div className="space-y-2">
-            {orderedSpecialists.map((sp) => {
-              const isBusy = busyId === sp.id;
-              return (
-                <div
-                  key={sp.id}
-                  className={`rounded-lg border p-2.5 transition ${
-                    sp.isPrimary
-                      ? 'border-indigo-500/50 bg-indigo-950/25'
-                      : !sp.enabled
-                        ? 'border-zinc-800/60 bg-zinc-950/40 opacity-60'
-                        : 'border-zinc-800/80 bg-zinc-900/50'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        {sp.isPrimary && (
-                          <Crown className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
-                        )}
-                        <span className="truncate text-xs font-semibold text-zinc-100">
-                          {sp.name}
-                        </span>
-                      </div>
-                      <span className="font-mono text-[10px] text-indigo-300">
-                        @{sp.slug}
-                      </span>
-                    </div>
-
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                      <span
-                        className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
-                          sp.permissionMode === 'acceptEdits'
-                            ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
-                            : 'border-zinc-700 bg-zinc-800 text-zinc-300'
-                        }`}
-                      >
-                        {sp.permissionMode === 'acceptEdits' ? 'edit' : 'plan'}
-                      </span>
-
-                      {sp.useWorktree && (
-                        <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300">
-                          worktree
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {sp.description && (
-                    <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-zinc-400">
-                      {sp.description}
-                    </p>
-                  )}
-
-                  <div className="mt-2 flex items-center gap-1.5">
-                    <select
-                      aria-label={`Cuenta LLM para @${sp.slug}`}
-                      value={sp.accountId}
-                      disabled={isBusy}
-                      onChange={(e) =>
-                        void handleSwitchSpecialistAccount(sp, e.target.value)
-                      }
-                      className="min-w-0 flex-1 rounded border border-zinc-700/80 bg-zinc-950 px-1.5 py-1 text-[10px] text-zinc-200 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
-                    >
-                      {allAgents
-                        .filter((a) => isVisibleAgent(a) || a.id === sp.accountId)
-                        .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name} ({formatAgentProvider(a)})
-                        </option>
-                      ))}
-                    </select>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenSpecialistModal(sp)}
-                      title={`Editar @${sp.slug}`}
-                      className="rounded border border-zinc-700/80 bg-zinc-950 p-1 text-zinc-300 transition hover:bg-zinc-800"
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </button>
-
-                    {!sp.isPrimary && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleDeleteSpecialist(sp)}
-                        title={`Eliminar @${sp.slug}`}
-                        className="rounded border border-zinc-700/80 bg-zinc-950 p-1 text-zinc-400 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-300 disabled:opacity-40"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
         {/* Skills del proyecto */}
         {activeWorkspaceId && (
           <section className="border-t border-zinc-800/60 p-3">
@@ -495,7 +336,7 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
             </div>
             {skills.project.length === 0 ? (
               <p className="text-[10px] text-zinc-500">
-                Ninguna. Los agentes de Claude cargan las skills de la carpeta .claude/skills del proyecto.
+                Ninguna. Claude Code carga las skills de la carpeta .claude/skills del proyecto.
               </p>
             ) : (
               <div className="flex flex-wrap gap-1">
@@ -528,11 +369,11 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
           </section>
         )}
 
-        {/* 3. Cuentas LLM (Pool) */}
+        {/* Cuentas conectadas */}
         <section className="p-3">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Cuentas LLM (Pool)
+              Cuentas
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -556,7 +397,6 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
 
           <div className="space-y-2">
             {agents.map((agent) => {
-              const assignedCount = specialistCountByAccount.get(agent.id) ?? 0;
               const isBusy = busyId === agent.id;
 
               return (
@@ -576,9 +416,6 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1">
-                      <span className="rounded-full border border-zinc-700/80 bg-zinc-800/80 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
-                        {assignedCount} {assignedCount === 1 ? 'agente' : 'agentes'}
-                      </span>
                       {/* Renombrar / eliminar la cuenta (el login se gestiona en la consola del CLI) */}
                       {(
                         <>
@@ -593,13 +430,9 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenSpecialistModal
                           </button>
                           <button
                             type="button"
-                            disabled={isBusy || assignedCount > 0}
+                            disabled={isBusy}
                             onClick={() => void handleDeleteAgent(agent)}
-                            title={
-                              assignedCount > 0
-                                ? 'Reasigná sus especialistas antes de eliminarla'
-                                : `Eliminar ${agent.name}`
-                            }
+                            title={`Eliminar ${agent.name}`}
                             className="rounded border border-zinc-700/80 bg-zinc-950 p-1 text-zinc-400 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-30"
                           >
                             <Trash2 className="h-3 w-3" />

@@ -1,0 +1,281 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { ChatSession, Message } from '@legion/shared';
+import { afterEach, describe, expect, it } from 'vitest';
+import { MockAdapter } from '../adapters/mock.js';
+import { AdapterRegistry } from '../adapters/registry.js';
+import { openDatabase } from '../db/database.js';
+import { LegionRepository } from '../db/repositories.js';
+import { startLegionCore } from '../index.js';
+import { SkillsService } from '../services/skills-service.js';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true });
+});
+
+function createTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+async function boot(handler: ConstructorParameters<typeof MockAdapter>[0]) {
+  const mock = new MockAdapter(handler);
+  const core = await startLegionCore({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: ':memory:',
+    dataDir: createTempDir('legion-data-'),
+    adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
+  });
+  const ws = core.sessions.createWorkspace({ path: createTempDir('legion-ws-'), name: 'P1' });
+  return { core, mock, ws, base: `http://127.0.0.1:${core.port}` };
+}
+
+const lastLine = (prompt: string) => prompt.split('\n').pop()!;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe('Sesiones: cambiar de cuenta sin perder la conversación', () => {
+  it('la cuenta nueva recibe lo que no vio; al volver, cada cuenta retoma su propia sesión de CLI', async () => {
+    const { core, mock, ws } = await boot((req) => ({
+      text: `resp de ${req.agent.name}`,
+      externalSessionId: req.externalSessionId ?? `cli-${req.agent.id}`,
+    }));
+    try {
+      const [gemini, claude] = core.repo.listAgents();
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: gemini.id });
+
+      await core.sessions.send(session.id, { message: 'Armá el modelo de datos' });
+      expect(mock.calls[0].prompt).toBe('Armá el modelo de datos');
+      expect(mock.calls[0].externalSessionId).toBeNull();
+      expect(mock.calls[0].cwd).toBe(ws.path);
+
+      // Cambio de cuenta y de modelo en el mismo envío
+      await core.sessions.send(session.id, { message: 'Seguí con la API', accountId: claude.id, model: 'opus' });
+      const second = mock.calls[1];
+      expect(second.agent.id).toBe(claude.id);
+      expect(second.agent.model).toBe('opus');
+      expect(second.externalSessionId).toBeNull();
+      expect(second.prompt).toContain('Armá el modelo de datos');
+      expect(second.prompt).toContain(`resp de ${gemini.name}`);
+      expect(lastLine(second.prompt)).toBe('Seguí con la API');
+
+      // Vuelta a la primera cuenta: retoma su sesión y recibe solo lo nuevo
+      await core.sessions.send(session.id, { message: 'Revisalo', accountId: gemini.id });
+      const third = mock.calls[2];
+      expect(third.externalSessionId).toBe(`cli-${gemini.id}`);
+      expect(third.agent.model).toBe(gemini.model); // al cambiar de cuenta sin modelo, usa el de la cuenta
+      expect(third.prompt).toContain('Seguí con la API');
+      expect(third.prompt).not.toContain('Armá el modelo de datos');
+
+      const messages = core.repo.listMessages(session.id);
+      expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant', 'user', 'assistant']);
+      expect(messages[3]).toMatchObject({ accountId: claude.id, model: 'opus' });
+      expect(core.repo.getSession(session.id)).toMatchObject({ accountId: gemini.id, model: null, busy: false });
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('sin cuenta elegida no envía', async () => {
+    const { core, ws } = await boot(() => ({ text: 'ok' }));
+    try {
+      const session = core.repo.createSession({ workspaceId: ws.id });
+      await expect(core.sessions.send(session.id, { message: 'hola' })).rejects.toThrow(/Elegí una cuenta/);
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('límite de uso: avisa en la sesión y la próxima cuenta sigue con el contexto', async () => {
+    const { core, mock, ws } = await boot((req) =>
+      req.agent.provider === 'antigravity'
+        ? { text: '', exitCode: 1, rateLimited: true, errorMessage: '429 quota exceeded' }
+        : { text: 'sigo yo' }
+    );
+    try {
+      const [gemini, claude] = core.repo.listAgents();
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: gemini.id });
+      const first = await core.sessions.send(session.id, { message: 'Objetivo X' });
+      expect(first.replyMessage.role).toBe('system');
+      expect(core.repo.getAgent(gemini.id)?.status).toBe('rate_limited');
+
+      await core.sessions.send(session.id, { message: 'continuá', accountId: claude.id });
+      expect(mock.calls[1].prompt).toContain('Objetivo X');
+      expect(mock.calls[1].prompt).not.toContain('alcanzó su límite');
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('sesiones distintas corren en paralelo; en la misma sesión los turnos van en cola', async () => {
+    let active = 0;
+    let maxActive = 0;
+    const order: string[] = [];
+    const { core, ws } = await boot(async (req) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      order.push(`start:${lastLine(req.prompt)}`);
+      await sleep(40);
+      order.push(`end:${lastLine(req.prompt)}`);
+      active -= 1;
+      return { text: 'ok' };
+    });
+    try {
+      const account = core.repo.listAgents()[1];
+      const s1 = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      const s2 = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      const other = core.sessions.createWorkspace({ path: createTempDir('legion-ws2-'), name: 'P2' });
+      const s3 = core.repo.createSession({ workspaceId: other.id, accountId: account.id });
+
+      const p1 = core.sessions.send(s1.id, { message: 'a1' });
+      const p2 = core.sessions.send(s1.id, { message: 'a2' });
+      expect(core.repo.getSession(s1.id)?.busy).toBe(true);
+      await Promise.all([p1, p2, core.sessions.send(s2.id, { message: 'b1' }), core.sessions.send(s3.id, { message: 'c1' })]);
+
+      expect(maxActive).toBe(3);
+      expect(order.indexOf('end:a1')).toBeLessThan(order.indexOf('start:a2'));
+      expect(core.repo.getSession(s1.id)?.busy).toBe(false);
+      // La cuenta queda lista recién cuando terminan todas las sesiones que la usaban
+      expect(core.repo.getAgent(account.id)?.status).toBe('ready');
+      expect(core.repo.listMessages(s3.id)).toHaveLength(2);
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('no deja borrar una sesión con un turno en curso', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { core, base, ws } = await boot(async () => {
+      await gate;
+      return { text: 'ok' };
+    });
+    try {
+      const account = core.repo.listAgents()[1];
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      const pending = core.sessions.send(session.id, { message: 'largo' });
+      await sleep(10);
+
+      const busy = (await (await fetch(`${base}/api/sessions/busy`)).json()) as { busy: Array<{ sessionId: string }> };
+      expect(busy.busy.map((b) => b.sessionId)).toEqual([session.id]);
+      const del = await fetch(`${base}/api/sessions/${session.id}`, { method: 'DELETE' });
+      expect(del.status).toBe(409);
+
+      release();
+      await pending;
+      const del2 = await fetch(`${base}/api/sessions/${session.id}`, { method: 'DELETE' });
+      expect(del2.status).toBe(200);
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('REST: lista (crea la primera), cambia cuenta/modelo y envía', async () => {
+    const { core, base, ws } = await boot(() => ({ text: 'hola!' }));
+    try {
+      const listed = (await (await fetch(`${base}/api/workspaces/${ws.id}/sessions`)).json()) as { sessions: ChatSession[] };
+      expect(listed.sessions).toHaveLength(1);
+      const id = listed.sessions[0].id;
+      const account = core.repo.listAgents()[1];
+
+      const patched = (await (
+        await fetch(`${base}/api/sessions/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accountId: account.id, model: 'haiku', title: 'API' }),
+        })
+      ).json()) as { session: ChatSession };
+      expect(patched.session).toMatchObject({ accountId: account.id, model: 'haiku', title: 'API' });
+
+      const sent = await fetch(`${base}/api/sessions/${id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'hola' }),
+      });
+      expect(sent.status).toBe(200);
+      const msgs = (await (await fetch(`${base}/api/sessions/${id}/messages`)).json()) as { messages: Message[] };
+      expect(msgs.messages.map((m) => [m.role, m.content])).toEqual([
+        ['user', 'hola'],
+        ['assistant', 'hola!'],
+      ]);
+      expect(msgs.messages[1]).toMatchObject({ workspaceId: ws.id, model: 'haiku' });
+    } finally {
+      await core.close();
+    }
+  });
+});
+
+describe('Migración desde el modelo de agentes', () => {
+  it('los hilos pasan a sesiones con sus mensajes y las sesiones de CLI por cuenta', () => {
+    const dir = createTempDir('legion-mig-');
+    const dbPath = join(dir, 'legion.db');
+    const legacy = new DatabaseSync(dbPath);
+    const t = '2026-01-01T00:00:00.000Z';
+    legacy.exec(`
+      CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, mode TEXT NOT NULL, default_branch TEXT NOT NULL DEFAULT 'main', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, config_dir TEXT, role TEXT NOT NULL, status TEXT NOT NULL, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE messages (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, from_id TEXT NOT NULL, to_id TEXT NOT NULL, type TEXT NOT NULL, content TEXT NOT NULL, metadata_json TEXT, created_at TEXT NOT NULL, thread_id TEXT);
+      CREATE TABLE threads (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE TABLE thread_sessions (thread_id TEXT NOT NULL, specialist_id TEXT NOT NULL, external_session_id TEXT, worktree_path TEXT, branch_name TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (thread_id, specialist_id));
+      CREATE TABLE specialists (id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, system_prompt TEXT NOT NULL, account_id TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE swarms (id TEXT PRIMARY KEY);
+      INSERT INTO workspaces VALUES ('w1', 'P', '/tmp/p', 'folder', 'main', '${t}', '${t}');
+      INSERT INTO agents VALUES ('acc1', 'Claude 1', 'claude', 'sonnet', NULL, 'dev', 'working', NULL, '${t}', '${t}');
+      INSERT INTO threads VALUES ('th1', 'w1', 'General', '${t}');
+      INSERT INTO specialists VALUES ('sp1', 'cuenta-acc1', 'Claude 1', '', 'acc1', '${t}', '${t}');
+      INSERT INTO thread_sessions VALUES ('th1', 'sp1', 'cli-abc', NULL, NULL, '${t}');
+      INSERT INTO messages VALUES ('m0', 'w1', 'human', 'x', 'chat', 'viejo sin hilo', NULL, '2025-12-31T00:00:00.000Z', NULL);
+      INSERT INTO messages VALUES ('m1', 'w1', 'human', 'cuenta-acc1', 'chat', 'hola', NULL, '${t}', 'th1');
+      INSERT INTO messages VALUES ('m2', 'w1', 'cuenta-acc1', 'human', 'chat', 'buenas', '{"accountId":"acc1"}', '${t}', 'th1');
+      INSERT INTO messages VALUES ('m3', 'w1', 'legion', 'dev', 'task', 'tarea vieja', NULL, '${t}', 'th1');
+    `);
+    legacy.close();
+
+    const db = openDatabase(dbPath);
+    const repo = new LegionRepository(db);
+    const sessions = repo.listSessions('w1');
+    expect(sessions.map((s) => s.id)).toEqual(['th1']);
+    expect(repo.listMessages('th1').map((m) => [m.id, m.role, m.accountId])).toEqual([
+      ['m0', 'user', null],
+      ['m1', 'user', null],
+      ['m2', 'assistant', 'acc1'],
+    ]);
+    expect(repo.getCliSessionId('th1', 'acc1')).toBe('cli-abc');
+    expect(repo.getAgent('acc1')).toMatchObject({ status: 'ready', provider: 'claude' });
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((r) => r.name);
+    for (const legacyTable of ['threads', 'messages', 'specialists', 'thread_sessions', 'swarms']) {
+      expect(tables).not.toContain(legacyTable);
+    }
+    // Nueva cuenta funciona aunque la tabla agents sea la vieja (role sin default)
+    expect(repo.createAgent({ name: 'Nueva', provider: 'claude', model: 'sonnet' }).name).toBe('Nueva');
+    db.close();
+
+    // Idempotente
+    const again = openDatabase(dbPath);
+    expect(new LegionRepository(again).listMessages('th1')).toHaveLength(3);
+    again.close();
+  });
+});
+
+describe('Skills por proyecto', () => {
+  it('lista las globales y las copia al proyecto', () => {
+    const globalRoot = createTempDir('legion-skills-global-');
+    const project = createTempDir('legion-skills-proj-');
+    mkdirSync(join(globalRoot, 'openspec'), { recursive: true });
+    writeFileSync(join(globalRoot, 'openspec', 'SKILL.md'), ['---', 'name: openspec', 'description: Specs primero', '---', '# x'].join('\n'), 'utf8');
+    const svc = new SkillsService(globalRoot);
+
+    expect(svc.list(project)).toEqual({ project: [], available: [{ name: 'openspec', description: 'Specs primero' }] });
+    svc.install(project, 'openspec');
+    const after = svc.list(project);
+    expect(after.project.map((s) => s.name)).toEqual(['openspec']);
+    expect(after.available).toEqual([]);
+    expect(() => svc.install(project, '../etc')).toThrow(/Invalid/);
+    expect(() => svc.install(project, 'nope')).toThrow(/not found/);
+  });
+});

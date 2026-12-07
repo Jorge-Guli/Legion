@@ -2,8 +2,6 @@ export type WorkspaceMode = 'git' | 'folder';
 
 export type AgentProvider = 'antigravity' | 'claude' | 'opencode' | 'mock';
 
-export type AgentRole = 'architect' | 'dev' | 'idle';
-
 export type AgentStatus = 'ready' | 'working' | 'rate_limited' | 'error';
 
 export type EndpointPreset =
@@ -52,9 +50,8 @@ export interface RouterStatus {
   coolingDownCount: number;
 }
 
-export type MessageType = 'chat' | 'task' | 'reply' | 'review' | 'handoff' | 'system';
-
-export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done';
+/** Permisos con los que corre el CLI en una sesión. */
+export type PermissionMode = 'plan' | 'acceptEdits';
 
 export interface Workspace {
   id: string;
@@ -75,91 +72,44 @@ export interface AgentProfile {
   baseUrl: string | null;
   hasApiKey: boolean;
   endpointPreset: EndpointPreset | null;
-  role: AgentRole;
   status: AgentStatus;
   lastError: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface Session {
+/**
+ * Una conversación dentro de un proyecto. Tiene su propio historial y la cuenta/modelo elegidos en este
+ * momento; se pueden cambiar cuando se quiera. Cada CLI mantiene su propia sesión (ver `cli_sessions`) y,
+ * al cambiar de cuenta, la nueva recibe el historial que no vio.
+ */
+export interface ChatSession {
   id: string;
   workspaceId: string;
-  agentId: string;
-  externalSessionId: string | null;
-  worktreePath: string | null;
-  branchName: string | null;
+  title: string;
+  /** Cuenta elegida (null = todavía sin elegir). */
+  accountId: string | null;
+  /** Modelo elegido (null = el modelo por defecto de la cuenta). */
+  model: string | null;
+  permissionMode: PermissionMode;
+  /** Hay un turno en curso. */
+  busy: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface Thread {
-  id: string;
-  workspaceId: string;
-  title: string;
-  createdAt: string;
-}
+export type MessageRole = 'user' | 'assistant' | 'system';
 
 export interface Message {
   id: string;
+  sessionId: string;
   workspaceId: string;
-  /** Hilo del proyecto al que pertenece el mensaje. */
-  threadId: string | null;
-  fromId: string;
-  toId: string;
-  type: MessageType;
+  role: MessageRole;
+  /** Cuenta que respondió (o a la que se le escribió). */
+  accountId: string | null;
+  model: string | null;
   content: string;
-  metadataJson: string | null;
   createdAt: string;
-}
-
-export interface Task {
-  id: string;
-  workspaceId: string;
-  title: string;
-  description: string;
-  assignedAgentId: string | null;
-  status: TaskStatus;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface FileLock {
-  id: string;
-  workspaceId: string;
-  filePath: string;
-  agentId: string;
-  reason: string;
-  expiresAt: string;
-  createdAt: string;
-}
-
-export interface DevSessionSnapshot {
-  agentId: string;
-  agentName: string;
-  provider: AgentProvider;
-  model: string;
-  externalSessionId: string | null;
-  worktreePath: string | null;
-  branchName: string | null;
-  gitStatusSummary: string | null;
-}
-
-export interface HandoffPacket {
-  workspaceId: string;
-  workspaceName: string;
-  workspacePath: string;
-  workspaceMode: WorkspaceMode;
-  fromAgentId: string;
-  fromAgentName: string;
-  toAgentId: string;
-  toAgentName: string;
-  reason: string;
-  timestamp: string;
-  activeTasks: Task[];
-  recentMessages: Message[];
-  activeLocks: FileLock[];
-  devSessions: DevSessionSnapshot[];
 }
 
 export interface CliInfo {
@@ -174,127 +124,12 @@ export interface CliModelOption {
   label: string;
 }
 
-export interface WorktreeDiff {
-  agentId: string;
-  agentName: string;
-  branchName: string | null;
-  worktreePath: string;
-  statusLines: string[];
-  diffText: string;
-  hasChanges: boolean;
-}
-
 export type WsEvent =
   | { type: 'agent:status'; agent: AgentProfile }
   | { type: 'agent:rate_limited'; agent: AgentProfile; reason: string }
   | { type: 'message:created'; message: Message }
-  | { type: 'handoff:completed'; packet: HandoffPacket; message: Message }
-  | { type: 'task:updated'; task: Task }
-  | { type: 'lock:updated'; workspaceId: string; locks: FileLock[] }
-  | { type: 'diff:updated'; workspaceId: string; agentId: string }
-  | { type: 'swarm:updated'; swarm: Swarm }
-  | { type: 'swarm:member_updated'; member: SwarmMember }
-  | { type: 'swarm:board_message'; message: BoardMessage }
-  | { type: 'swarm:channel_created'; channel: SwarmChannel }
-  | { type: 'specialist:updated'; specialist: Specialist }
-  | { type: 'specialist:deleted'; specialistId: string };
-
-// --- Hermes 2-Layer Specialists (v0.4) ---
-
-export type SpecialistPermissionMode = 'plan' | 'acceptEdits';
-
-export interface Specialist {
-  id: string;
-  slug: string;
-  name: string;
-  description: string;
-  systemPrompt: string;
-  accountId: string;
-  modelOverride: string | null;
-  permissionMode: SpecialistPermissionMode;
-  useWorktree: boolean;
-  isPrimary: boolean;
-  /** Proyecto al que pertenece el agente; null = disponible en todos los proyectos. */
-  workspaceId: string | null;
-  enabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SpecialistSession {
-  id: string;
-  workspaceId: string;
-  specialistId: string;
-  externalSessionId: string | null;
-  worktreePath: string | null;
-  branchName: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-// --- Swarm Board Engine (v0.2) ---
-
-export type SwarmMemberState = 'waiting' | 'working' | 'stopped' | 'rate_limited' | 'killed';
-
-export type SwarmMemberRole = 'coordinator' | 'worker' | 'verifier';
-
-export type SwarmWorkspaceMode = 'inherit' | 'worktree';
-
-export type SwarmStatus = 'active' | 'paused' | 'done';
-
-export interface Swarm {
-  id: string;
-  workspaceId: string;
-  title: string;
-  status: SwarmStatus;
-  maxTurns: number;
-  turnCount: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SwarmChannel {
-  id: string;
-  swarmId: string;
-  name: string;
-  topic: string;
-  archived: boolean;
-  createdAt: string;
-}
-
-export interface SwarmMember {
-  id: string;
-  swarmId: string;
-  name: string;
-  agentId: string;
-  modelOverride: string | null;
-  role: SwarmMemberRole;
-  brief: string;
-  workspaceMode: SwarmWorkspaceMode;
-  worktreePath: string | null;
-  branchName: string | null;
-  channels: string[];
-  state: SwarmMemberState;
-  lastReadSeq: number;
-  externalSessionId: string | null;
-  lastError: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface BoardMessage {
-  id: string;
-  swarmId: string;
-  seq: number;
-  channel: string;
-  authorName: string;
-  authorAgentId: string | null;
-  text: string;
-  mentions: string[];
-  isDone: boolean;
-  isStall: boolean;
-  createdAt: string;
-}
+  | { type: 'session:updated'; session: ChatSession }
+  | { type: 'session:deleted'; sessionId: string; workspaceId: string };
 
 // --- Account info (login identity + usage) ---
 

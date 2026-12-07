@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 
 export function resolveDefaultDbPath(): string {
   const baseDir =
@@ -11,28 +12,6 @@ export function resolveDefaultDbPath(): string {
   mkdirSync(baseDir, { recursive: true });
   return join(baseDir, 'legion.db');
 }
-
-/** Slugs del roster fijo retirado (migración única, ver `migrateSchema`). */
-const RETIRED_ROSTER_SLUGS = [
-  'legion',
-  'principal',
-  'product-analyst',
-  'ux-designer',
-  'ux-researcher',
-  'arquitecto',
-  'dev-frontend',
-  'dev-backend',
-  'dev',
-  'qa',
-  'qa-lead',
-  'qa-automation',
-  'reviewer',
-  'security-auditor',
-  'debugger',
-  'devops',
-  'tech-writer',
-  'investigador',
-];
 
 export function openDatabase(dbPath: string = resolveDefaultDbPath()): DatabaseSync {
   if (dbPath !== ':memory:') {
@@ -62,6 +41,7 @@ function migrateSchema(db: DatabaseSync): void {
       updated_at TEXT NOT NULL
     );
 
+    -- Cuentas conectadas (una por CLI/perfil). La columna role es histórica y no se usa.
     CREATE TABLE IF NOT EXISTS agents (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -71,140 +51,45 @@ function migrateSchema(db: DatabaseSync): void {
       base_url TEXT,
       api_key TEXT,
       endpoint_preset TEXT,
-      role TEXT NOT NULL CHECK (role IN ('architect', 'dev', 'idle')),
+      role TEXT NOT NULL DEFAULT 'idle' CHECK (role IN ('architect', 'dev', 'idle')),
       status TEXT NOT NULL CHECK (status IN ('ready', 'working', 'rate_limited', 'error')),
       last_error TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
 
-    CREATE TABLE IF NOT EXISTS sessions (
+    -- Conversaciones de un proyecto, con la cuenta/modelo elegidos ahora.
+    CREATE TABLE IF NOT EXISTS chat_sessions (
       id TEXT PRIMARY KEY,
       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-      external_session_id TEXT,
-      worktree_path TEXT,
-      branch_name TEXT,
+      title TEXT NOT NULL,
+      account_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+      model TEXT,
+      permission_mode TEXT NOT NULL DEFAULT 'acceptEdits' CHECK (permission_mode IN ('plan', 'acceptEdits')),
       created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_sessions_ws ON chat_sessions(workspace_id, created_at);
+
+    -- Id de sesión de cada CLI dentro de una conversación (para --resume al volver a esa cuenta).
+    CREATE TABLE IF NOT EXISTS cli_sessions (
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      account_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      external_session_id TEXT,
       updated_at TEXT NOT NULL,
-      UNIQUE(workspace_id, agent_id)
+      PRIMARY KEY (session_id, account_id)
     );
 
-    CREATE TABLE IF NOT EXISTS messages (
+    CREATE TABLE IF NOT EXISTS chat_messages (
       id TEXT PRIMARY KEY,
-      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      from_id TEXT NOT NULL,
-      to_id TEXT NOT NULL,
-      type TEXT NOT NULL CHECK (type IN ('chat', 'task', 'reply', 'review', 'handoff', 'system')),
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+      account_id TEXT,
+      model TEXT,
       content TEXT NOT NULL,
-      metadata_json TEXT,
       created_at TEXT NOT NULL
     );
-
-    CREATE TABLE IF NOT EXISTS threads (
-      id TEXT PRIMARY KEY,
-      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_threads_ws ON threads(workspace_id);
-
-    CREATE TABLE IF NOT EXISTS thread_sessions (
-      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-      specialist_id TEXT NOT NULL,
-      external_session_id TEXT,
-      worktree_path TEXT,
-      branch_name TEXT,
-      updated_at TEXT NOT NULL,
-      PRIMARY KEY (thread_id, specialist_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS tasks (
-      id TEXT PRIMARY KEY,
-      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      assigned_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
-      status TEXT NOT NULL CHECK (status IN ('todo', 'in_progress', 'review', 'done')),
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS file_locks (
-      id TEXT PRIMARY KEY,
-      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      file_path TEXT NOT NULL,
-      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-      reason TEXT NOT NULL DEFAULT '',
-      expires_at TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      UNIQUE(workspace_id, file_path)
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_messages_workspace_created ON messages(workspace_id, created_at);
-    CREATE INDEX IF NOT EXISTS idx_tasks_workspace_status ON tasks(workspace_id, status);
-    CREATE INDEX IF NOT EXISTS idx_sessions_workspace ON sessions(workspace_id);
-
-    CREATE TABLE IF NOT EXISTS swarms (
-      id TEXT PRIMARY KEY,
-      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('active', 'paused', 'done')),
-      max_turns INTEGER NOT NULL DEFAULT 30,
-      turn_count INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS swarm_channels (
-      id TEXT PRIMARY KEY,
-      swarm_id TEXT NOT NULL REFERENCES swarms(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      topic TEXT NOT NULL DEFAULT '',
-      archived INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      UNIQUE(swarm_id, name)
-    );
-
-    CREATE TABLE IF NOT EXISTS swarm_members (
-      id TEXT PRIMARY KEY,
-      swarm_id TEXT NOT NULL REFERENCES swarms(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-      model_override TEXT,
-      role TEXT NOT NULL CHECK (role IN ('coordinator', 'worker', 'verifier')),
-      brief TEXT NOT NULL,
-      workspace_mode TEXT NOT NULL CHECK (workspace_mode IN ('inherit', 'worktree')),
-      worktree_path TEXT,
-      branch_name TEXT,
-      channels_json TEXT NOT NULL DEFAULT '["main"]',
-      state TEXT NOT NULL CHECK (state IN ('waiting', 'working', 'stopped', 'rate_limited', 'killed')),
-      last_read_seq INTEGER NOT NULL DEFAULT 0,
-      external_session_id TEXT,
-      last_error TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      UNIQUE(swarm_id, name)
-    );
-
-    CREATE TABLE IF NOT EXISTS board_messages (
-      id TEXT PRIMARY KEY,
-      swarm_id TEXT NOT NULL REFERENCES swarms(id) ON DELETE CASCADE,
-      seq INTEGER NOT NULL,
-      channel TEXT NOT NULL DEFAULT 'main',
-      author_name TEXT NOT NULL,
-      author_agent_id TEXT,
-      text TEXT NOT NULL,
-      mentions_json TEXT NOT NULL DEFAULT '[]',
-      is_done INTEGER NOT NULL DEFAULT 0,
-      is_stall INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      UNIQUE(swarm_id, seq)
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_swarms_workspace ON swarms(workspace_id, created_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_swarm_members_swarm ON swarm_members(swarm_id, created_at ASC);
-    CREATE INDEX IF NOT EXISTS idx_board_messages_swarm_seq ON board_messages(swarm_id, seq ASC);
+    CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at);
 
     CREATE TABLE IF NOT EXISTS router_settings (
       id TEXT PRIMARY KEY CHECK (id = 'default'),
@@ -230,89 +115,112 @@ function migrateSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-
-    CREATE TABLE IF NOT EXISTS specialists (
-      id TEXT PRIMARY KEY,
-      slug TEXT NOT NULL UNIQUE,
-      name TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      system_prompt TEXT NOT NULL,
-      account_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-      model_override TEXT,
-      permission_mode TEXT NOT NULL CHECK (permission_mode IN ('plan', 'acceptEdits')) DEFAULT 'plan',
-      use_worktree INTEGER NOT NULL DEFAULT 0,
-      is_primary INTEGER NOT NULL DEFAULT 0,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS specialist_sessions (
-      id TEXT PRIMARY KEY,
-      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      specialist_id TEXT NOT NULL REFERENCES specialists(id) ON DELETE CASCADE,
-      external_session_id TEXT,
-      worktree_path TEXT,
-      branch_name TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      UNIQUE(workspace_id, specialist_id)
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_specialist_sessions_ws ON specialist_sessions(workspace_id);
   `);
 
-  // Idempotent migration for existing databases lacking OpenCode Harness columns on agents
-  const agentColumns = db.prepare('PRAGMA table_info(agents)').all() as Array<{ name: string }>;
-  const colNames = new Set(agentColumns.map((col) => String(col.name)));
-  if (!colNames.has('base_url')) {
-    db.exec('ALTER TABLE agents ADD COLUMN base_url TEXT;');
-  }
-  if (!colNames.has('api_key')) {
-    db.exec('ALTER TABLE agents ADD COLUMN api_key TEXT;');
-  }
-  if (!colNames.has('endpoint_preset')) {
-    db.exec('ALTER TABLE agents ADD COLUMN endpoint_preset TEXT;');
-  }
-
-  // Hilos: los mensajes cuelgan de un hilo (los anteriores se asignan al hilo General al primer uso)
-  const messageColumns = new Set(
-    (db.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>).map((c) => c.name)
+  // Columnas agregadas en versiones anteriores a `agents`.
+  const agentColumns = new Set(
+    (db.prepare('PRAGMA table_info(agents)').all() as Array<{ name: string }>).map((c) => String(c.name))
   );
-  if (!messageColumns.has('thread_id')) {
-    db.exec('ALTER TABLE messages ADD COLUMN thread_id TEXT;');
-  }
-  db.exec('CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id);');
+  if (!agentColumns.has('base_url')) db.exec('ALTER TABLE agents ADD COLUMN base_url TEXT;');
+  if (!agentColumns.has('api_key')) db.exec('ALTER TABLE agents ADD COLUMN api_key TEXT;');
+  if (!agentColumns.has('endpoint_preset')) db.exec('ALTER TABLE agents ADD COLUMN endpoint_preset TEXT;');
 
-  // Agentes por proyecto (workspace_id NULL = disponible en todos los proyectos)
-  const specialistColumns = new Set(
-    (db.prepare('PRAGMA table_info(specialists)').all() as Array<{ name: string }>).map((col) => String(col.name))
-  );
-  if (!specialistColumns.has('workspace_id')) {
-    db.exec('ALTER TABLE specialists ADD COLUMN workspace_id TEXT;');
-  }
+  migrateFromAgentsModel(db);
+}
 
-  // Una sola vez: retirar el roster de especialistas sembrado por versiones anteriores.
-  // Los agentes pasan a ser genéricos (uno por cuenta) y el usuario crea los suyos por proyecto.
+const LEGACY_TABLES = [
+  'board_messages',
+  'swarm_members',
+  'swarm_channels',
+  'swarms',
+  'specialist_sessions',
+  'thread_sessions',
+  'file_locks',
+  'tasks',
+  'sessions',
+  'messages',
+  'threads',
+  'specialists',
+];
+
+function tableExists(db: DatabaseSync, name: string): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+}
+
+function columnsOf(db: DatabaseSync, table: string): Set<string> {
+  return new Set((db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => String(c.name)));
+}
+
+/**
+ * Una sola vez (user_version 2): del modelo de agentes/especialistas/swarm al de cuentas + sesiones.
+ * Los hilos pasan a ser sesiones con sus mensajes; las sesiones de CLI se conservan por cuenta.
+ * Especialistas, swarm, tareas y locks se descartan.
+ */
+function migrateFromAgentsModel(db: DatabaseSync): void {
   const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
-  if (userVersion < 1) {
-    const retired = RETIRED_ROSTER_SLUGS.map((slug) => `'${slug}'`).join(', ');
-    db.exec(`DELETE FROM specialists WHERE slug IN (${retired});`);
-    db.exec('PRAGMA user_version = 1;');
+  if (userVersion >= 2) return;
+
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    if (tableExists(db, 'threads')) {
+      db.exec(`INSERT OR IGNORE INTO chat_sessions (id, workspace_id, title, account_id, model, permission_mode, created_at, updated_at)
+        SELECT id, workspace_id, title, NULL, NULL, 'acceptEdits', created_at, created_at FROM threads
+        WHERE workspace_id IN (SELECT id FROM workspaces);`);
+    }
+
+    if (tableExists(db, 'messages')) {
+      const hasThread = columnsOf(db, 'messages').has('thread_id');
+      // Proyectos con mensajes sin hilo: una sesión "General" para recibirlos.
+      const orphanFilter = hasThread ? 'thread_id IS NULL OR thread_id NOT IN (SELECT id FROM chat_sessions)' : '1 = 1';
+      const orphanWs = db
+        .prepare(`SELECT DISTINCT workspace_id AS ws FROM messages WHERE (${orphanFilter}) AND workspace_id IN (SELECT id FROM workspaces)`)
+        .all() as Array<{ ws: string }>;
+      const now = new Date().toISOString();
+      for (const { ws } of orphanWs) {
+        const first = db
+          .prepare('SELECT id FROM chat_sessions WHERE workspace_id = ? ORDER BY created_at ASC LIMIT 1')
+          .get(ws) as { id: string } | undefined;
+        if (!first) {
+          db.prepare(
+            "INSERT INTO chat_sessions (id, workspace_id, title, account_id, model, permission_mode, created_at, updated_at) VALUES (?, ?, 'General', NULL, NULL, 'acceptEdits', ?, ?)"
+          ).run(randomUUID(), ws, now, now);
+        }
+      }
+      const sessionExpr = hasThread
+        ? `CASE WHEN m.thread_id IN (SELECT id FROM chat_sessions) THEN m.thread_id
+             ELSE (SELECT id FROM chat_sessions s WHERE s.workspace_id = m.workspace_id ORDER BY s.created_at ASC LIMIT 1) END`
+        : '(SELECT id FROM chat_sessions s WHERE s.workspace_id = m.workspace_id ORDER BY s.created_at ASC LIMIT 1)';
+      const hasMeta = columnsOf(db, 'messages').has('metadata_json');
+      const accountExpr = hasMeta
+        ? "CASE WHEN m.metadata_json IS NOT NULL AND json_valid(m.metadata_json) THEN json_extract(m.metadata_json, '$.accountId') END"
+        : 'NULL';
+      db.exec(`INSERT OR IGNORE INTO chat_messages (id, session_id, role, account_id, model, content, created_at)
+        SELECT m.id, ${sessionExpr},
+          CASE WHEN m.from_id = 'human' THEN 'user' WHEN m.type = 'system' THEN 'system' ELSE 'assistant' END,
+          ${accountExpr}, NULL, m.content, m.created_at
+        FROM messages m
+        WHERE m.type IN ('chat', 'reply', 'system') AND m.workspace_id IN (SELECT id FROM workspaces);`);
+    }
+
+    if (tableExists(db, 'thread_sessions') && tableExists(db, 'specialists')) {
+      db.exec(`INSERT OR IGNORE INTO cli_sessions (session_id, account_id, external_session_id, updated_at)
+        SELECT ts.thread_id, sp.account_id, ts.external_session_id, ts.updated_at
+        FROM thread_sessions ts JOIN specialists sp ON sp.id = ts.specialist_id
+        WHERE ts.external_session_id IS NOT NULL
+          AND ts.thread_id IN (SELECT id FROM chat_sessions)
+          AND sp.account_id IN (SELECT id FROM agents)
+        ORDER BY ts.updated_at DESC;`);
+    }
+
+    for (const table of LEGACY_TABLES) db.exec(`DROP TABLE IF EXISTS ${table};`);
+    db.exec("UPDATE agents SET status = 'ready', last_error = NULL WHERE status = 'working';");
+    db.exec('PRAGMA user_version = 2;');
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
   }
-
-  // Upgrade legacy default gemini-3-pro on seeded gemini-architect to current Gemini 4 Neon
-  db.exec(
-    "UPDATE agents SET model = 'gemini-4-neon-high' WHERE id = 'gemini-architect' AND model = 'gemini-3-pro';"
-  );
-
-  // Upgrade legacy invalid deepseek/deepseek-chat default on opencode-deepseek
-  db.exec(
-    "UPDATE agents SET model = 'opencode/deepseek-v4-pro' WHERE id = 'opencode-deepseek' AND model = 'deepseek/deepseek-chat';"
-  );
-
-  // Rename legacy primary specialist @principal (Comandante) -> @legion (Legión)
-  db.exec(
-    "UPDATE specialists SET slug = 'legion', name = 'Legión', system_prompt = REPLACE(system_prompt, '@principal (Comandante)', '@legion (Legión)') WHERE is_primary = 1 AND slug = 'principal' AND NOT EXISTS (SELECT 1 FROM specialists WHERE slug = 'legion');"
-  );
 }

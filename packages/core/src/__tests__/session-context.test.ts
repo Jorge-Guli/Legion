@@ -1,31 +1,31 @@
 import type { Message } from '@legion/shared';
 import { describe, expect, it } from 'vitest';
-import { buildThreadContext } from '../services/prompt-builder.js';
+import { buildSessionContext } from '../services/prompt-builder.js';
 
 let seq = 0;
-function msg(fromId: string, content: string): Message {
+/** `from`: 'human' o el id de la cuenta que respondió. */
+function msg(from: string, content: string): Message {
   seq += 1;
   return {
     id: `m${seq}`,
+    sessionId: 's1',
     workspaceId: 'w1',
-    threadId: 't1',
-    fromId,
-    toId: fromId === 'human' ? 'claude' : 'human',
-    type: 'chat',
+    role: from === 'human' ? 'user' : 'assistant',
+    accountId: from === 'human' ? null : from,
+    model: null,
     content,
-    metadataJson: null,
     createdAt: new Date(1_700_000_000_000 + seq * 1000).toISOString(),
-  } as Message;
+  };
 }
 
-const labelOf = (id: string) => (id === 'human' ? 'usuario' : `agente ${id}`);
+const labelOf = (m: Message) => (m.role === 'user' ? 'usuario' : `cuenta ${m.accountId}`);
 
-describe('buildThreadContext', () => {
+describe('buildSessionContext', () => {
   it('cuenta nueva: recibe todo el hilo corto', () => {
     const thread = [msg('human', 'objetivo: migrar a node:sqlite'), msg('claude', 'hecho el paso 1')];
-    const ctx = buildThreadContext({ thread, agentSlug: 'gemini', hasSession: false, labelOf });
+    const ctx = buildSessionContext({ messages: thread, accountId: 'gemini', hasSession: false, labelOf });
     expect(ctx).toContain('objetivo: migrar a node:sqlite');
-    expect(ctx).toContain('[agente claude] hecho el paso 1');
+    expect(ctx).toContain('[cuenta claude] hecho el paso 1');
     expect(ctx).not.toContain('omitidos');
     expect(ctx).not.toContain('[objetivo inicial');
     expect(ctx.indexOf('objetivo: migrar')).toBeLessThan(ctx.indexOf('hecho el paso 1'));
@@ -34,7 +34,7 @@ describe('buildThreadContext', () => {
   it('no recorta la última respuesta larga', () => {
     const long = 'x'.repeat(20_000);
     const thread = [msg('human', 'hacé el plan'), msg('claude', long)];
-    const ctx = buildThreadContext({ thread, agentSlug: 'gemini', hasSession: false, labelOf });
+    const ctx = buildSessionContext({ messages: thread, accountId: 'gemini', hasSession: false, labelOf });
     expect(ctx).toContain(long);
     expect(ctx).not.toContain('[recortado]');
   });
@@ -42,8 +42,8 @@ describe('buildThreadContext', () => {
   it('hilo largo: conserva el objetivo inicial y avisa lo omitido', () => {
     const thread = [msg('human', 'OBJETIVO ORIGINAL')];
     for (let i = 0; i < 60; i++) thread.push(msg(i % 2 ? 'claude' : 'human', `paso ${i} ${'y'.repeat(2_000)}`));
-    const ctx = buildThreadContext({ thread, agentSlug: 'gemini', hasSession: false, labelOf });
-    expect(ctx).toContain('[objetivo inicial del hilo]');
+    const ctx = buildSessionContext({ messages: thread, accountId: 'gemini', hasSession: false, labelOf });
+    expect(ctx).toContain('[objetivo inicial de la conversación]');
     expect(ctx).toContain('OBJETIVO ORIGINAL');
     expect(ctx).toMatch(/\d+ mensajes anteriores omitidos/);
     expect(ctx).toContain('paso 59');
@@ -57,7 +57,7 @@ describe('buildThreadContext', () => {
       msg('human', 'seguí con claude'),
       msg('claude', 'avance de claude'),
     ];
-    const ctx = buildThreadContext({ thread, agentSlug: 'gemini', hasSession: true, labelOf });
+    const ctx = buildSessionContext({ messages: thread, accountId: 'gemini', hasSession: true, labelOf });
     expect(ctx).not.toContain('mi respuesta vieja');
     expect(ctx).toContain('avance de claude');
     expect(ctx).not.toContain('OBJETIVO');
@@ -65,6 +65,6 @@ describe('buildThreadContext', () => {
 
   it('con sesión y nada nuevo: vacío', () => {
     const thread = [msg('human', 'hola'), msg('gemini', 'chau')];
-    expect(buildThreadContext({ thread, agentSlug: 'gemini', hasSession: true, labelOf })).toBe('');
+    expect(buildSessionContext({ messages: thread, accountId: 'gemini', hasSession: true, labelOf })).toBe('');
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+﻿import { useMemo, useState } from 'react';
 import {
   ENDPOINT_PRESETS,
   type EndpointPreset,
@@ -332,7 +332,7 @@ export function FreePoolPanel() {
             </button>
           </div>
           <p className="mt-1 text-[10px] text-zinc-500">
-            Listo para el agente <span className="text-zinc-300">Free Pool (Auto Failover)</span> o cualquier worker del Swarm (`model: auto`).
+            Listo para la cuenta <span className="text-zinc-300">Free Pool (Auto Failover)</span> (`model: auto`).
           </p>
         </div>
 
@@ -341,7 +341,7 @@ export function FreePoolPanel() {
           <ol className="mt-1 list-inside list-decimal space-y-0.5 text-zinc-400">
             <li>Agregá acá tus API keys gratuitas (Groq, Google AI Studio, OpenRouter, Ollama).</li>
             <li>Legion las cifra (AES-256-GCM) y rota automático ante HTTP 429 en <code className="text-zinc-300">:4780/v1</code>.</li>
-            <li>Asigná la cuenta <strong className="text-zinc-200">Free Pool (Auto Failover)</strong> a cualquier especialista.</li>
+            <li>Asigná la cuenta <strong className="text-zinc-200">Free Pool (Auto Failover)</strong> a una sesión.</li>
           </ol>
         </div>
 

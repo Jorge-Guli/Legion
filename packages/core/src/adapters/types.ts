@@ -5,12 +5,8 @@ export interface RunRequest {
   prompt: string;
   cwd: string;
   externalSessionId?: string | null;
-  mcpConfigPath?: string | null;
-  mcpUrl?: string | null;
   apiKey?: string | null;
   permissionMode?: 'plan' | 'acceptEdits';
-  /** Tools nativas vetadas (solo Claude: `--disallowedTools`). */
-  disallowedTools?: string[];
   signal?: AbortSignal;
 }
 
@@ -47,26 +43,6 @@ const RATE_LIMIT_PATTERNS = [
   /overloaded_error/i,
   /try\s+again\s+in\s+\d+/i,
 ];
-
-/** Tools nativas que el orquestador NO debe usar: delega, no edita ni ejecuta comandos. */
-export const ORCHESTRATOR_DISALLOWED_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
-
-/**
- * Claude Code en `--permission-mode plan` bloquea las tools MCP (p. ej. `delegate_task`), así que un
- * orquestador en plan no puede delegar. Para Claude, el orquestador corre en `acceptEdits` pero con
- * las tools de edición/shell vetadas: puede delegar y leer, no modificar el repo. Otros proveedores
- * conservan el modo configurado.
- */
-export function resolveRunPolicy(
-  provider: AgentProvider,
-  isOrchestrator: boolean,
-  configured: 'plan' | 'acceptEdits'
-): Pick<RunRequest, 'permissionMode' | 'disallowedTools'> {
-  if (provider === 'claude' && isOrchestrator && configured === 'plan') {
-    return { permissionMode: 'acceptEdits', disallowedTools: ORCHESTRATOR_DISALLOWED_TOOLS };
-  }
-  return { permissionMode: configured };
-}
 
 export function isRateLimitText(text: string): boolean {
   if (!text) return false;

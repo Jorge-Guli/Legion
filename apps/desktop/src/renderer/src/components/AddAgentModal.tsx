@@ -3,7 +3,6 @@ import {
   ENDPOINT_PRESETS,
   type AgentProfile,
   type AgentProvider,
-  type AgentRole,
   type EndpointPreset,
 } from '@legion/shared';
 import { KeyRound, Loader2, RefreshCw, Server, UserPlus, X } from 'lucide-react';
@@ -98,7 +97,6 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
 
   const [provider, setProvider] = useState<SelectableProvider>('claude');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<AgentRole>('dev');
   const [configDir, setConfigDir] = useState('');
   const [oauthLaunched, setOauthLaunched] = useState(false);
 
@@ -123,7 +121,6 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
     }
     setProvider(agent.provider === 'mock' ? 'opencode' : agent.provider);
     setName(agent.name);
-    setRole(agent.role);
     setConfigDir(agent.configDir ?? '');
     setEndpointPreset(agent.endpointPreset ?? 'custom');
     setBaseUrl(agent.baseUrl ?? '');
@@ -220,7 +217,6 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
         baseUrl: provider === 'opencode' ? baseUrl.trim() || null : null,
         apiKey: provider === 'opencode' ? apiKey.trim() || null : null,
         endpointPreset: provider === 'opencode' ? endpointPreset : null,
-        role,
       });
       setName('');
       setConfigDir('');
@@ -415,9 +411,9 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
             </div>
           )}
 
-          {/* Name & Role */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className={isEdit ? 'sm:col-span-3' : 'sm:col-span-2'}>
+          {/* Nombre */}
+          <div>
+            <div>
               <label className="mb-1 block text-xs font-medium text-zinc-300">
                 Nombre del perfil
               </label>
@@ -437,20 +433,6 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
               />
             </div>
 
-            <div className={isEdit ? 'hidden' : undefined}>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
-                Rol inicial
-              </label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as AgentRole)}
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="dev">Dev</option>
-                <option value="architect">Arquitecto</option>
-                <option value="idle">Idle</option>
-              </select>
-            </div>
           </div>
 
           {/* Isolated CLAUDE_CONFIG_DIR + OAuth */}

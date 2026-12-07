@@ -34,17 +34,8 @@ export class ClaudeAdapter implements AgentAdapter {
     if (req.externalSessionId) {
       args.push('--resume', req.externalSessionId);
     }
-    if (req.mcpConfigPath) {
-      args.push('--mcp-config', req.mcpConfigPath);
-      // Modo headless (-p): sin esto Claude pide aprobación interactiva para las tools del MCP de Legion
-      // (delegate_task, file_lock, board_post...) y falla. Solo se pre-aprueba NUESTRO servidor MCP.
-      args.push('--allowedTools', 'mcp__legion__*');
-    }
     if (req.permissionMode) {
       args.push('--permission-mode', req.permissionMode);
-    }
-    if (req.disallowedTools?.length) {
-      args.push('--disallowedTools', ...req.disallowedTools);
     }
 
     const env: Record<string, string | undefined> = {};

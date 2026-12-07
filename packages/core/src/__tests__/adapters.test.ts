@@ -3,10 +3,10 @@ import { AntigravityAdapter } from '../adapters/antigravity.js';
 import { ClaudeAdapter } from '../adapters/claude.js';
 import { parseAgyModelsOutput, parseOpenCodeModelsOutput } from '../adapters/discovery.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
-import { isRateLimitText, resolveRunPolicy } from '../adapters/types.js';
+import { isRateLimitText } from '../adapters/types.js';
 
 describe('Adapters', () => {
-  it('builds ClaudeAdapter command with isolated CLAUDE_CONFIG_DIR, --resume, and --mcp-config', () => {
+  it('builds ClaudeAdapter command with isolated CLAUDE_CONFIG_DIR, --resume and permission mode', () => {
     const adapter = new ClaudeAdapter('C:/fake/claude.exe');
     const spec = adapter.buildCommand({
       agent: {
@@ -18,7 +18,6 @@ describe('Adapters', () => {
         baseUrl: null,
         hasApiKey: false,
         endpointPreset: null,
-        role: 'dev',
         status: 'ready',
         lastError: null,
         createdAt: '',
@@ -27,15 +26,13 @@ describe('Adapters', () => {
       prompt: 'Fix auth bug',
       cwd: 'C:/repo',
       externalSessionId: 'sess-xyz-123',
-      mcpConfigPath: 'C:/data/mcp.json',
       permissionMode: 'acceptEdits',
     });
 
     expect(spec.command).toBe('C:/fake/claude.exe');
     expect(spec.args).toContain('--resume');
     expect(spec.args).toContain('sess-xyz-123');
-    expect(spec.args).toContain('--mcp-config');
-    expect(spec.args).toContain('C:/data/mcp.json');
+    expect(spec.args).not.toContain('--mcp-config');
     expect(spec.args).toContain('--permission-mode');
     expect(spec.args).toContain('acceptEdits');
     expect(spec.env.CLAUDE_CONFIG_DIR).toBe('C:/Users/jorge/.claude-cuenta2');
@@ -53,7 +50,6 @@ describe('Adapters', () => {
         baseUrl: null,
         hasApiKey: false,
         endpointPreset: null,
-        role: 'architect',
         status: 'ready',
         lastError: null,
         createdAt: '',
@@ -80,7 +76,6 @@ describe('Adapters', () => {
         baseUrl: null,
         hasApiKey: false,
         endpointPreset: null,
-        role: 'dev',
         status: 'ready',
         lastError: null,
         createdAt: '',
@@ -97,7 +92,7 @@ describe('Adapters', () => {
     expect(ocSpec.args).toContain('deepseek/deepseek-chat');
   });
 
-  it('injects OPENCODE_CONFIG_CONTENT with legion_endpoint provider and remote mcp.legion', () => {
+  it('injects OPENCODE_CONFIG_CONTENT with legion_endpoint provider', () => {
     const oc = new OpenCodeAdapter('C:/fake/opencode.exe');
     const spec = oc.buildCommand({
       agent: {
@@ -109,7 +104,6 @@ describe('Adapters', () => {
         baseUrl: 'http://localhost:11434/v1',
         hasApiKey: true,
         endpointPreset: 'ollama',
-        role: 'dev',
         status: 'ready',
         lastError: null,
         createdAt: '',
@@ -118,7 +112,6 @@ describe('Adapters', () => {
       prompt: 'Implementa parser',
       cwd: 'C:/repo',
       apiKey: 'secret-token-123',
-      mcpUrl: 'http://127.0.0.1:4780/mcp?workspaceId=ws1&agentId=oc-ollama',
     });
 
     expect(spec.args).toContain('-m');
@@ -135,9 +128,7 @@ describe('Adapters', () => {
           models: Record<string, { name: string }>;
         };
       };
-      mcp: {
-        legion: { type: string; url: string; enabled: boolean; oauth: boolean };
-      };
+      mcp?: unknown;
     };
 
     expect(parsed.model).toBe('legion_endpoint/qwen2.5-coder:14b');
@@ -145,12 +136,7 @@ describe('Adapters', () => {
     expect(parsed.provider.legion_endpoint.options.baseURL).toBe('http://localhost:11434/v1');
     expect(parsed.provider.legion_endpoint.options.apiKey).toBe('secret-token-123');
     expect(parsed.provider.legion_endpoint.models['qwen2.5-coder:14b']).toEqual({ name: 'qwen2.5-coder:14b' });
-    expect(parsed.mcp.legion).toEqual({
-      type: 'remote',
-      url: 'http://127.0.0.1:4780/mcp?workspaceId=ws1&agentId=oc-ollama',
-      enabled: true,
-      oauth: false,
-    });
+    expect(parsed.mcp).toBeUndefined();
   });
 
   it('detects rate limit messages cleanly', () => {
@@ -189,7 +175,6 @@ describe('Adapters', () => {
         baseUrl: null,
         hasApiKey: false,
         endpointPreset: null,
-        role: 'dev',
         status: 'ready',
         lastError: null,
         createdAt: '',
@@ -253,30 +238,5 @@ describe('Rate-limit detection (sin falsos positivos)', () => {
     });
     const res = claude.parseOutput(stdout, '', 1);
     expect(res.rateLimited).toBe(true);
-  });
-
-  it('orquestador Claude corre en acceptEdits con tools de edición vetadas (plan bloquea delegate_task)', () => {
-    const policy = resolveRunPolicy('claude', true, 'plan');
-    expect(policy.permissionMode).toBe('acceptEdits');
-    expect(policy.disallowedTools).toEqual(expect.arrayContaining(['Edit', 'Write', 'Bash']));
-    expect(resolveRunPolicy('claude', false, 'plan')).toEqual({ permissionMode: 'plan' });
-    expect(resolveRunPolicy('antigravity', true, 'plan')).toEqual({ permissionMode: 'plan' });
-
-    const spec = new ClaudeAdapter('C:/fake/claude.exe').buildCommand({
-      agent: { id: 'a', name: 'a', provider: 'claude', model: 'sonnet', role: 'dev', status: 'ready' } as never,
-      prompt: 'x',
-      cwd: '.',
-      ...policy,
-    });
-    expect(spec.args).not.toContain('--allowedTools'); // sin mcpConfigPath no se pre-aprueba nada
-    const withMcp = new ClaudeAdapter('C:/fake/claude.exe').buildCommand({
-      agent: { id: 'a', name: 'a', provider: 'claude', model: 'sonnet', role: 'dev', status: 'ready' } as never,
-      prompt: 'x',
-      cwd: '.',
-      mcpConfigPath: 'C:/tmp/mcp.json',
-    });
-    expect(withMcp.args).toEqual(expect.arrayContaining(['--allowedTools', 'mcp__legion__*']));
-    expect(spec.args).toContain('--disallowedTools');
-    expect(spec.args).toContain('acceptEdits');
   });
 });

@@ -37,23 +37,12 @@ export class OpenCodeAdapter implements AgentAdapter {
       configObj.model = effectiveModel;
     }
 
-    if (req.mcpUrl) {
-      configObj.mcp = {
-        legion: {
-          type: 'remote',
-          url: req.mcpUrl,
-          enabled: true,
-          oauth: false,
-        },
-      };
-    }
-
     if (effectiveModel) {
       args.push('-m', effectiveModel);
     }
 
     const env: Record<string, string | undefined> = {};
-    if (req.agent.baseUrl || req.mcpUrl) {
+    if (req.agent.baseUrl) {
       env.OPENCODE_CONFIG_CONTENT = JSON.stringify(configObj);
     }
 

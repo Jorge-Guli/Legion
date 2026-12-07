@@ -1,45 +1,29 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import {
-  AcquireLockSchema,
-  AddSwarmMemberSchema,
-  ChatRequestSchema,
-  ThreadSchema,
   CreateAgentSchema,
-  CreateChannelSchema,
   CreateRouterProviderSchema,
-  CreateSpecialistSchema,
-  CreateSwarmSchema,
-  CreateTaskSchema,
+  CreateSessionSchema,
   CreateWorkspaceSchema,
-  DelegateTaskSchema,
   DiscoverModelsSchema,
-  DispatchDevSchema,
-  HandoffRequestSchema,
-  MergeWorktreeSchema,
-  PostBoardMessageSchema,
+  SendMessageSchema,
   SetRouterStrategySchema,
-  SwitchMemberAccountSchema,
-  SwitchSpecialistAccountSchema,
   UpdateAgentSchema,
   UpdateRouterProviderSchema,
-  UpdateSpecialistSchema,
+  UpdateSessionSchema,
   defaultModelForProvider,
   type WsEvent,
 } from '@legion/shared';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { WebSocket, WebSocketServer } from 'ws';
 import { detectInstalledClis, listAllCliModels } from '../adapters/discovery.js';
 import type { LegionRepository } from '../db/repositories.js';
 import type { RouterRepository } from '../db/router-repository.js';
-import { createLegionMcpServer } from '../mcp/mcp-server.js';
 import type { FreeRouterService } from '../services/free-router-service.js';
 import { AccountInfoService } from '../services/account-info-service.js';
 import { SkillsService } from '../services/skills-service.js';
-import type { SwarmEngine } from '../services/swarm-engine.js';
-import type { TeamOrchestrator } from '../services/team-orchestrator.js';
+import type { SessionService } from '../services/session-service.js';
 
 export interface LegionHttpApp {
   app: Hono;
@@ -48,8 +32,7 @@ export interface LegionHttpApp {
 
 export function createLegionHttpApp(
   repo: LegionRepository,
-  orchestrator: TeamOrchestrator,
-  swarmEngine?: SwarmEngine,
+  sessions: SessionService,
   freeRouter?: FreeRouterService,
   routerRepo?: RouterRepository
 ): LegionHttpApp {
@@ -60,7 +43,7 @@ export function createLegionHttpApp(
     cors({
       origin: '*',
       allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Accept', 'mcp-session-id', 'Last-Event-ID'],
+      allowHeaders: ['Content-Type', 'Accept'],
     })
   );
 
@@ -152,7 +135,7 @@ export function createLegionHttpApp(
 
   app.post('/api/workspaces', async (c) => {
     const body = CreateWorkspaceSchema.parse(await c.req.json());
-    const workspace = orchestrator.createWorkspace(body);
+    const workspace = sessions.createWorkspace(body);
     return c.json({ workspace }, 201);
   });
 
@@ -182,9 +165,7 @@ export function createLegionHttpApp(
       ...body,
       model: body.model ?? defaultModelForProvider(body.provider, body.endpointPreset),
     });
-    orchestrator.emitWs({ type: 'agent:status', agent });
-    const autoAgent = orchestrator.ensureAgentForAccount(agent);
-    if (autoAgent) orchestrator.emitWs({ type: 'specialist:updated', specialist: autoAgent });
+    sessions.emitWs({ type: 'agent:status', agent });
     return c.json({ agent }, 201);
   });
 
@@ -193,109 +174,72 @@ export function createLegionHttpApp(
     const agent = repo.updateAgent(c.req.param('id'), body);
     if (!agent) return c.json({ error: 'Agent not found' }, 404);
     accountInfo.invalidate(agent.id);
-    orchestrator.emitWs({ type: 'agent:status', agent });
+    sessions.emitWs({ type: 'agent:status', agent });
     return c.json({ agent });
   });
 
   app.delete('/api/agents/:id', (c) => {
-    const agentId = c.req.param('id');
-    // specialists.account_id usa ON DELETE CASCADE: evitar borrar especialistas por accidente.
-    const assigned = orchestrator.specialistRepo?.list().filter((sp) => sp.accountId === agentId) ?? [];
-    if (assigned.length > 0) {
-      return c.json(
-        {
-          error: `La cuenta está asignada a ${assigned.length} especialista(s) (${assigned
-            .map((sp) => '@' + sp.slug)
-            .join(', ')}). Reasignalos antes de eliminarla.`,
-        },
-        409
-      );
-    }
-    const deleted = repo.deleteAgent(agentId);
+    const deleted = repo.deleteAgent(c.req.param('id'));
     return deleted ? c.json({ deleted: true }) : c.json({ error: 'Agent not found' }, 404);
   });
 
-  // --- Workspace Operations ---
-  app.get('/api/workspaces/:id/messages', (c) => {
-    const workspace = repo.getWorkspace(c.req.param('id'));
-    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    const threadId = c.req.query('threadId') || undefined;
-    return c.json({ messages: repo.listMessages(workspace.id, { threadId }) });
-  });
-
-  app.get('/api/workspaces/:id/threads', (c) => {
-    const workspace = repo.getWorkspace(c.req.param('id'));
-    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    return c.json({ threads: repo.listThreads(workspace.id) });
-  });
-
-  app.post('/api/workspaces/:id/threads', async (c) => {
-    const workspace = repo.getWorkspace(c.req.param('id'));
-    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    const body = ThreadSchema.parse(await c.req.json());
-    return c.json({ thread: repo.createThread(workspace.id, body.title) }, 201);
-  });
-
-  app.patch('/api/threads/:threadId', async (c) => {
-    const body = ThreadSchema.parse(await c.req.json());
-    const thread = repo.renameThread(c.req.param('threadId'), body.title);
-    if (!thread) return c.json({ error: 'Thread not found' }, 404);
-    return c.json({ thread });
-  });
-
-  app.delete('/api/threads/:threadId', (c) => {
-    try {
-      const deleted = repo.deleteThread(c.req.param('threadId'));
-      if (!deleted) return c.json({ error: 'Thread not found' }, 404);
-      return c.json({ deleted: true });
-    } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
-    }
-  });
-
+  // --- Sesiones (conversaciones de un proyecto) ---
   app.get('/api/workspaces/:id/sessions', (c) => {
     const workspace = repo.getWorkspace(c.req.param('id'));
     if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    return c.json({ sessions: repo.listSessionsByWorkspace(workspace.id) });
+    return c.json({ sessions: sessions.listSessions(workspace.id) });
   });
 
-  app.get('/api/workspaces/:id/tasks', (c) => {
+  app.post('/api/workspaces/:id/sessions', async (c) => {
     const workspace = repo.getWorkspace(c.req.param('id'));
     if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    return c.json({ tasks: repo.listTasks(workspace.id) });
+    const body = CreateSessionSchema.parse(await c.req.json().catch(() => ({})));
+    if (body.accountId && !repo.getAgent(body.accountId)) {
+      return c.json({ error: `Account not found: ${body.accountId}` }, 404);
+    }
+    const session = repo.createSession({ workspaceId: workspace.id, ...body });
+    sessions.emitWs({ type: 'session:updated', session });
+    return c.json({ session }, 201);
   });
 
-  app.post('/api/workspaces/:id/tasks', async (c) => {
-    const workspace = repo.getWorkspace(c.req.param('id'));
-    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    const body = CreateTaskSchema.parse(await c.req.json());
-    const task = repo.createTask({ workspaceId: workspace.id, ...body });
-    orchestrator.emitWs({ type: 'task:updated', task });
-    return c.json({ task }, 201);
+  /** Ids de las sesiones con un turno en curso, de todos los proyectos. */
+  app.get('/api/sessions/busy', (c) => {
+    const busy = [...repo.busySessions]
+      .map((id) => repo.getSession(id))
+      .filter((s) => s !== null)
+      .map((s) => ({ sessionId: s.id, workspaceId: s.workspaceId }));
+    return c.json({ busy });
   });
 
-  app.get('/api/workspaces/:id/locks', (c) => {
-    const workspace = repo.getWorkspace(c.req.param('id'));
-    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    return c.json({ locks: repo.listLocks(workspace.id) });
+  app.patch('/api/sessions/:id', async (c) => {
+    const body = UpdateSessionSchema.parse(await c.req.json());
+    if (body.accountId && !repo.getAgent(body.accountId)) {
+      return c.json({ error: `Account not found: ${body.accountId}` }, 404);
+    }
+    const session = sessions.updateSession(c.req.param('id'), body);
+    if (!session) return c.json({ error: 'Session not found' }, 404);
+    return c.json({ session });
   });
 
-  app.post('/api/workspaces/:id/locks', async (c) => {
-    const workspace = repo.getWorkspace(c.req.param('id'));
-    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    const body = AcquireLockSchema.parse(await c.req.json());
-    const res = orchestrator.acquireFileLock({ workspaceId: workspace.id, ...body });
-    return c.json(res, res.acquired ? 200 : 409);
+  app.delete('/api/sessions/:id', (c) => {
+    try {
+      const deleted = sessions.deleteSession(c.req.param('id'));
+      return deleted ? c.json({ deleted: true }) : c.json({ error: 'Session not found' }, 404);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 409);
+    }
   });
 
-  app.delete('/api/workspaces/:id/locks', async (c) => {
-    const workspace = repo.getWorkspace(c.req.param('id'));
-    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    const filePath = c.req.query('filePath');
-    const agentId = c.req.query('agentId');
-    if (!filePath) return c.json({ error: 'filePath query parameter required' }, 400);
-    const released = orchestrator.releaseFileLock(workspace.id, filePath, agentId);
-    return c.json({ released });
+  app.get('/api/sessions/:id/messages', (c) => {
+    const session = repo.getSession(c.req.param('id'));
+    if (!session) return c.json({ error: 'Session not found' }, 404);
+    return c.json({ messages: repo.listMessages(session.id) });
+  });
+
+  app.post('/api/sessions/:id/messages', async (c) => {
+    const body = SendMessageSchema.parse(await c.req.json());
+    const res = await sessions.send(c.req.param('id'), body);
+    return c.json(res);
   });
 
   const skillsService = new SkillsService();
@@ -316,150 +260,6 @@ export function createLegionHttpApp(
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
     }
-  });
-
-  app.get('/api/workspaces/:id/diffs', (c) => {
-    const diffs = orchestrator.getDiffs(c.req.param('id'));
-    return c.json({ diffs });
-  });
-
-  app.post('/api/workspaces/:id/chat', async (c) => {
-    const body = ChatRequestSchema.parse(await c.req.json());
-    const res = await orchestrator.sendHumanMessage(
-      c.req.param('id'),
-      body.message,
-      body.agentId,
-      body.threadId
-    );
-    return c.json(res);
-  });
-
-  app.post('/api/workspaces/:id/handoff', async (c) => {
-    const body = HandoffRequestSchema.parse(await c.req.json());
-    const res = await orchestrator.triggerHandoff({
-      workspaceId: c.req.param('id'),
-      toAgentId: body.toAgentId,
-      reason: body.reason,
-      injectBriefing: body.injectBriefing,
-    });
-    return c.json(res);
-  });
-
-  app.post('/api/workspaces/:id/dispatch', async (c) => {
-    const body = DispatchDevSchema.parse(await c.req.json());
-    const res = await orchestrator.dispatchDev({
-      workspaceId: c.req.param('id'),
-      agentId: body.agentId,
-      prompt: body.prompt,
-      taskTitle: body.taskTitle,
-      fromAgentId: body.fromAgentId,
-    });
-    return c.json(res);
-  });
-
-  app.post('/api/workspaces/:id/merge', async (c) => {
-    const body = MergeWorktreeSchema.parse(await c.req.json());
-    const res = orchestrator.mergeDevWorktree(c.req.param('id'), body.agentId);
-    return c.json(res, res.merged ? 200 : 409);
-  });
-
-  // --- Swarm Board Engine (v0.2) ---
-  const requireSwarm = () => {
-    if (!swarmEngine) throw new Error('SwarmEngine is not initialized');
-    return swarmEngine;
-  };
-
-  app.get('/api/workspaces/:id/swarms', (c) => {
-    const workspace = repo.getWorkspace(c.req.param('id'));
-    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    return c.json({ swarms: requireSwarm().listSwarms(workspace.id) });
-  });
-
-  app.post('/api/workspaces/:id/swarms', async (c) => {
-    const workspace = repo.getWorkspace(c.req.param('id'));
-    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-    const body = CreateSwarmSchema.parse(await c.req.json());
-    const swarm = requireSwarm().createSwarm(workspace.id, body.title, body.maxTurns);
-    return c.json({ swarm }, 201);
-  });
-
-  app.get('/api/swarms/:swarmId', (c) => {
-    const snapshot = requireSwarm().getSwarmSnapshot(c.req.param('swarmId'));
-    if (!snapshot) return c.json({ error: 'Swarm not found' }, 404);
-    return c.json(snapshot);
-  });
-
-  app.post('/api/swarms/:swarmId/members', async (c) => {
-    const engine = requireSwarm();
-    const swarmId = c.req.param('swarmId');
-    if (!engine.getSwarmSnapshot(swarmId)) return c.json({ error: 'Swarm not found' }, 404);
-    const body = AddSwarmMemberSchema.parse(await c.req.json());
-    const member = engine.addMember(swarmId, body);
-    return c.json({ member }, 201);
-  });
-
-  app.post('/api/swarms/:swarmId/members/:name/switch-account', async (c) => {
-    const engine = requireSwarm();
-    const swarmId = c.req.param('swarmId');
-    if (!engine.getSwarmSnapshot(swarmId)) return c.json({ error: 'Swarm not found' }, 404);
-    const body = SwitchMemberAccountSchema.parse(await c.req.json());
-    const member = engine.switchMemberAccount(swarmId, c.req.param('name'), body.newAgentId, body.reason);
-    return c.json({ member });
-  });
-
-  app.delete('/api/swarms/:swarmId/members/:name', (c) => {
-    const engine = requireSwarm();
-    const swarmId = c.req.param('swarmId');
-    if (!engine.getSwarmSnapshot(swarmId)) return c.json({ error: 'Swarm not found' }, 404);
-    const member = engine.killMember(swarmId, c.req.param('name'));
-    return c.json({ member });
-  });
-
-  app.post('/api/swarms/:swarmId/messages', async (c) => {
-    const engine = requireSwarm();
-    const swarmId = c.req.param('swarmId');
-    if (!engine.getSwarmSnapshot(swarmId)) return c.json({ error: 'Swarm not found' }, 404);
-    const body = PostBoardMessageSchema.parse(await c.req.json());
-    const message = engine.postMessage(swarmId, {
-      authorName: body.authorName ?? 'human',
-      authorAgentId: body.authorAgentId ?? null,
-      text: body.text,
-      channel: body.channel,
-    });
-    return c.json({ message }, 201);
-  });
-
-  app.post('/api/swarms/:swarmId/channels', async (c) => {
-    const engine = requireSwarm();
-    const swarmId = c.req.param('swarmId');
-    if (!engine.getSwarmSnapshot(swarmId)) return c.json({ error: 'Swarm not found' }, 404);
-    const body = CreateChannelSchema.parse(await c.req.json());
-    const channel = engine.createChannel(swarmId, body.name, body.topic);
-    return c.json({ channel }, 201);
-  });
-
-  app.post('/api/swarms/:swarmId/pause', (c) => {
-    const engine = requireSwarm();
-    const swarmId = c.req.param('swarmId');
-    if (!engine.getSwarmSnapshot(swarmId)) return c.json({ error: 'Swarm not found' }, 404);
-    const swarm = engine.pauseSwarm(swarmId);
-    return c.json({ swarm });
-  });
-
-  app.post('/api/swarms/:swarmId/resume', (c) => {
-    const engine = requireSwarm();
-    const swarmId = c.req.param('swarmId');
-    if (!engine.getSwarmSnapshot(swarmId)) return c.json({ error: 'Swarm not found' }, 404);
-    const swarm = engine.resumeSwarm(swarmId);
-    return c.json({ swarm });
-  });
-
-  app.post('/api/swarms/:swarmId/check-stall', (c) => {
-    const engine = requireSwarm();
-    const swarmId = c.req.param('swarmId');
-    if (!engine.getSwarmSnapshot(swarmId)) return c.json({ error: 'Swarm not found' }, 404);
-    const res = engine.checkStall(swarmId);
-    return c.json(res);
   });
 
   // --- Built-in Free Pool Router (v0.3) ---
@@ -519,111 +319,12 @@ export function createLegionHttpApp(
     return c.json({ provider });
   });
 
-  // --- Hermes 2-Layer Specialists (v0.4) ---
-  const requireSpecialists = () => {
-    if (!orchestrator.specialistRepo) throw new Error('SpecialistRepository is not initialized');
-    return orchestrator.specialistRepo;
-  };
-
-  app.get('/api/specialists', (c) => {
-    return c.json({ specialists: requireSpecialists().list() });
-  });
-
-  app.post('/api/specialists', async (c) => {
-    const sRepo = requireSpecialists();
-    const body = CreateSpecialistSchema.parse(await c.req.json());
-    if (!repo.getAgent(body.accountId)) {
-      return c.json({ error: `Account not found: ${body.accountId}` }, 404);
-    }
-    if (body.slug && sRepo.getBySlug(body.slug)) {
-      return c.json({ error: `Specialist slug already exists: ${body.slug}` }, 400);
-    }
-    const specialist = sRepo.create(body);
-    orchestrator.emitWs({ type: 'specialist:updated', specialist });
-    return c.json({ specialist }, 201);
-  });
-
-  app.patch('/api/specialists/:id', async (c) => {
-    const sRepo = requireSpecialists();
-    const body = UpdateSpecialistSchema.parse(await c.req.json());
-    if (body.accountId && !repo.getAgent(body.accountId)) {
-      return c.json({ error: `Account not found: ${body.accountId}` }, 404);
-    }
-    const specialist = sRepo.update(c.req.param('id'), body);
-    if (!specialist) return c.json({ error: 'Specialist not found' }, 404);
-    orchestrator.emitWs({ type: 'specialist:updated', specialist });
-    return c.json({ specialist });
-  });
-
-  app.delete('/api/specialists/:id', (c) => {
-    const sRepo = requireSpecialists();
-    const id = c.req.param('id');
-    const existing = sRepo.get(id);
-    if (!existing) return c.json({ error: 'Specialist not found' }, 404);
-    if (existing.isPrimary) {
-      return c.json({ error: 'Cannot delete primary specialist (@legion).' }, 400);
-    }
-    const deleted = sRepo.delete(id);
-    if (deleted) {
-      orchestrator.emitWs({ type: 'specialist:deleted', specialistId: id });
-    }
-    return c.json({ deleted });
-  });
-
-  app.post('/api/workspaces/:id/specialists/:specialistId/switch-account', async (c) => {
-    const body = SwitchSpecialistAccountSchema.parse(await c.req.json());
-    const res = orchestrator.switchSpecialistAccount(
-      c.req.param('id'),
-      c.req.param('specialistId'),
-      body.accountId,
-      body.reason
-    );
-    return c.json(res);
-  });
-
-  app.post('/api/workspaces/:id/delegate', async (c) => {
-    const body = DelegateTaskSchema.parse(await c.req.json());
-    const res = await orchestrator.delegateTask({
-      workspaceId: c.req.param('id'),
-      specialistSlug: body.specialistSlug,
-      prompt: body.prompt,
-      taskTitle: body.taskTitle,
-      fromSlug: body.fromSlug,
-    });
-    return c.json(res);
-  });
-
-  // --- Integrated MCP endpoint (stateless Web Standard Streamable HTTP) ---
-  app.all('/mcp', async (c) => {
-    const workspaceId = c.req.query('workspaceId');
-    const agentId = c.req.query('agentId');
-    const swarmId = c.req.query('swarmId');
-    const memberName = c.req.query('memberName');
-    const mcpServer = createLegionMcpServer(
-      repo,
-      orchestrator,
-      { workspaceId, agentId, swarmId, memberName },
-      swarmEngine
-    );
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    await mcpServer.connect(transport);
-    try {
-      return await transport.handleRequest(c.req.raw);
-    } finally {
-      await transport.close().catch(() => {});
-      await mcpServer.close().catch(() => {});
-    }
-  });
-
   app.onError((err, c) => {
     const message = err instanceof Error ? err.message : String(err);
     let status: 400 | 404 | 500 = 500;
     if (
       err.name === 'ZodError' ||
-      /cannot delete primary|already exists|invalid/i.test(message)
+      /already exists|invalid|elegí una cuenta/i.test(message)
     ) {
       status = 400;
     } else if (/not found/i.test(message)) {
@@ -650,13 +351,11 @@ export function createLegionHttpApp(
               }
             }
           };
-          orchestrator.on('ws', onWsEvent);
-          swarmEngine?.on('ws', onWsEvent);
+          sessions.on('ws', onWsEvent);
 
           const close = () =>
             new Promise<void>((resolveClose) => {
-              orchestrator.off('ws', onWsEvent);
-              swarmEngine?.off('ws', onWsEvent);
+              sessions.off('ws', onWsEvent);
               wss.close(() => {
                 server.close(() => resolveClose());
               });
