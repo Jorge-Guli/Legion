@@ -1,6 +1,6 @@
 import { executeCliAdapter, extractDeniedActions, extractSessionIdFromRecords, resolveResponseText } from './cli-base.js';
 import { resolveExecutable } from './discovery.js';
-import { detectRateLimit, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
+import { detectRateLimit, type CommandCatalog, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
 const EFFORT_LEVEL_REGEX = /^(.*):(low|medium|high|xhigh|max)$/i;
 
@@ -15,6 +15,17 @@ export function parseClaudeModelAndEffort(modelSpec: string): { model: string; e
 
 export class ClaudeAdapter implements AgentAdapter {
   readonly provider = 'claude' as const;
+  // En -p funcionan las skills y comandos propios empezando el prompt con /nombre
+  // (https://code.claude.com/docs/en/headless). Los built-ins de la terminal no.
+  readonly commandCatalog: CommandCatalog = {
+    dirs: [
+      { base: 'workspace', path: '.claude/skills', kind: 'skills' },
+      { base: 'workspace', path: '.claude/commands', kind: 'commands' },
+      { base: 'home', path: '.claude/skills', kind: 'skills' },
+      { base: 'home', path: '.claude/commands', kind: 'commands' },
+      { base: 'home', path: '.claude/plugins', kind: 'skills' },
+    ],
+  };
 
   constructor(private readonly executableOverride?: string) {}
 

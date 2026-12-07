@@ -1,9 +1,39 @@
 import { executeCliAdapter, extractDeniedActions, extractSessionIdFromRecords, resolveResponseText } from './cli-base.js';
 import { resolveExecutable } from './discovery.js';
-import { detectRateLimit, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
+import { detectRateLimit, type CommandCatalog, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
 export class AntigravityAdapter implements AgentAdapter {
   readonly provider = 'antigravity' as const;
+  // https://antigravity.google/docs/slash-commands y https://antigravity.google/docs/skills
+  // Built-ins que resuelve el agente (no los de la interfaz de la terminal como /model o /diff).
+  readonly commandCatalog: CommandCatalog = {
+    builtins: [
+      { name: 'plan', description: 'Explora el código y arma un plan antes de editar' },
+      { name: 'grill-me', description: 'Te hace preguntas de a una antes de empezar' },
+      { name: 'goal', description: 'Sigue trabajando sin pausas hasta verificar el objetivo' },
+      { name: 'boost', description: 'Razonamiento profundo multiagente para bugs difíciles' },
+      { name: 'swarm', description: 'Reparte la tarea entre varios agentes y un verificador' },
+      { name: 'teamwork', description: 'Equipo de agentes para proyectos largos' },
+      { name: 'run-workflow', description: 'Escribe y corre un script que orquesta agentes por fases' },
+      { name: 'browser', description: 'Pruebas de UI y capturas con un subagente de navegador' },
+      { name: 'schedule', description: 'Vuelve a despertar al agente más tarde' },
+      { name: 'btw', description: 'Pregunta al margen sin tocar el historial' },
+      { name: 'codesearch', description: 'Busca en el código del proyecto' },
+      { name: 'compact', description: 'Resume la conversación para liberar contexto' },
+      { name: 'learn', description: 'Convierte correcciones de la sesión en reglas o skills' },
+      { name: 'antigravity-guide', description: 'Responde dudas sobre Antigravity con la documentación' },
+    ],
+    dirs: [
+      { base: 'workspace', path: '.agents/skills', kind: 'skills' },
+      { base: 'workspace', path: '.agent/skills', kind: 'skills' },
+      { base: 'workspace', path: '.agents/workflows', kind: 'commands' },
+      { base: 'workspace', path: '.agent/workflows', kind: 'commands' },
+      { base: 'home', path: '.gemini/config/skills', kind: 'skills' },
+      { base: 'home', path: '.gemini/config/plugins', kind: 'skills' },
+      { base: 'home', path: '.gemini/antigravity-cli/skills', kind: 'skills' },
+      { base: 'home', path: '.gemini/skills', kind: 'skills' },
+    ],
+  };
 
   constructor(private readonly executableOverride?: string) {}
 

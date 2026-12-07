@@ -76,6 +76,19 @@ export function buildSessionContext(input: {
 }
 
 /** Prompt que recibe el CLI: el contexto que no vio (si hay) y el mensaje. Nada más. */
+/**
+ * Arma el prompt final. Si el mensaje empieza con `/` (comando, skill o workflow del CLI, p. ej. `/swarm`),
+ * va primero y sin tocar: los CLI solo reconocen el comando al inicio del prompt. El contexto va detrás,
+ * como parte de los argumentos del comando. Legion no interpreta ningún comando: decide el CLI elegido.
+ */
 export function buildPrompt(input: { context: string; userMessage: string }): string {
-  return input.context ? `${input.context}\n\n[MENSAJE]\n${input.userMessage}` : input.userMessage;
+  if (!input.context) return input.userMessage;
+  if (isSlashCommand(input.userMessage)) {
+    return `${input.userMessage.trimStart()}\n\n${input.context}`;
+  }
+  return `${input.context}\n\n[MENSAJE]\n${input.userMessage}`;
+}
+
+export function isSlashCommand(text: string): boolean {
+  return /^\/[\w:.-]+/.test(text.trimStart());
 }

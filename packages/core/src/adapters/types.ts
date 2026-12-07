@@ -27,8 +27,22 @@ export interface CommandSpec {
   env: Record<string, string | undefined>;
 }
 
+/**
+ * Dónde guarda un CLI sus comandos con barra. Es solo datos: Legion los lee de disco con un escáner
+ * genérico, así que sumar un CLI nuevo es declarar sus carpetas, no escribir código.
+ * `base`: 'home' (perfil del usuario) o 'workspace' (carpeta del proyecto).
+ * `kind`: 'skills' (carpetas con SKILL.md, se busca en profundidad, incluye plugins)
+ *         o 'commands' (archivos .md; las subcarpetas dan nombres `carpeta:comando`).
+ */
+export interface CommandCatalog {
+  builtins?: Array<{ name: string; description: string }>;
+  dirs: Array<{ base: 'home' | 'workspace'; path: string; kind: 'skills' | 'commands' }>;
+}
+
 export interface AgentAdapter {
   readonly provider: AgentProvider;
+  /** Comandos con barra que el CLI acepta en modo no interactivo. */
+  readonly commandCatalog?: CommandCatalog;
   buildCommand(req: RunRequest): CommandSpec;
   parseOutput(stdout: string, stderr: string, exitCode: number, fallbackSessionId?: string | null): RunResult;
   run(req: RunRequest): Promise<RunResult>;

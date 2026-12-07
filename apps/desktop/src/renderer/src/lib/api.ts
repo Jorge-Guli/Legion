@@ -4,6 +4,7 @@ import type {
   AgentProvider,
   AgentStatus,
   ChatSession,
+  CliCommand,
   CliInfo,
   CliModelOption,
   EndpointPreset,
@@ -237,6 +238,11 @@ export const api = {
   async getBusySessions(): Promise<Array<{ sessionId: string; workspaceId: string }>> {
     const data = await request<{ busy: Array<{ sessionId: string; workspaceId: string }> }>('/api/sessions/busy');
     return data.busy;
+  },
+
+  async listCommands(sessionId: string): Promise<CliCommand[]> {
+    const data = await request<{ commands: CliCommand[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/commands`);
+    return data.commands;
   },
 
   async getMessages(sessionId: string): Promise<Message[]> {

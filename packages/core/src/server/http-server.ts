@@ -230,6 +230,12 @@ export function createLegionHttpApp(
     }
   });
 
+  app.get('/api/sessions/:id/commands', (c) => {
+    const commands = sessions.listCommands(c.req.param('id'));
+    if (!commands) return c.json({ error: 'Session not found' }, 404);
+    return c.json({ commands });
+  });
+
   app.get('/api/sessions/:id/messages', (c) => {
     const session = repo.getSession(c.req.param('id'));
     if (!session) return c.json({ error: 'Session not found' }, 404);

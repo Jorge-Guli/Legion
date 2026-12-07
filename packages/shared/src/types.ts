@@ -174,3 +174,10 @@ export interface AccountInfo {
   usage: AccountUsage | null;
   fetchedAt: string;
 }
+
+/** Comando con barra que ofrece el CLI de una cuenta (built-in, skill, comando o workflow propio). */
+export interface CliCommand {
+  name: string;
+  description: string;
+  source: 'builtin' | 'skill' | 'command';
+}

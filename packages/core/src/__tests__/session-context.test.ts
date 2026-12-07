@@ -1,6 +1,6 @@
 import type { Message } from '@legion/shared';
 import { describe, expect, it } from 'vitest';
-import { buildSessionContext } from '../services/prompt-builder.js';
+import { buildPrompt, buildSessionContext } from '../services/prompt-builder.js';
 
 let seq = 0;
 /** `from`: 'human' o el id de la cuenta que respondió. */
@@ -66,5 +66,20 @@ describe('buildSessionContext', () => {
   it('con sesión y nada nuevo: vacío', () => {
     const thread = [msg('human', 'hola'), msg('gemini', 'chau')];
     expect(buildSessionContext({ messages: thread, accountId: 'gemini', hasSession: true, labelOf })).toBe('');
+  });
+});
+
+describe('buildPrompt', () => {
+  it('pone el contexto antes del mensaje normal', () => {
+    expect(buildPrompt({ context: '[CONTEXTO] x', userMessage: 'hola' })).toBe('[CONTEXTO] x\n\n[MENSAJE]\nhola');
+    expect(buildPrompt({ context: '', userMessage: '/swarm hola' })).toBe('/swarm hola');
+  });
+
+  it('deja el comando del CLI al principio para que el CLI lo reconozca', () => {
+    const prompt = buildPrompt({ context: '[CONTEXTO] x', userMessage: '  /swarm actualizá la landing' });
+    expect(prompt.startsWith('/swarm actualizá la landing')).toBe(true);
+    expect(prompt).toContain('[CONTEXTO] x');
+    // una ruta no es un comando
+    expect(buildPrompt({ context: 'c', userMessage: '/ hola' }).startsWith('c')).toBe(true);
   });
 });

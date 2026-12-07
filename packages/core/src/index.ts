@@ -10,6 +10,7 @@ export * from './adapters/opencode.js';
 export * from './adapters/mock.js';
 export * from './adapters/registry.js';
 export * from './services/prompt-builder.js';
+export * from './services/cli-commands.js';
 export * from './services/session-service.js';
 export * from './services/free-router-service.js';
 export * from './server/http-server.js';

@@ -1,9 +1,21 @@
 import { executeCliAdapter, extractDeniedActions, extractSessionIdFromRecords, extractTextFromRecords, resolveResponseText } from './cli-base.js';
 import { resolveExecutable } from './discovery.js';
-import { detectRateLimit, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
+import { detectRateLimit, type CommandCatalog, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
 export class OpenCodeAdapter implements AgentAdapter {
   readonly provider = 'opencode' as const;
+  readonly commandCatalog: CommandCatalog = {
+    dirs: [
+      { base: 'workspace', path: '.opencode/command', kind: 'commands' },
+      { base: 'workspace', path: '.opencode/commands', kind: 'commands' },
+      { base: 'workspace', path: '.opencode/skill', kind: 'skills' },
+      { base: 'workspace', path: '.opencode/skills', kind: 'skills' },
+      { base: 'home', path: '.config/opencode/command', kind: 'commands' },
+      { base: 'home', path: '.config/opencode/commands', kind: 'commands' },
+      { base: 'home', path: '.config/opencode/skill', kind: 'skills' },
+      { base: 'home', path: '.config/opencode/skills', kind: 'skills' },
+    ],
+  };
 
   constructor(private readonly executableOverride?: string) {}
 

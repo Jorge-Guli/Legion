@@ -6,6 +6,7 @@ import {
   DEFAULT_AGENT_PRESETS,
   type AgentProfile,
   type ChatSession,
+  type CliCommand,
   type Message,
   type PermissionMode,
   type Workspace,
@@ -15,6 +16,7 @@ import {
 import type { AdapterRegistry } from '../adapters/registry.js';
 import type { LegionRepository } from '../db/repositories.js';
 import { buildPrompt, buildSessionContext } from './prompt-builder.js';
+import { listCliCommands } from './cli-commands.js';
 
 export interface SessionServiceOptions {
   /** Base del servidor (para la URL del Free Pool integrado al sembrar cuentas). */
@@ -120,6 +122,16 @@ export class SessionService extends EventEmitter {
     if (!session.accountId) throw new Error('Elegí una cuenta para esta sesión.');
 
     return this.enqueue(sessionId, () => this.runTurn(sessionId, input.message));
+  }
+
+  /** Comandos con barra del CLI de la cuenta elegida en la sesión, para el proyecto de la sesión. */
+  listCommands(sessionId: string): CliCommand[] | null {
+    const session = this.repo.getSession(sessionId);
+    if (!session) return null;
+    const account = session.accountId ? this.repo.getAgent(session.accountId) : null;
+    const workspace = this.repo.getWorkspace(session.workspaceId);
+    if (!account || !workspace) return [];
+    return listCliCommands(this.adapters.get(account.provider).commandCatalog, workspace.path);
   }
 
   updateSession(

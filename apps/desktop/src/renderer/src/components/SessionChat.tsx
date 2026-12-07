@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentProfile, AgentProvider, Message } from '@legion/shared';
+import type { AgentProfile, AgentProvider, CliCommand, Message } from '@legion/shared';
 import { AlertTriangle, FolderSearch, GitBranch, Loader2, Plus, Send, Wifi, WifiOff, X } from 'lucide-react';
 import { selectActiveSession, useLegionStore } from '../store/useLegionStore';
 import { isVisibleAgent } from '../lib/features';
+import { api } from '../lib/api';
 
 const PROVIDER_LABEL: Record<AgentProvider, string> = {
   antigravity: 'Antigravity',
@@ -40,6 +41,9 @@ export function SessionChat() {
 
   const [input, setInput] = useState('');
   const [modelDraft, setModelDraft] = useState('');
+  const [commands, setCommands] = useState<CliCommand[]>([]);
+  const [commandIndex, setCommandIndex] = useState(0);
+  const [commandsDismissed, setCommandsDismissed] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const workspace = useMemo(
@@ -61,6 +65,41 @@ export function SessionChat() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, sessionBusy]);
+
+  // Comandos con barra del CLI de la cuenta elegida (cambian al cambiar de cuenta).
+  useEffect(() => {
+    setCommands([]);
+    if (!activeSession?.id || !activeSession.accountId) return;
+    let cancelled = false;
+    api
+      .listCommands(activeSession.id)
+      .then((list) => {
+        if (!cancelled) setCommands(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSession?.id, activeSession?.accountId]);
+
+  const commandQuery = /^\/(\S*)$/.exec(input)?.[1];
+  const commandMatches = useMemo(() => {
+    if (commandQuery === undefined) return [];
+    const q = commandQuery.toLowerCase();
+    return commands
+      .filter((c) => c.name.toLowerCase().includes(q))
+      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)));
+  }, [commands, commandQuery]);
+  const showCommands = commandMatches.length > 0 && !commandsDismissed;
+
+  useEffect(() => {
+    setCommandIndex(0);
+  }, [commandQuery]);
+
+  const pickCommand = (cmd: CliCommand) => {
+    setInput(`/${cmd.name} `);
+    setCommandsDismissed(false);
+  };
 
   const modelOptions = account ? (cliModels[account.provider] ?? []) : [];
   const canSend = Boolean(activeSession && account && !sessionBusy && !loading);
@@ -294,13 +333,60 @@ export function SessionChat() {
       </div>
 
       {/* Composer */}
-      <div className="shrink-0 border-t border-zinc-800/80 bg-zinc-950/90 p-3.5">
+      <div className="relative shrink-0 border-t border-zinc-800/80 bg-zinc-950/90 p-3.5">
+        {showCommands && (
+          <div className="absolute bottom-full left-3.5 right-3.5 mb-1 max-h-64 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-900 p-1 shadow-xl">
+            <div className="px-2.5 py-1 text-[10px] uppercase tracking-wide text-zinc-500">
+              Comandos de {account?.name ?? 'la cuenta'}
+            </div>
+            {commandMatches.map((cmd, i) => (
+              <button
+                key={cmd.name}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pickCommand(cmd);
+                }}
+                onMouseEnter={() => setCommandIndex(i)}
+                className={`flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs ${
+                  i === commandIndex ? 'bg-indigo-600/30 text-zinc-100' : 'text-zinc-300'
+                }`}
+              >
+                <span className="shrink-0 font-mono">/{cmd.name}</span>
+                <span className="truncate text-zinc-500">{cmd.description}</span>
+                <span className="ml-auto shrink-0 text-[10px] text-zinc-600">
+                  {cmd.source === 'builtin' ? 'integrado' : cmd.source === 'skill' ? 'skill' : 'comando'}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex items-end gap-2 rounded-xl border border-zinc-800 bg-zinc-900/80 p-2 focus-within:border-indigo-500/60">
           <textarea
             rows={2}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setCommandsDismissed(false);
+            }}
             onKeyDown={(e) => {
+              if (showCommands) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  const step = e.key === 'ArrowDown' ? 1 : -1;
+                  setCommandIndex((i) => (i + step + commandMatches.length) % commandMatches.length);
+                  return;
+                }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                  e.preventDefault();
+                  pickCommand(commandMatches[Math.min(commandIndex, commandMatches.length - 1)]);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  setCommandsDismissed(true);
+                  return;
+                }
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 void submit();
@@ -310,7 +396,7 @@ export function SessionChat() {
             placeholder={
               !account
                 ? 'Elegí una cuenta para esta sesión…'
-                : `Escribile a ${account.name} · ${effectiveModel} (Enter para enviar)`
+                : `Escribile a ${account.name} · ${effectiveModel} (Enter para enviar, / para comandos)`
             }
             className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent px-1.5 py-1 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none disabled:opacity-50"
           />
