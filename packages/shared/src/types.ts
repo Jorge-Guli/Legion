@@ -50,8 +50,12 @@ export interface RouterStatus {
   coolingDownCount: number;
 }
 
-/** Permisos con los que corre el CLI en una sesión. */
-export type PermissionMode = 'plan' | 'acceptEdits';
+/**
+ * Permisos con los que corre el CLI en una sesión.
+ * - `plan`: solo lectura (analiza y propone).
+ * - `auto`: puede editar y ejecutar comandos; el propio CLI frena lo riesgoso (modo auto de cada CLI).
+ */
+export type PermissionMode = 'plan' | 'auto';
 
 export interface Workspace {
   id: string;

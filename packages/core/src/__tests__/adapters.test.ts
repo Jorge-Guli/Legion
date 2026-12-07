@@ -26,7 +26,7 @@ describe('Adapters', () => {
       prompt: 'Fix auth bug',
       cwd: 'C:/repo',
       externalSessionId: 'sess-xyz-123',
-      permissionMode: 'acceptEdits',
+      permissionMode: 'auto',
     });
 
     expect(spec.command).toBe('C:/fake/claude.exe');
@@ -34,7 +34,7 @@ describe('Adapters', () => {
     expect(spec.args).toContain('sess-xyz-123');
     expect(spec.args).not.toContain('--mcp-config');
     expect(spec.args).toContain('--permission-mode');
-    expect(spec.args).toContain('acceptEdits');
+    expect(spec.args).toEqual(expect.arrayContaining(['--permission-mode', 'auto']));
     expect(spec.env.CLAUDE_CONFIG_DIR).toBe('C:/Users/jorge/.claude-cuenta2');
   });
 

@@ -254,7 +254,7 @@ export class SessionService extends EventEmitter {
       } else if (!res.text.trim()) {
         // El CLI terminó sin texto: explicarlo en vez de mostrar una respuesta vacía o el JSON crudo.
         const denied = res.deniedActions ?? [];
-        const mode = session.permissionMode === 'plan' ? 'Solo lectura' : 'Puede editar';
+        const mode = session.permissionMode === 'plan' ? 'Solo lectura' : 'Puede trabajar';
         replyMessage = this.repo.createMessage({
           sessionId: session.id,
           role: 'system',

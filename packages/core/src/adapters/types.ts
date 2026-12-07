@@ -1,4 +1,4 @@
-import type { AgentProfile, AgentProvider } from '@legion/shared';
+import type { AgentProfile, AgentProvider, PermissionMode } from '@legion/shared';
 
 export interface RunRequest {
   agent: AgentProfile;
@@ -6,7 +6,7 @@ export interface RunRequest {
   cwd: string;
   externalSessionId?: string | null;
   apiKey?: string | null;
-  permissionMode?: 'plan' | 'acceptEdits';
+  permissionMode?: PermissionMode;
   signal?: AbortSignal;
 }
 

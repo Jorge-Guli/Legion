@@ -120,7 +120,7 @@ describe('Sesiones: cambiar de cuenta sin perder la conversación', () => {
       const { replyMessage } = await core.sessions.send(session.id, { message: 'actualizá la landing' });
       expect(replyMessage.role).toBe('system');
       expect(replyMessage.content).toContain('bloqueó Bash por permisos');
-      expect(replyMessage.content).toContain('Puede editar');
+      expect(replyMessage.content).toContain('Puede trabajar');
     } finally {
       await core.close();
     }

@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../db/database.js';
 import { LegionRepository } from '../db/repositories.js';
@@ -16,7 +19,7 @@ describe('Database & LegionRepository', () => {
 
     const s1 = repo.createSession({ workspaceId: ws.id, accountId: claude.id });
     const s2 = repo.createSession({ workspaceId: ws.id });
-    expect(s1).toMatchObject({ title: 'Sesión 1', accountId: 'claude-1', model: null, permissionMode: 'acceptEdits', busy: false });
+    expect(s1).toMatchObject({ title: 'Sesión 1', accountId: 'claude-1', model: null, permissionMode: 'auto', busy: false });
     expect(s2.title).toBe('Sesión 2');
     expect(repo.updateSession(s2.id, { model: 'opus', permissionMode: 'plan' })).toMatchObject({ model: 'opus', permissionMode: 'plan' });
 
@@ -39,5 +42,28 @@ describe('Database & LegionRepository', () => {
     repo.deleteSession(s1.id);
     expect(repo.listMessages(s1.id)).toHaveLength(0);
     db.close();
+  });
+
+  it('migra permisos viejos (acceptEdits) a auto', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo', mode: 'git', defaultBranch: 'main' });
+    const a = repo.createSession({ workspaceId: ws.id });
+    const b = repo.createSession({ workspaceId: ws.id, permissionMode: 'plan' });
+    // Simula una base v2: CHECK viejo y filas con acceptEdits.
+    db.exec(`PRAGMA foreign_keys = OFF;
+      CREATE TABLE old AS SELECT * FROM chat_sessions; DROP TABLE chat_sessions;
+      CREATE TABLE chat_sessions (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, title TEXT NOT NULL, account_id TEXT, model TEXT,
+        permission_mode TEXT NOT NULL DEFAULT 'acceptEdits' CHECK (permission_mode IN ('plan', 'acceptEdits')),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      INSERT INTO chat_sessions SELECT id, workspace_id, title, account_id, model,
+        CASE WHEN permission_mode = 'plan' THEN 'plan' ELSE 'acceptEdits' END, created_at, updated_at FROM old;
+      DROP TABLE old; PRAGMA user_version = 2;`);
+    db.close();
+
+    const repo2 = new LegionRepository(openDatabase(file));
+    expect(repo2.getSession(a.id)?.permissionMode).toBe('auto');
+    expect(repo2.getSession(b.id)?.permissionMode).toBe('plan');
   });
 });

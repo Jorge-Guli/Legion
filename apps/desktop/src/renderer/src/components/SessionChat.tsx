@@ -219,7 +219,7 @@ export function SessionChat() {
           </datalist>
 
           <div className="ml-2 inline-flex rounded-md border border-zinc-700 p-0.5">
-            {(['plan', 'acceptEdits'] as const).map((mode) => (
+            {(['plan', 'auto'] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
@@ -228,7 +228,7 @@ export function SessionChat() {
                   activeSession.permissionMode === mode ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
-                {mode === 'plan' ? 'Solo lectura' : 'Puede editar'}
+                {mode === 'plan' ? 'Solo lectura' : 'Puede trabajar'}
               </button>
             ))}
           </div>

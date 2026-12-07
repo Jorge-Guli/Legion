@@ -65,7 +65,7 @@ function migrateSchema(db: DatabaseSync): void {
       title TEXT NOT NULL,
       account_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
       model TEXT,
-      permission_mode TEXT NOT NULL DEFAULT 'acceptEdits' CHECK (permission_mode IN ('plan', 'acceptEdits')),
+      permission_mode TEXT NOT NULL DEFAULT 'auto' CHECK (permission_mode IN ('plan', 'auto')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -126,6 +126,7 @@ function migrateSchema(db: DatabaseSync): void {
   if (!agentColumns.has('endpoint_preset')) db.exec('ALTER TABLE agents ADD COLUMN endpoint_preset TEXT;');
 
   migrateFromAgentsModel(db);
+  migratePermissionModes(db);
 }
 
 const LEGACY_TABLES = [
@@ -165,7 +166,7 @@ function migrateFromAgentsModel(db: DatabaseSync): void {
   try {
     if (tableExists(db, 'threads')) {
       db.exec(`INSERT OR IGNORE INTO chat_sessions (id, workspace_id, title, account_id, model, permission_mode, created_at, updated_at)
-        SELECT id, workspace_id, title, NULL, NULL, 'acceptEdits', created_at, created_at FROM threads
+        SELECT id, workspace_id, title, NULL, NULL, 'auto', created_at, created_at FROM threads
         WHERE workspace_id IN (SELECT id FROM workspaces);`);
     }
 
@@ -183,7 +184,7 @@ function migrateFromAgentsModel(db: DatabaseSync): void {
           .get(ws) as { id: string } | undefined;
         if (!first) {
           db.prepare(
-            "INSERT INTO chat_sessions (id, workspace_id, title, account_id, model, permission_mode, created_at, updated_at) VALUES (?, ?, 'General', NULL, NULL, 'acceptEdits', ?, ?)"
+            "INSERT INTO chat_sessions (id, workspace_id, title, account_id, model, permission_mode, created_at, updated_at) VALUES (?, ?, 'General', NULL, NULL, 'auto', ?, ?)"
           ).run(randomUUID(), ws, now, now);
         }
       }
@@ -216,6 +217,51 @@ function migrateFromAgentsModel(db: DatabaseSync): void {
     for (const table of LEGACY_TABLES) db.exec(`DROP TABLE IF EXISTS ${table};`);
     db.exec("UPDATE agents SET status = 'ready', last_error = NULL WHERE status = 'working';");
     db.exec('PRAGMA user_version = 2;');
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
+}
+
+/**
+ * user_version 3: los permisos pasan de `acceptEdits` a `auto`. `acceptEdits` bloqueaba los comandos en
+ * modo no interactivo (Claude Code y Antigravity los niegan sin preguntar). SQLite no cambia un CHECK con
+ * ALTER, así que se recrea la tabla.
+ */
+function migratePermissionModes(db: DatabaseSync): void {
+  const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  if (userVersion >= 3) return;
+  const ddl = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'chat_sessions'").get() as {
+    sql: string;
+  }).sql;
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    if (ddl.includes('acceptEdits')) {
+      db.exec(`
+        CREATE TABLE chat_sessions_v3 (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          account_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+          model TEXT,
+          permission_mode TEXT NOT NULL DEFAULT 'auto' CHECK (permission_mode IN ('plan', 'auto')),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO chat_sessions_v3 (id, workspace_id, title, account_id, model, permission_mode, created_at, updated_at)
+          SELECT id, workspace_id, title, account_id, model,
+            CASE WHEN permission_mode = 'plan' THEN 'plan' ELSE 'auto' END, created_at, updated_at
+          FROM chat_sessions;
+        DROP TABLE chat_sessions;
+        ALTER TABLE chat_sessions_v3 RENAME TO chat_sessions;
+        CREATE INDEX IF NOT EXISTS idx_chat_sessions_ws ON chat_sessions(workspace_id, created_at);
+      `);
+    }
+    db.exec('PRAGMA user_version = 3;');
     db.exec('COMMIT;');
   } catch (err) {
     db.exec('ROLLBACK;');

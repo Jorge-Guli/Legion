@@ -275,7 +275,7 @@ export class LegionRepository {
         input.title?.trim() || `Sesión ${Number(count) + 1}`,
         input.accountId ?? null,
         input.model ?? null,
-        input.permissionMode ?? 'acceptEdits',
+        input.permissionMode ?? 'auto',
         now,
         now
       );

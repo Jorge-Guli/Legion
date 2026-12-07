@@ -19,8 +19,10 @@ export class AntigravityAdapter implements AgentAdapter {
     }
     if (req.permissionMode === 'plan') {
       args.push('--mode', 'plan');
-    } else if (req.permissionMode === 'acceptEdits') {
-      args.push('--mode', 'accept-edits');
+    } else if (req.permissionMode === 'auto') {
+      // accept-edits sigue pidiendo aprobación para comandos y en -p eso es una negación: auto los permite
+      // (sandbox / comandos seguros) y el CLI frena lo irreversible.
+      args.push('--mode', 'auto');
     }
 
     return {
