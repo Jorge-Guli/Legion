@@ -130,6 +130,32 @@ export class SessionService extends EventEmitter {
     return this.enqueue(sessionId, () => this.runTurn(sessionId, input.message));
   }
 
+  /**
+   * Respuesta del usuario a un pedido de permiso del CLI. Al aprobar, la misma cuenta retoma su sesión del CLI
+   * con esas herramientas habilitadas para ese turno. Al rechazar, solo queda registrado.
+   */
+  async answerApproval(
+    messageId: string,
+    approve: boolean
+  ): Promise<{ message: Message; userMessage?: Message; replyMessage?: Message }> {
+    const pending = this.repo.getMessage(messageId);
+    if (!pending?.approval) throw new Error('No hay un pedido de permiso en ese mensaje.');
+    if (pending.approval.status !== 'pending') throw new Error('Ese pedido de permiso ya fue respondido.');
+    const session = this.repo.getSession(pending.sessionId);
+    if (!session) throw new Error(`Session not found: ${pending.sessionId}`);
+    if (approve && session.accountId !== pending.accountId) {
+      throw new Error('La sesión cambió de cuenta: el permiso era para otra. Volvé a esa cuenta para aprobarlo.');
+    }
+    const message = this.repo.setApprovalStatus(messageId, approve ? 'approved' : 'rejected')!;
+    this.emitWs({ type: 'message:updated', message });
+    if (!approve) return { message };
+
+    const grant = pending.approval.actions;
+    const text = `Permiso concedido para ${pending.approval.details.join(', ') || grant.join(', ')}. Seguí con lo que estabas haciendo.`;
+    const turn = await this.enqueue(session.id, () => this.runTurn(session.id, text, grant));
+    return { message, ...turn };
+  }
+
   /** Comandos con barra del CLI de la cuenta elegida en la sesión, para el proyecto de la sesión. */
   listCommands(sessionId: string): CliCommand[] | null {
     const session = this.repo.getSession(sessionId);
@@ -190,7 +216,11 @@ export class SessionService extends EventEmitter {
     if (session) this.emitWs({ type: 'session:updated', session });
   }
 
-  private async runTurn(sessionId: string, text: string): Promise<{ userMessage: Message; replyMessage: Message }> {
+  private async runTurn(
+    sessionId: string,
+    text: string,
+    grant?: string[]
+  ): Promise<{ userMessage: Message; replyMessage: Message }> {
     // Leer la sesión al momento del turno: la cuenta/modelo pueden haber cambiado mientras esperaba en cola.
     const session = this.repo.getSession(sessionId);
     if (!session) throw new Error(`Session not found: ${sessionId}`);
@@ -235,13 +265,14 @@ export class SessionService extends EventEmitter {
         apiKey: this.repo.getAgentApiKey(account.id),
         permissionMode: session.permissionMode,
         extraDirs: workspace.extraDirs,
+        grant,
       });
 
       if (res.externalSessionId && res.externalSessionId !== cliSessionId) {
         this.repo.setCliSessionId(session.id, account.id, res.externalSessionId);
       }
 
-      let replyMessage: Message;
+      let replyMessage!: Message;
       if (res.rateLimited) {
         finalStatus = 'rate_limited';
         finalError = res.errorMessage ?? 'Rate limit';
@@ -270,34 +301,42 @@ export class SessionService extends EventEmitter {
           model,
           content: `Error en ${account.name}: ${finalError}`,
         });
-      } else if (!res.text.trim()) {
-        // El CLI terminó sin texto: explicarlo en vez de mostrar una respuesta vacía o el JSON crudo.
-        const denied = res.deniedActions ?? [];
-        const mode = PERMISSION_LABELS[session.permissionMode];
-        const fix =
-          session.permissionMode === 'plan'
-            ? `Para que pueda hacerlo, pasá la sesión a "${PERMISSION_LABELS.auto}" y reenviá el mensaje.`
-            : session.permissionMode === 'auto'
-              ? `Tu cuenta o tu CLI no permite el modo automático. Pasá la sesión a "${PERMISSION_LABELS.bypass}" y reenviá el mensaje.`
-              : 'Si tocaba una carpeta fuera del proyecto, sumala en "Carpetas extra" y reenviá el mensaje.';
-        replyMessage = this.repo.createMessage({
-          sessionId: session.id,
-          role: 'system',
-          accountId: account.id,
-          model,
-          content:
-            denied.length > 0
-              ? `${account.name} terminó sin respuesta: el CLI bloqueó ${denied.join(', ')} por permisos (sesión en "${mode}"). ${fix}`
-              : `${account.name} terminó sin texto de respuesta. Pedile que resuma lo que hizo.`,
-        });
       } else {
-        replyMessage = this.repo.createMessage({
-          sessionId: session.id,
-          role: 'assistant',
-          accountId: account.id,
-          model,
-          content: res.text,
-        });
+        const denied = res.deniedActions ?? [];
+        if (res.text.trim()) {
+          replyMessage = this.repo.createMessage({
+            sessionId: session.id,
+            role: 'assistant',
+            accountId: account.id,
+            model,
+            content: res.text,
+          });
+        }
+        if (denied.length > 0 && session.permissionMode !== 'plan') {
+          // El CLI necesitaba permiso y sin pantalla no pudo preguntar: la pregunta la hace Legion.
+          if (res.text.trim()) this.emitWs({ type: 'message:created', message: replyMessage! });
+          const details = res.deniedDetails?.length ? res.deniedDetails : denied;
+          replyMessage = this.repo.createMessage({
+            sessionId: session.id,
+            role: 'system',
+            accountId: account.id,
+            model,
+            content: `${account.name} pide permiso para: ${details.join(', ')}.`,
+            approval: { actions: denied, details, status: 'pending' },
+          });
+        } else if (!res.text.trim()) {
+          replyMessage = this.repo.createMessage({
+            sessionId: session.id,
+            role: 'system',
+            accountId: account.id,
+            model,
+            content:
+              denied.length > 0
+                ? `${account.name} no pudo usar ${denied.join(', ')} porque la sesión está en "${PERMISSION_LABELS.plan}". ` +
+                  `Pasá la sesión a "${PERMISSION_LABELS.auto}" y reenviá el mensaje.`
+                : `${account.name} terminó sin texto de respuesta. Pedile que resuma lo que hizo.`,
+          });
+        }
       }
       this.emitWs({ type: 'message:created', message: replyMessage });
       return { userMessage, replyMessage };

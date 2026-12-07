@@ -1,4 +1,4 @@
-import { executeCliAdapter, extractDeniedActions, extractSessionIdFromRecords, extractTextFromRecords, resolveResponseText } from './cli-base.js';
+import { executeCliAdapter, extractDeniedActions, extractDeniedDetails, extractSessionIdFromRecords, extractTextFromRecords, resolveResponseText } from './cli-base.js';
 import { resolveExecutable } from './discovery.js';
 import { detectRateLimit, type CommandCatalog, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
@@ -103,6 +103,7 @@ export class OpenCodeAdapter implements AgentAdapter {
       errorMessage,
       rawOutput: combined.trim(),
       deniedActions: extractDeniedActions(records),
+      deniedDetails: extractDeniedDetails(records),
     };
   }
 

@@ -253,6 +253,13 @@ export const api = {
     return data.commands;
   },
 
+  answerApproval(messageId: string, approve: boolean): Promise<{ message: Message }> {
+    return request(`/api/messages/${encodeURIComponent(messageId)}/approval`, {
+      method: 'POST',
+      body: JSON.stringify({ approve }),
+    });
+  },
+
   async getMessages(sessionId: string): Promise<Message[]> {
     const data = await request<{ messages: Message[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/messages`);
     return data.messages;

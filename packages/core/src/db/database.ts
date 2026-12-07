@@ -90,6 +90,7 @@ function migrateSchema(db: DatabaseSync): void {
       account_id TEXT,
       model TEXT,
       content TEXT NOT NULL,
+      approval TEXT,
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at);
@@ -131,6 +132,7 @@ function migrateSchema(db: DatabaseSync): void {
   migrateFromAgentsModel(db);
   migratePermissionModes(db);
   cleanRawCliReplies(db);
+  addApprovalColumn(db);
 }
 
 const LEGACY_TABLES = [
@@ -319,4 +321,13 @@ function cleanRawCliReplies(db: DatabaseSync): void {
     db.exec('ROLLBACK;');
     throw err;
   }
+}
+
+/** user_version 6: los mensajes pueden llevar un pedido de permiso del CLI (JSON). */
+function addApprovalColumn(db: DatabaseSync): void {
+  const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  if (userVersion >= 6) return;
+  const cols = db.prepare('PRAGMA table_info(chat_messages)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'approval')) db.exec('ALTER TABLE chat_messages ADD COLUMN approval TEXT;');
+  db.exec('PRAGMA user_version = 6;');
 }

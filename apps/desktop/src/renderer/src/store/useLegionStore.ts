@@ -206,6 +206,12 @@ function connectWebSocket(set: SetState, get: () => LegionState): void {
         }
         break;
 
+      case 'message:updated':
+        set((state) => ({
+          messages: state.messages.map((m) => (m.id === event.message.id ? event.message : m)),
+        }));
+        break;
+
       case 'session:updated': {
         const session = event.session;
         set((state) => ({

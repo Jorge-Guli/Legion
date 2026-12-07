@@ -13,6 +13,7 @@ function msg(from: string, content: string): Message {
     role: from === 'human' ? 'user' : 'assistant',
     accountId: from === 'human' ? null : from,
     model: null,
+    approval: null,
     content,
     createdAt: new Date(1_700_000_000_000 + seq * 1000).toISOString(),
   };

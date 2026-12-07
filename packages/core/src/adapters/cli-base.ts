@@ -104,6 +104,39 @@ export function extractDeniedActions(records: Record<string, unknown>[]): string
   return [...names];
 }
 
+/** Detalle legible de cada bloqueo: `Edit (index.html)`, `Bash (npm test)`. */
+export function extractDeniedDetails(records: Record<string, unknown>[]): string[] {
+  const out = new Set<string>();
+  const pick = (o: Record<string, unknown> | undefined): string | undefined => {
+    if (!o) return undefined;
+    for (const k of ['target', 'file_path', 'path', 'command', 'url', 'pattern']) {
+      const v = o[k];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+    return undefined;
+  };
+  for (const rec of records) {
+    for (const key of ['denied_actions', 'permission_denials']) {
+      const list = rec[key];
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (typeof item === 'string') {
+          out.add(item);
+          continue;
+        }
+        if (!item || typeof item !== 'object') continue;
+        const o = item as Record<string, unknown>;
+        const name = o.display_name ?? o.tool_name ?? o.name ?? o.action;
+        if (typeof name !== 'string' || !name.trim()) continue;
+        const input = (o.tool_input ?? o.input ?? o.args) as Record<string, unknown> | undefined;
+        const target = pick(o) ?? pick(typeof input === 'object' ? input : undefined);
+        out.add(target ? `${name.trim()} (${target.length > 120 ? `${target.slice(0, 120)}…` : target})` : name.trim());
+      }
+    }
+  }
+  return [...out];
+}
+
 /** Texto de la respuesta; si el CLI devolvió JSON sin texto, nunca se muestra el JSON crudo. */
 export function resolveResponseText(records: Record<string, unknown>[], stdout: string): string {
   return extractTextFromRecords(records) || (records.length > 0 ? '' : stdout.trim());

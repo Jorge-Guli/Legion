@@ -9,6 +9,8 @@ export interface RunRequest {
   permissionMode?: PermissionMode;
   /** Carpetas fuera de cwd que el CLI puede usar (las del proyecto). */
   extraDirs?: string[];
+  /** Herramientas que el usuario aprobó desde Legion para este turno. */
+  grant?: string[];
   signal?: AbortSignal;
 }
 
@@ -21,6 +23,8 @@ export interface RunResult {
   rawOutput: string;
   /** Acciones que el CLI bloqueó por permisos (si las reporta). */
   deniedActions?: string[];
+  /** Detalle legible de cada bloqueo (herramienta + archivo/comando). */
+  deniedDetails?: string[];
 }
 
 export interface CommandSpec {

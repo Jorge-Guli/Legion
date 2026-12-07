@@ -1,4 +1,4 @@
-import { executeCliAdapter, extractDeniedActions, extractSessionIdFromRecords, resolveResponseText } from './cli-base.js';
+import { executeCliAdapter, extractDeniedActions, extractDeniedDetails, extractSessionIdFromRecords, resolveResponseText } from './cli-base.js';
 import { resolveExecutable } from './discovery.js';
 import { detectRateLimit, type CommandCatalog, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
@@ -47,13 +47,14 @@ export class AntigravityAdapter implements AgentAdapter {
     if (req.agent.model) {
       args.push('--model', req.agent.model);
     }
-    if (req.permissionMode === 'plan') {
+    if (req.permissionMode === 'plan' && !req.grant?.length) {
       args.push('--mode', 'plan');
-    } else if (req.permissionMode === 'auto') {
+    } else if (req.permissionMode === 'auto' && !req.grant?.length) {
       // accept-edits sigue pidiendo aprobación para comandos y en -p eso es una negación. auto los permite,
       // pero exige el sandbox de terminal: sin --sandbox cae al modo normal y niega ediciones y comandos.
       args.push('--mode', 'auto', '--sandbox');
-    } else if (req.permissionMode === 'bypass') {
+    } else if (req.permissionMode === 'bypass' || req.grant?.length) {
+      // agy no tiene flag para permitir una herramienta puntual: al aprobar desde Legion se aprueba el turno.
       args.push('--dangerously-skip-permissions');
     }
     for (const dir of req.extraDirs ?? []) {
@@ -83,6 +84,7 @@ export class AntigravityAdapter implements AgentAdapter {
       errorMessage,
       rawOutput: combined.trim(),
       deniedActions: extractDeniedActions(records),
+      deniedDetails: extractDeniedDetails(records),
     };
   }
 

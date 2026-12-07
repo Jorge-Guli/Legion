@@ -116,7 +116,17 @@ export interface Message {
   accountId: string | null;
   model: string | null;
   content: string;
+  /** Pedido de permiso del CLI que el usuario aprueba o rechaza desde Legion. */
+  approval: ApprovalRequest | null;
   createdAt: string;
+}
+
+export interface ApprovalRequest {
+  /** Herramientas que el CLI pidió (Edit, Bash…): se habilitan al aprobar. */
+  actions: string[];
+  /** Detalle legible: herramienta y sobre qué (archivo, comando), si el CLI lo informa. */
+  details: string[];
+  status: 'pending' | 'approved' | 'rejected';
 }
 
 export interface CliInfo {
@@ -135,6 +145,7 @@ export type WsEvent =
   | { type: 'agent:status'; agent: AgentProfile }
   | { type: 'agent:rate_limited'; agent: AgentProfile; reason: string }
   | { type: 'message:created'; message: Message }
+  | { type: 'message:updated'; message: Message }
   | { type: 'session:updated'; session: ChatSession }
   | { type: 'session:deleted'; sessionId: string; workspaceId: string };
 

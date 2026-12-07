@@ -298,3 +298,15 @@ function agySpecAgent() {
     updatedAt: '',
   };
 }
+
+describe('extractDeniedDetails', () => {
+  it('muestra herramienta y objetivo cuando el CLI lo informa', async () => {
+    const { extractDeniedDetails } = await import('../adapters/cli-base.js');
+    expect(
+      extractDeniedDetails([
+        { denied_actions: [{ display_name: 'Bash', target: 'npm test' }, { display_name: 'Edit' }] },
+        { permission_denials: [{ tool_name: 'Write', tool_input: { file_path: 'index.html' } }] },
+      ])
+    ).toEqual(['Bash (npm test)', 'Edit', 'Write (index.html)']);
+  });
+});

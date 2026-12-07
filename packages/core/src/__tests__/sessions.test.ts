@@ -112,17 +112,51 @@ describe('Sesiones: cambiar de cuenta sin perder la conversación', () => {
     }
   });
 
-  it('respuesta vacía con acciones denegadas: aviso entendible, no JSON', async () => {
-    const { core, ws } = await boot(() => ({ text: '', deniedActions: ['Bash'] }));
+  it('el CLI pide permiso: Legion muestra la pregunta y, al aprobar, la misma cuenta sigue con eso habilitado', async () => {
+    const { core, mock, ws } = await boot((req) =>
+      req.grant?.length
+        ? { text: 'Listo, actualicé index.html', externalSessionId: req.externalSessionId }
+        : {
+            text: '',
+            externalSessionId: req.externalSessionId ?? 'conv-1',
+            deniedActions: ['Edit'],
+            deniedDetails: ['Edit (index.html)'],
+          }
+    );
     try {
       const account = core.repo.listAgents()[0];
       const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
       const { replyMessage } = await core.sessions.send(session.id, { message: 'actualizá la landing' });
       expect(replyMessage.role).toBe('system');
-      expect(replyMessage.content).toContain('bloqueó Bash por permisos');
-      expect(replyMessage.content).toContain('Puede trabajar');
-      expect(replyMessage.content).toContain('Sin preguntar');
-      expect(replyMessage.content).not.toContain('no use esa acción');
+      expect(replyMessage.content).toContain('pide permiso para: Edit (index.html)');
+      expect(replyMessage.approval).toEqual({ actions: ['Edit'], details: ['Edit (index.html)'], status: 'pending' });
+
+      const res = await core.sessions.answerApproval(replyMessage.id, true);
+      expect(res.message.approval?.status).toBe('approved');
+      expect(mock.calls[1]).toMatchObject({ grant: ['Edit'], externalSessionId: 'conv-1' });
+      expect(res.replyMessage?.content).toBe('Listo, actualicé index.html');
+      await expect(core.sessions.answerApproval(replyMessage.id, true)).rejects.toThrow('ya fue respondido');
+
+      // Rechazar solo lo registra: no corre otro turno.
+      const again = await core.sessions.send(session.id, { message: 'otra cosa' });
+      expect(again.replyMessage.approval?.status).toBe('pending');
+      // (esa corrida pide permiso porque el mock niega sin grant)
+      const rejected = await core.sessions.answerApproval(again.replyMessage.id, false);
+      expect(rejected.message.approval?.status).toBe('rejected');
+      expect(mock.calls).toHaveLength(3);
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('en "Solo lectura" un bloqueo no pide permiso: sugiere cambiar de modo', async () => {
+    const { core, ws } = await boot(() => ({ text: '', deniedActions: ['Bash'] }));
+    try {
+      const account = core.repo.listAgents()[0];
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id, permissionMode: 'plan' });
+      const { replyMessage } = await core.sessions.send(session.id, { message: 'corré los tests' });
+      expect(replyMessage.approval).toBeNull();
+      expect(replyMessage.content).toContain('Pasá la sesión a "Puede trabajar"');
     } finally {
       await core.close();
     }

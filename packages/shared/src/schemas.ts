@@ -103,3 +103,5 @@ export const SetRouterStrategySchema = z.object({
 export const UpdateWorkspaceSchema = z.object({
   extraDirs: z.array(z.string().min(1)).max(20),
 });
+
+export const ApprovalDecisionSchema = z.object({ approve: z.boolean() });

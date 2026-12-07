@@ -9,6 +9,7 @@ import type {
   Message,
   MessageRole,
   PermissionMode,
+  ApprovalRequest,
   Workspace,
   WorkspaceMode,
 } from '@legion/shared';
@@ -82,8 +83,18 @@ function rowToMessage(row: Record<string, unknown>): Message {
     accountId: row.account_id === null || row.account_id === undefined ? null : String(row.account_id),
     model: row.model === null || row.model === undefined ? null : String(row.model),
     content: String(row.content),
+    approval: parseApproval(row.approval),
     createdAt: String(row.created_at),
   };
+}
+
+function parseApproval(value: unknown): ApprovalRequest | null {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    return JSON.parse(value) as ApprovalRequest;
+  } catch {
+    return null;
+  }
 }
 
 export class LegionRepository {
@@ -370,16 +381,39 @@ export class LegionRepository {
     content: string;
     accountId?: string | null;
     model?: string | null;
+    approval?: ApprovalRequest | null;
   }): Message {
     const id = randomUUID();
     this.db
       .prepare(
-        'INSERT INTO chat_messages (id, session_id, role, account_id, model, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO chat_messages (id, session_id, role, account_id, model, content, approval, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
       )
-      .run(id, input.sessionId, input.role, input.accountId ?? null, input.model ?? null, input.content, nowIso());
+      .run(
+        id,
+        input.sessionId,
+        input.role,
+        input.accountId ?? null,
+        input.model ?? null,
+        input.content,
+        input.approval ? JSON.stringify(input.approval) : null,
+        nowIso()
+      );
+    return this.getMessage(id)!;
+  }
+
+  getMessage(id: string): Message | null {
     const row = this.db
       .prepare('SELECT m.*, s.workspace_id FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id WHERE m.id = ?')
-      .get(id) as Record<string, unknown>;
-    return rowToMessage(row);
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? rowToMessage(row) : null;
+  }
+
+  setApprovalStatus(id: string, status: ApprovalRequest['status']): Message | null {
+    const message = this.getMessage(id);
+    if (!message?.approval) return null;
+    this.db
+      .prepare('UPDATE chat_messages SET approval = ? WHERE id = ?')
+      .run(JSON.stringify({ ...message.approval, status }), id);
+    return this.getMessage(id);
   }
 }

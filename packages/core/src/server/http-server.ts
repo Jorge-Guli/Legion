@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import {
+  ApprovalDecisionSchema,
   CreateAgentSchema,
   CreateRouterProviderSchema,
   CreateSessionSchema,
@@ -241,6 +242,15 @@ export function createLegionHttpApp(
     const commands = sessions.listCommands(c.req.param('id'));
     if (!commands) return c.json({ error: 'Session not found' }, 404);
     return c.json({ commands });
+  });
+
+  app.post('/api/messages/:id/approval', async (c) => {
+    const body = ApprovalDecisionSchema.parse(await c.req.json());
+    try {
+      return c.json(await sessions.answerApproval(c.req.param('id'), body.approve));
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 409);
+    }
   });
 
   app.get('/api/sessions/:id/messages', (c) => {

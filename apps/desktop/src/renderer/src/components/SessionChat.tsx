@@ -29,6 +29,45 @@ function folderName(path: string): string {
   return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 }
 
+/** Botones para responder un pedido de permiso del CLI (como cuando el CLI pregunta en la terminal). */
+function ApprovalActions(props: {
+  status: 'pending' | 'approved' | 'rejected';
+  disabled: boolean;
+  provider?: AgentProvider;
+  onAnswer: (approve: boolean) => void;
+}) {
+  if (props.status !== 'pending') {
+    return (
+      <p className="mt-1.5 text-[11px] text-amber-400/80">
+        {props.status === 'approved' ? '✓ Permitido' : '✕ Rechazado'}
+      </p>
+    );
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        disabled={props.disabled}
+        onClick={() => props.onAnswer(true)}
+        className="rounded-md bg-emerald-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
+      >
+        Permitir
+      </button>
+      <button
+        type="button"
+        disabled={props.disabled}
+        onClick={() => props.onAnswer(false)}
+        className="rounded-md border border-zinc-600 px-3 py-1 text-[11px] text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+      >
+        Rechazar
+      </button>
+      {props.provider === 'antigravity' && (
+        <span className="text-[10px] text-amber-400/70">Antigravity no permite aprobar una sola acción: se aprueba el resto de ese turno.</span>
+      )}
+    </div>
+  );
+}
+
 /** Modo que propone un aviso de bloqueo ('Pasá la sesión a "X"'), para ofrecer reintentar con un clic. */
 function suggestedMode(content: string): keyof typeof PERMISSION_LABELS | null {
   const label = /Pasá la sesión a "([^"]+)"/.exec(content)?.[1];
@@ -399,6 +438,18 @@ export function SessionChat() {
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
                   <div className="min-w-0 flex-1">
                     <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                    {msg.approval && (
+                      <ApprovalActions
+                        status={msg.approval.status}
+                        disabled={sessionBusy || msg.accountId !== activeSession?.accountId}
+                        provider={account?.provider}
+                        onAnswer={(approve) =>
+                          void api.answerApproval(msg.id, approve).catch((err: unknown) => {
+                            window.alert(err instanceof Error ? err.message : String(err));
+                          })
+                        }
+                      />
+                    )}
                     {canRetry && activeSession && (
                       <button
                         type="button"

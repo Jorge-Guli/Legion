@@ -1,4 +1,4 @@
-import { executeCliAdapter, extractDeniedActions, extractSessionIdFromRecords, resolveResponseText } from './cli-base.js';
+import { executeCliAdapter, extractDeniedActions, extractDeniedDetails, extractSessionIdFromRecords, resolveResponseText } from './cli-base.js';
 import { resolveExecutable } from './discovery.js';
 import { detectRateLimit, type CommandCatalog, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
@@ -48,6 +48,10 @@ export class ClaudeAdapter implements AgentAdapter {
     if (req.permissionMode) {
       args.push('--permission-mode', req.permissionMode === 'bypass' ? 'bypassPermissions' : req.permissionMode);
     }
+    if (req.grant?.length) {
+      // Aprobado por el usuario desde Legion: solo esas herramientas, solo este turno.
+      args.push('--allowedTools', req.grant.join(','));
+    }
     for (const dir of req.extraDirs ?? []) {
       args.push('--add-dir', dir);
     }
@@ -81,6 +85,7 @@ export class ClaudeAdapter implements AgentAdapter {
       errorMessage,
       rawOutput: combined.trim(),
       deniedActions: extractDeniedActions(records),
+      deniedDetails: extractDeniedDetails(records),
     };
   }
 
