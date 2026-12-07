@@ -11,6 +11,7 @@ import {
   UpdateAgentSchema,
   UpdateRouterProviderSchema,
   UpdateSessionSchema,
+  UpdateWorkspaceSchema,
   defaultModelForProvider,
   type WsEvent,
 } from '@legion/shared';
@@ -137,6 +138,12 @@ export function createLegionHttpApp(
     const body = CreateWorkspaceSchema.parse(await c.req.json());
     const workspace = sessions.createWorkspace(body);
     return c.json({ workspace }, 201);
+  });
+
+  app.patch('/api/workspaces/:id', async (c) => {
+    const body = UpdateWorkspaceSchema.parse(await c.req.json());
+    const workspace = repo.setWorkspaceExtraDirs(c.req.param('id'), body.extraDirs);
+    return workspace ? c.json({ workspace }) : c.json({ error: 'Workspace not found' }, 404);
   });
 
   app.delete('/api/workspaces/:id', (c) => {

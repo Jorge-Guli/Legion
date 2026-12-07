@@ -12,6 +12,8 @@ describe('Database & LegionRepository', () => {
 
     const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo', mode: 'git', defaultBranch: 'main' });
     expect(repo.listWorkspaces()).toHaveLength(1);
+    expect(ws.extraDirs).toEqual([]);
+    expect(repo.setWorkspaceExtraDirs(ws.id, ['C:/otra', 'C:/otra', ' '])?.extraDirs).toEqual(['C:/otra']);
 
     const claude = repo.createAgent({ id: 'claude-1', name: 'Claude 1', provider: 'claude', model: 'sonnet' });
     expect(claude).toMatchObject({ status: 'ready', hasApiKey: false });

@@ -18,6 +18,12 @@ import type { LegionRepository } from '../db/repositories.js';
 import { buildPrompt, buildSessionContext } from './prompt-builder.js';
 import { listCliCommands } from './cli-commands.js';
 
+export const PERMISSION_LABELS: Record<PermissionMode, string> = {
+  plan: 'Solo lectura',
+  auto: 'Puede trabajar',
+  bypass: 'Sin preguntar',
+};
+
 export interface SessionServiceOptions {
   /** Base del servidor (para la URL del Free Pool integrado al sembrar cuentas). */
   apiBaseUrl?: string;
@@ -228,6 +234,7 @@ export class SessionService extends EventEmitter {
         externalSessionId: cliSessionId,
         apiKey: this.repo.getAgentApiKey(account.id),
         permissionMode: session.permissionMode,
+        extraDirs: workspace.extraDirs,
       });
 
       if (res.externalSessionId && res.externalSessionId !== cliSessionId) {
@@ -266,7 +273,13 @@ export class SessionService extends EventEmitter {
       } else if (!res.text.trim()) {
         // El CLI terminó sin texto: explicarlo en vez de mostrar una respuesta vacía o el JSON crudo.
         const denied = res.deniedActions ?? [];
-        const mode = session.permissionMode === 'plan' ? 'Solo lectura' : 'Puede trabajar';
+        const mode = PERMISSION_LABELS[session.permissionMode];
+        const fix =
+          session.permissionMode === 'plan'
+            ? `Para que pueda hacerlo, pasá la sesión a "${PERMISSION_LABELS.auto}" y reenviá el mensaje.`
+            : session.permissionMode === 'auto'
+              ? `Tu cuenta o tu CLI no permite el modo automático. Pasá la sesión a "${PERMISSION_LABELS.bypass}" y reenviá el mensaje.`
+              : 'Si tocaba una carpeta fuera del proyecto, sumala en "Carpetas extra" y reenviá el mensaje.';
         replyMessage = this.repo.createMessage({
           sessionId: session.id,
           role: 'system',
@@ -274,8 +287,7 @@ export class SessionService extends EventEmitter {
           model,
           content:
             denied.length > 0
-              ? `${account.name} terminó sin respuesta: el CLI bloqueó ${denied.join(', ')} por permisos (sesión en "${mode}"). ` +
-                'Probá de nuevo pidiéndole que no use esa acción, o usá una cuenta/CLI que la permita.'
+              ? `${account.name} terminó sin respuesta: el CLI bloqueó ${denied.join(', ')} por permisos (sesión en "${mode}"). ${fix}`
               : `${account.name} terminó sin texto de respuesta. Pedile que resuma lo que hizo.`,
         });
       } else {

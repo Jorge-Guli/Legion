@@ -121,6 +121,8 @@ describe('Sesiones: cambiar de cuenta sin perder la conversación', () => {
       expect(replyMessage.role).toBe('system');
       expect(replyMessage.content).toContain('bloqueó Bash por permisos');
       expect(replyMessage.content).toContain('Puede trabajar');
+      expect(replyMessage.content).toContain('Sin preguntar');
+      expect(replyMessage.content).not.toContain('no use esa acción');
     } finally {
       await core.close();
     }

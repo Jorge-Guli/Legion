@@ -54,8 +54,9 @@ export interface RouterStatus {
  * Permisos con los que corre el CLI en una sesión.
  * - `plan`: solo lectura (analiza y propone).
  * - `auto`: puede editar y ejecutar comandos; el propio CLI frena lo riesgoso (modo auto de cada CLI).
+ * - `bypass`: aprueba todo sin preguntar (para CLI o cuentas sin modo auto).
  */
-export type PermissionMode = 'plan' | 'auto';
+export type PermissionMode = 'plan' | 'auto' | 'bypass';
 
 export interface Workspace {
   id: string;
@@ -63,6 +64,8 @@ export interface Workspace {
   path: string;
   mode: WorkspaceMode;
   defaultBranch: string;
+  /** Carpetas fuera del proyecto que los CLI pueden leer y editar (se pasan con --add-dir o equivalente). */
+  extraDirs: string[];
   createdAt: string;
   updatedAt: string;
 }

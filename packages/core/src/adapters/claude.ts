@@ -46,7 +46,10 @@ export class ClaudeAdapter implements AgentAdapter {
       args.push('--resume', req.externalSessionId);
     }
     if (req.permissionMode) {
-      args.push('--permission-mode', req.permissionMode);
+      args.push('--permission-mode', req.permissionMode === 'bypass' ? 'bypassPermissions' : req.permissionMode);
+    }
+    for (const dir of req.extraDirs ?? []) {
+      args.push('--add-dir', dir);
     }
 
     const env: Record<string, string | undefined> = {};

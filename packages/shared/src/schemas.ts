@@ -22,7 +22,7 @@ export const EndpointPresetSchema = z.enum([
   'custom',
 ]);
 export const RouterStrategySchema = z.enum(['priority', 'fastest', 'balanced']);
-export const PermissionModeSchema = z.enum(['plan', 'auto']);
+export const PermissionModeSchema = z.enum(['plan', 'auto', 'bypass']);
 
 export const CreateWorkspaceSchema = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -98,4 +98,8 @@ export const UpdateRouterProviderSchema = z.object({
 
 export const SetRouterStrategySchema = z.object({
   strategy: RouterStrategySchema,
+});
+
+export const UpdateWorkspaceSchema = z.object({
+  extraDirs: z.array(z.string().min(1)).max(20),
 });

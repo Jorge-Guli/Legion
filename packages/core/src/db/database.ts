@@ -37,6 +37,7 @@ function migrateSchema(db: DatabaseSync): void {
       path TEXT NOT NULL UNIQUE,
       mode TEXT NOT NULL CHECK (mode IN ('git', 'folder')),
       default_branch TEXT NOT NULL DEFAULT 'main',
+      extra_dirs TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -65,7 +66,7 @@ function migrateSchema(db: DatabaseSync): void {
       title TEXT NOT NULL,
       account_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
       model TEXT,
-      permission_mode TEXT NOT NULL DEFAULT 'auto' CHECK (permission_mode IN ('plan', 'auto')),
+      permission_mode TEXT NOT NULL DEFAULT 'auto' CHECK (permission_mode IN ('plan', 'auto', 'bypass')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -227,20 +228,24 @@ function migrateFromAgentsModel(db: DatabaseSync): void {
 }
 
 /**
- * user_version 3: los permisos pasan de `acceptEdits` a `auto`. `acceptEdits` bloqueaba los comandos en
- * modo no interactivo (Claude Code y Antigravity los niegan sin preguntar). SQLite no cambia un CHECK con
- * ALTER, así que se recrea la tabla.
+ * user_version 4: los permisos pasan de `acceptEdits` a `auto` (acceptEdits bloqueaba los comandos en modo
+ * no interactivo), se suma `bypass`, y los proyectos guardan carpetas extra. SQLite no cambia un CHECK con
+ * ALTER, así que se recrea la tabla de sesiones.
  */
 function migratePermissionModes(db: DatabaseSync): void {
   const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
-  if (userVersion >= 3) return;
+  if (userVersion >= 4) return;
   const ddl = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'chat_sessions'").get() as {
     sql: string;
   }).sql;
   db.exec('PRAGMA foreign_keys = OFF;');
   db.exec('BEGIN IMMEDIATE;');
   try {
-    if (ddl.includes('acceptEdits')) {
+    const wsCols = db.prepare('PRAGMA table_info(workspaces)').all() as Array<{ name: string }>;
+    if (!wsCols.some((c) => c.name === 'extra_dirs')) {
+      db.exec("ALTER TABLE workspaces ADD COLUMN extra_dirs TEXT NOT NULL DEFAULT '[]';");
+    }
+    if (!ddl.includes("'bypass'")) {
       db.exec(`
         CREATE TABLE chat_sessions_v3 (
           id TEXT PRIMARY KEY,
@@ -248,20 +253,20 @@ function migratePermissionModes(db: DatabaseSync): void {
           title TEXT NOT NULL,
           account_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
           model TEXT,
-          permission_mode TEXT NOT NULL DEFAULT 'auto' CHECK (permission_mode IN ('plan', 'auto')),
+          permission_mode TEXT NOT NULL DEFAULT 'auto' CHECK (permission_mode IN ('plan', 'auto', 'bypass')),
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL
         );
         INSERT INTO chat_sessions_v3 (id, workspace_id, title, account_id, model, permission_mode, created_at, updated_at)
           SELECT id, workspace_id, title, account_id, model,
-            CASE WHEN permission_mode = 'plan' THEN 'plan' ELSE 'auto' END, created_at, updated_at
+            CASE WHEN permission_mode IN ('plan', 'bypass') THEN permission_mode ELSE 'auto' END, created_at, updated_at
           FROM chat_sessions;
         DROP TABLE chat_sessions;
         ALTER TABLE chat_sessions_v3 RENAME TO chat_sessions;
         CREATE INDEX IF NOT EXISTS idx_chat_sessions_ws ON chat_sessions(workspace_id, created_at);
       `);
     }
-    db.exec('PRAGMA user_version = 3;');
+    db.exec('PRAGMA user_version = 4;');
     db.exec('COMMIT;');
   } catch (err) {
     db.exec('ROLLBACK;');

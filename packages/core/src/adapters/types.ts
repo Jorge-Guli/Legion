@@ -7,6 +7,8 @@ export interface RunRequest {
   externalSessionId?: string | null;
   apiKey?: string | null;
   permissionMode?: PermissionMode;
+  /** Carpetas fuera de cwd que el CLI puede usar (las del proyecto). */
+  extraDirs?: string[];
   signal?: AbortSignal;
 }
 

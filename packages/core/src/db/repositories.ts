@@ -17,6 +17,15 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+function parseDirs(value: unknown): string[] {
+  try {
+    const parsed = JSON.parse(String(value ?? '[]'));
+    return Array.isArray(parsed) ? parsed.filter((d): d is string => typeof d === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 function rowToWorkspace(row: Record<string, unknown>): Workspace {
   return {
     id: String(row.id),
@@ -24,6 +33,7 @@ function rowToWorkspace(row: Record<string, unknown>): Workspace {
     path: String(row.path),
     mode: row.mode as WorkspaceMode,
     defaultBranch: String(row.default_branch),
+    extraDirs: parseDirs(row.extra_dirs),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -105,6 +115,12 @@ export class LegionRepository {
       )
       .run(id, input.name, input.path, input.mode, defaultBranch, now, now);
     return this.getWorkspace(id)!;
+  }
+
+  setWorkspaceExtraDirs(id: string, dirs: string[]): Workspace | null {
+    const unique = [...new Set(dirs.map((d) => d.trim()).filter(Boolean))];
+    this.db.prepare('UPDATE workspaces SET extra_dirs = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(unique), nowIso(), id);
+    return this.getWorkspace(id);
   }
 
   deleteWorkspace(id: string): boolean {

@@ -44,6 +44,7 @@ export interface LegionState {
   clearError: () => void;
   selectWorkspace: (id: string) => Promise<void>;
   addWorkspace: (path: string, name?: string) => Promise<void>;
+  setWorkspaceExtraDirs: (id: string, dirs: string[]) => Promise<void>;
   selectSession: (sessionId: string) => Promise<void>;
   createSession: () => Promise<void>;
   updateSession: (sessionId: string, patch: SessionPatch) => Promise<void>;
@@ -298,6 +299,15 @@ export const useLegionStore = create<LegionState>((set, get) => ({
       }
     } catch (err) {
       set({ loading: false, error: errorText(err) });
+    }
+  },
+
+  setWorkspaceExtraDirs: async (id, dirs) => {
+    try {
+      const workspace = await api.setWorkspaceExtraDirs(id, dirs);
+      set((state) => ({ workspaces: upsertById(state.workspaces, workspace) }));
+    } catch (err) {
+      set({ error: errorText(err) });
     }
   },
 

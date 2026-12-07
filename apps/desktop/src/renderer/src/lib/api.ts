@@ -131,6 +131,14 @@ export const api = {
     return data.workspace;
   },
 
+  async setWorkspaceExtraDirs(id: string, extraDirs: string[]): Promise<Workspace> {
+    const data = await request<{ workspace: Workspace }>(`/api/workspaces/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ extraDirs }),
+    });
+    return data.workspace;
+  },
+
   deleteWorkspace(id: string): Promise<{ deleted: boolean }> {
     return request<{ deleted: boolean }>(`/api/workspaces/${encodeURIComponent(id)}`, {
       method: 'DELETE',

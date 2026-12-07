@@ -18,6 +18,13 @@ function formatTime(iso: string): string {
   return date.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
 }
 
+const PERMISSION_LABELS = { plan: 'Solo lectura', auto: 'Puede trabajar', bypass: 'Sin preguntar' } as const;
+const PERMISSION_HELP = {
+  plan: 'Analiza y propone, no cambia nada',
+  auto: 'Edita y corre comandos; el CLI frena lo riesgoso (modo automático del CLI)',
+  bypass: 'Aprueba todo sin preguntar. Usalo si tu cuenta o CLI no tiene modo automático',
+} as const;
+
 /**
  * Chat de un proyecto: varias sesiones, y en cada una se elige cuenta y modelo cuando se quiera.
  * Al cambiar de cuenta, la nueva recibe lo que no vio de la conversación.
@@ -38,12 +45,14 @@ export function SessionChat() {
   const updateSession = useLegionStore((s) => s.updateSession);
   const deleteSession = useLegionStore((s) => s.deleteSession);
   const send = useLegionStore((s) => s.send);
+  const setWorkspaceExtraDirs = useLegionStore((s) => s.setWorkspaceExtraDirs);
 
   const [input, setInput] = useState('');
   const [modelDraft, setModelDraft] = useState('');
   const [commands, setCommands] = useState<CliCommand[]>([]);
   const [commandIndex, setCommandIndex] = useState(0);
   const [commandsDismissed, setCommandsDismissed] = useState(false);
+  const [dirsOpen, setDirsOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const workspace = useMemo(
@@ -258,18 +267,74 @@ export function SessionChat() {
           </datalist>
 
           <div className="ml-2 inline-flex rounded-md border border-zinc-700 p-0.5">
-            {(['plan', 'auto'] as const).map((mode) => (
+            {(['plan', 'auto', 'bypass'] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
                 onClick={() => void updateSession(activeSession.id, { permissionMode: mode })}
+                title={PERMISSION_HELP[mode]}
                 className={`rounded px-2 py-0.5 ${
-                  activeSession.permissionMode === mode ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                  activeSession.permissionMode === mode
+                    ? mode === 'bypass'
+                      ? 'bg-amber-900/60 text-amber-100'
+                      : 'bg-zinc-800 text-zinc-100'
+                    : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
-                {mode === 'plan' ? 'Solo lectura' : 'Puede trabajar'}
+                {PERMISSION_LABELS[mode]}
               </button>
             ))}
+          </div>
+
+          <div className="relative ml-2">
+            <button
+              type="button"
+              onClick={() => setDirsOpen((v) => !v)}
+              title="Carpetas fuera del proyecto que el CLI puede leer y editar"
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-700 px-2 py-0.5 text-zinc-400 hover:text-zinc-200"
+            >
+              <FolderSearch className="h-3 w-3" />
+              Carpetas extra{workspace.extraDirs.length > 0 ? ` (${workspace.extraDirs.length})` : ''}
+            </button>
+            {dirsOpen && (
+              <div className="absolute right-0 top-full z-20 mt-1 w-80 rounded-xl border border-zinc-800 bg-zinc-900 p-2 shadow-xl">
+                <p className="px-1 pb-1.5 text-[11px] text-zinc-500">
+                  Todas las cuentas de este proyecto pueden usar estas carpetas además de {workspace.name}.
+                </p>
+                {workspace.extraDirs.map((dir) => (
+                  <div key={dir} className="flex items-center gap-1.5 rounded px-1 py-0.5 text-xs text-zinc-300">
+                    <span className="truncate font-mono" title={dir}>
+                      {dir}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void setWorkspaceExtraDirs(
+                          workspace.id,
+                          workspace.extraDirs.filter((d) => d !== dir)
+                        )
+                      }
+                      className="ml-auto text-zinc-500 hover:text-red-400"
+                      title="Quitar"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const dir = window.legion?.selectFolder
+                      ? await window.legion.selectFolder()
+                      : window.prompt('Ruta de la carpeta');
+                    if (dir) await setWorkspaceExtraDirs(workspace.id, [...workspace.extraDirs, dir]);
+                  }}
+                  className="mt-1 inline-flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-zinc-700 px-2 py-1 text-xs text-zinc-400 hover:text-zinc-200"
+                >
+                  <Plus className="h-3 w-3" /> Agregar carpeta
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

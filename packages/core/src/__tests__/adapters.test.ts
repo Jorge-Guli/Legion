@@ -65,6 +65,18 @@ describe('Adapters', () => {
     expect(agySpec.args).toContain('--mode');
     expect(agySpec.args).toContain('plan');
 
+    const base = { agent: { ...agySpecAgent() }, prompt: 'x', cwd: 'C:/repo', extraDirs: ['C:/otra'] };
+    expect(agy.buildCommand({ ...base, permissionMode: 'auto' }).args).toEqual(
+      expect.arrayContaining(['--mode', 'auto', '--sandbox', '--add-dir', 'C:/otra'])
+    );
+    expect(agy.buildCommand({ ...base, permissionMode: 'bypass' }).args).toContain('--dangerously-skip-permissions');
+    const claudeArgs = new ClaudeAdapter('C:/fake/claude.exe').buildCommand({
+      ...base,
+      agent: { ...base.agent, provider: 'claude' },
+      permissionMode: 'bypass',
+    }).args;
+    expect(claudeArgs).toEqual(expect.arrayContaining(['--permission-mode', 'bypassPermissions', '--add-dir', 'C:/otra']));
+
     const oc = new OpenCodeAdapter('C:/fake/opencode.exe');
     const ocSpec = oc.buildCommand({
       agent: {
@@ -269,3 +281,20 @@ describe('Rate-limit detection (sin falsos positivos)', () => {
     expect(new AntigravityAdapter('agy').parseOutput('hola', '', 0, null).text).toBe('hola');
   });
 });
+
+function agySpecAgent() {
+  return {
+    id: 'gem-1',
+    name: 'Gemini',
+    provider: 'antigravity' as const,
+    model: '',
+    configDir: null,
+    baseUrl: null,
+    hasApiKey: false,
+    endpointPreset: null,
+    status: 'ready' as const,
+    lastError: null,
+    createdAt: '',
+    updatedAt: '',
+  };
+}

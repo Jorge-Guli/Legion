@@ -50,9 +50,14 @@ export class AntigravityAdapter implements AgentAdapter {
     if (req.permissionMode === 'plan') {
       args.push('--mode', 'plan');
     } else if (req.permissionMode === 'auto') {
-      // accept-edits sigue pidiendo aprobación para comandos y en -p eso es una negación: auto los permite
-      // (sandbox / comandos seguros) y el CLI frena lo irreversible.
-      args.push('--mode', 'auto');
+      // accept-edits sigue pidiendo aprobación para comandos y en -p eso es una negación. auto los permite,
+      // pero exige el sandbox de terminal: sin --sandbox cae al modo normal y niega ediciones y comandos.
+      args.push('--mode', 'auto', '--sandbox');
+    } else if (req.permissionMode === 'bypass') {
+      args.push('--dangerously-skip-permissions');
+    }
+    for (const dir of req.extraDirs ?? []) {
+      args.push('--add-dir', dir);
     }
 
     return {
