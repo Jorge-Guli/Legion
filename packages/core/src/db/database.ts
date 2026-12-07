@@ -2,6 +2,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import { extractDeniedActions, extractTextFromRecords } from '../adapters/cli-base.js';
+import { extractJsonRecords } from '../adapters/types.js';
 
 export function resolveDefaultDbPath(): string {
   const baseDir =
@@ -128,6 +130,7 @@ function migrateSchema(db: DatabaseSync): void {
 
   migrateFromAgentsModel(db);
   migratePermissionModes(db);
+  cleanRawCliReplies(db);
 }
 
 const LEGACY_TABLES = [
@@ -273,5 +276,47 @@ function migratePermissionModes(db: DatabaseSync): void {
     throw err;
   } finally {
     db.exec('PRAGMA foreign_keys = ON;');
+  }
+}
+
+/**
+ * user_version 5: versiones anteriores guardaban a veces la salida JSON cruda del CLI como respuesta.
+ * Se reemplaza por el texto de la respuesta o por un aviso legible (también lo leen otras cuentas al traspasar).
+ */
+function cleanRawCliReplies(db: DatabaseSync): void {
+  const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  if (userVersion >= 5) return;
+  const rows = db
+    .prepare("SELECT id, content FROM chat_messages WHERE role = 'assistant' AND content LIKE '{%'")
+    .all() as Array<{ id: string; content: string }>;
+  const update = db.prepare('UPDATE chat_messages SET content = ?, role = ? WHERE id = ?');
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    for (const row of rows) {
+      const records = extractJsonRecords(row.content);
+      // Solo salidas de CLI (tienen respuesta y datos de la corrida), no un JSON que el modelo respondió a pedido.
+      const looksLikeCliOutput = records.some(
+        (r) => ('response' in r || 'result' in r) && ['session_id', 'conversation_id', 'num_turns', 'duration_seconds'].some((k) => k in r)
+      );
+      if (!looksLikeCliOutput) continue;
+      const text = extractTextFromRecords(records).trim();
+      if (text) {
+        update.run(text, 'assistant', row.id);
+        continue;
+      }
+      const denied = extractDeniedActions(records);
+      update.run(
+        denied.length > 0
+          ? `Terminó sin respuesta: el CLI bloqueó ${denied.join(', ')} por permisos.`
+          : 'Terminó sin texto de respuesta.',
+        'system',
+        row.id
+      );
+    }
+    db.exec('PRAGMA user_version = 5;');
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
   }
 }

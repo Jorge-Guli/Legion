@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentProfile, AgentProvider, CliCommand, Message } from '@legion/shared';
-import { AlertTriangle, FolderSearch, GitBranch, Loader2, Plus, Send, Wifi, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, Folder, FolderSearch, GitBranch, Loader2, Plus, Send, Wifi, WifiOff, X } from 'lucide-react';
 import { selectActiveSession, useLegionStore } from '../store/useLegionStore';
 import { isVisibleAgent } from '../lib/features';
 import { api } from '../lib/api';
@@ -24,6 +24,17 @@ const PERMISSION_HELP = {
   auto: 'Edita y corre comandos; el CLI frena lo riesgoso (modo automático del CLI)',
   bypass: 'Aprueba todo sin preguntar. Usalo si tu cuenta o CLI no tiene modo automático',
 } as const;
+
+function folderName(path: string): string {
+  return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+}
+
+/** Modo que propone un aviso de bloqueo ('Pasá la sesión a "X"'), para ofrecer reintentar con un clic. */
+function suggestedMode(content: string): keyof typeof PERMISSION_LABELS | null {
+  const label = /Pasá la sesión a "([^"]+)"/.exec(content)?.[1];
+  const entry = Object.entries(PERMISSION_LABELS).find(([, l]) => l === label);
+  return entry ? (entry[0] as keyof typeof PERMISSION_LABELS) : null;
+}
 
 /**
  * Chat de un proyecto: varias sesiones, y en cada una se elige cuenta y modelo cuando se quiera.
@@ -297,43 +308,64 @@ export function SessionChat() {
               Carpetas extra{workspace.extraDirs.length > 0 ? ` (${workspace.extraDirs.length})` : ''}
             </button>
             {dirsOpen && (
-              <div className="absolute right-0 top-full z-20 mt-1 w-80 rounded-xl border border-zinc-800 bg-zinc-900 p-2 shadow-xl">
-                <p className="px-1 pb-1.5 text-[11px] text-zinc-500">
-                  Todas las cuentas de este proyecto pueden usar estas carpetas además de {workspace.name}.
-                </p>
-                {workspace.extraDirs.map((dir) => (
-                  <div key={dir} className="flex items-center gap-1.5 rounded px-1 py-0.5 text-xs text-zinc-300">
-                    <span className="truncate font-mono" title={dir}>
-                      {dir}
-                    </span>
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setDirsOpen(false)} />
+                <div className="absolute right-0 top-full z-20 mt-2 w-96 overflow-hidden rounded-xl border border-zinc-700/80 bg-zinc-900 shadow-2xl shadow-black/50">
+                  <div className="border-b border-zinc-800 px-4 py-3">
+                    <p className="text-[13px] font-medium text-zinc-100">Carpetas extra</p>
+                    <p className="mt-0.5 text-[11px] leading-snug text-zinc-500">
+                      Las cuentas pueden leer y editar estas carpetas además de {workspace.name}.
+                    </p>
+                  </div>
+                  <div className="max-h-60 overflow-y-auto p-1.5">
+                    {workspace.extraDirs.length === 0 ? (
+                      <p className="px-2.5 py-3 text-center text-[11px] text-zinc-500">Todavía no agregaste ninguna.</p>
+                    ) : (
+                      workspace.extraDirs.map((dir) => (
+                        <div
+                          key={dir}
+                          className="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-zinc-800/70"
+                        >
+                          <Folder className="h-4 w-4 shrink-0 text-indigo-300" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-medium text-zinc-100">{folderName(dir)}</p>
+                            <p className="truncate text-[11px] text-zinc-500" title={dir}>
+                              {dir}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void setWorkspaceExtraDirs(
+                                workspace.id,
+                                workspace.extraDirs.filter((d) => d !== dir)
+                              )
+                            }
+                            className="rounded p-1 text-zinc-500 opacity-0 transition hover:bg-zinc-700 hover:text-red-300 group-hover:opacity-100"
+                            title="Quitar"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <div className="border-t border-zinc-800 p-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        void setWorkspaceExtraDirs(
-                          workspace.id,
-                          workspace.extraDirs.filter((d) => d !== dir)
-                        )
-                      }
-                      className="ml-auto text-zinc-500 hover:text-red-400"
-                      title="Quitar"
+                      onClick={async () => {
+                        const dir = window.legion?.selectFolder
+                          ? await window.legion.selectFolder()
+                          : window.prompt('Ruta de la carpeta');
+                        if (dir) await setWorkspaceExtraDirs(workspace.id, [...workspace.extraDirs, dir]);
+                      }}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700"
                     >
-                      <X className="h-3 w-3" />
+                      <Plus className="h-3.5 w-3.5" /> Agregar carpeta
                     </button>
                   </div>
-                ))}
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const dir = window.legion?.selectFolder
-                      ? await window.legion.selectFolder()
-                      : window.prompt('Ruta de la carpeta');
-                    if (dir) await setWorkspaceExtraDirs(workspace.id, [...workspace.extraDirs, dir]);
-                  }}
-                  className="mt-1 inline-flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-zinc-700 px-2 py-1 text-xs text-zinc-400 hover:text-zinc-200"
-                >
-                  <Plus className="h-3 w-3" /> Agregar carpeta
-                </button>
-              </div>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -352,15 +384,34 @@ export function SessionChat() {
             </div>
           </div>
         ) : (
-          messages.map((msg) => {
+          messages.map((msg, index) => {
             if (msg.role === 'system') {
+              const suggested = suggestedMode(msg.content);
+              const isLast = index === messages.length - 1;
+              const retryText = [...messages.slice(0, index)].reverse().find((m) => m.role === 'user')?.content;
+              const canRetry =
+                activeSession && isLast && suggested && retryText && activeSession.permissionMode !== suggested && canSend;
               return (
                 <div
                   key={msg.id}
                   className="mx-auto flex max-w-2xl items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200"
                 >
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                  <p className="min-w-0 flex-1 whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                  <div className="min-w-0 flex-1">
+                    <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                    {canRetry && activeSession && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await updateSession(activeSession.id, { permissionMode: suggested });
+                          await send(activeSession.id, retryText);
+                        }}
+                        className="mt-2 rounded-md bg-amber-600/80 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-500"
+                      >
+                        Pasar a "{PERMISSION_LABELS[suggested]}" y reintentar
+                      </button>
+                    )}
+                  </div>
                   <span className="text-[10px] text-amber-400/70">{formatTime(msg.createdAt)}</span>
                 </div>
               );

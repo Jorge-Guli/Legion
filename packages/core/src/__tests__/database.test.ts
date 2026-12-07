@@ -68,4 +68,27 @@ describe('Database & LegionRepository', () => {
     expect(repo2.getSession(a.id)?.permissionMode).toBe('auto');
     expect(repo2.getSession(b.id)?.permissionMode).toBe('plan');
   });
+
+  it('limpia respuestas guardadas como JSON crudo del CLI', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo2', mode: 'git', defaultBranch: 'main' });
+    const s = repo.createSession({ workspaceId: ws.id });
+    const raw = repo.createMessage({
+      sessionId: s.id,
+      role: 'assistant',
+      content: '{"conversation_id":"c1","status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"display_name":"Bash"}]}',
+    });
+    const ok = repo.createMessage({ sessionId: s.id, role: 'assistant', content: '{"response":"hola","session_id":"x"}' });
+    const userJson = repo.createMessage({ sessionId: s.id, role: 'assistant', content: '{"a":1}' });
+    db.exec('PRAGMA user_version = 4;');
+    db.close();
+
+    const after = new LegionRepository(openDatabase(file)).listMessages(s.id);
+    const byId = new Map(after.map((m) => [m.id, m]));
+    expect(byId.get(raw.id)).toMatchObject({ role: 'system', content: 'Terminó sin respuesta: el CLI bloqueó Bash por permisos.' });
+    expect(byId.get(ok.id)?.content).toBe('hola');
+    expect(byId.get(userJson.id)?.content).toBe('{"a":1}');
+  });
 });
