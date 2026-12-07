@@ -239,4 +239,33 @@ describe('Rate-limit detection (sin falsos positivos)', () => {
     const res = claude.parseOutput(stdout, '', 1);
     expect(res.rateLimited).toBe(true);
   });
+
+  it('Antigravity con response vacía y acciones denegadas: sin JSON crudo, con la lista de denegadas', () => {
+    const out = JSON.stringify({
+      conversation_id: 'f142f6db',
+      status: 'SUCCESS',
+      response: '',
+      num_turns: 1,
+      denied_actions: [{ action: 'command', display_name: 'Bash' }],
+    });
+    const res = new AntigravityAdapter('agy').parseOutput(out, '', 0, null);
+    expect(res.text).toBe('');
+    expect(res.externalSessionId).toBe('f142f6db');
+    expect(res.deniedActions).toEqual(['Bash']);
+
+    const ok = new AntigravityAdapter('agy').parseOutput(JSON.stringify({ conversation_id: 'c1', response: 'Listo' }), '', 0, null);
+    expect(ok.text).toBe('Listo');
+
+    const claude = new ClaudeAdapter('claude').parseOutput(
+      JSON.stringify({ session_id: 's1', result: '', permission_denials: [{ tool_name: 'Bash' }] }),
+      '',
+      0,
+      null
+    );
+    expect(claude.text).toBe('');
+    expect(claude.deniedActions).toEqual(['Bash']);
+
+    // Salida que no es JSON: se usa tal cual
+    expect(new AntigravityAdapter('agy').parseOutput('hola', '', 0, null).text).toBe('hola');
+  });
 });

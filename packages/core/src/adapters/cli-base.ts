@@ -80,3 +80,31 @@ export function extractTextFromRecords(records: Record<string, unknown>[]): stri
   }
   return chunks.join('\n').trim();
 }
+
+/**
+ * Acciones que el CLI bloqueó por permisos (Antigravity: `denied_actions`; Claude Code: `permission_denials`).
+ * Genérico: cualquier CLI que reporte algo parecido entra por acá.
+ */
+export function extractDeniedActions(records: Record<string, unknown>[]): string[] {
+  const names = new Set<string>();
+  for (const rec of records) {
+    for (const key of ['denied_actions', 'permission_denials']) {
+      const list = rec[key];
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (typeof item === 'string') names.add(item);
+        else if (item && typeof item === 'object') {
+          const o = item as Record<string, unknown>;
+          const name = o.display_name ?? o.tool_name ?? o.name ?? o.action;
+          if (typeof name === 'string' && name.trim()) names.add(name.trim());
+        }
+      }
+    }
+  }
+  return [...names];
+}
+
+/** Texto de la respuesta; si el CLI devolvió JSON sin texto, nunca se muestra el JSON crudo. */
+export function resolveResponseText(records: Record<string, unknown>[], stdout: string): string {
+  return extractTextFromRecords(records) || (records.length > 0 ? '' : stdout.trim());
+}

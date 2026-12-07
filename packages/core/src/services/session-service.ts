@@ -251,13 +251,28 @@ export class SessionService extends EventEmitter {
           model,
           content: `Error en ${account.name}: ${finalError}`,
         });
+      } else if (!res.text.trim()) {
+        // El CLI terminó sin texto: explicarlo en vez de mostrar una respuesta vacía o el JSON crudo.
+        const denied = res.deniedActions ?? [];
+        const mode = session.permissionMode === 'plan' ? 'Solo lectura' : 'Puede editar';
+        replyMessage = this.repo.createMessage({
+          sessionId: session.id,
+          role: 'system',
+          accountId: account.id,
+          model,
+          content:
+            denied.length > 0
+              ? `${account.name} terminó sin respuesta: el CLI bloqueó ${denied.join(', ')} por permisos (sesión en "${mode}"). ` +
+                'Probá de nuevo pidiéndole que no use esa acción, o usá una cuenta/CLI que la permita.'
+              : `${account.name} terminó sin texto de respuesta. Pedile que resuma lo que hizo.`,
+        });
       } else {
         replyMessage = this.repo.createMessage({
           sessionId: session.id,
           role: 'assistant',
           accountId: account.id,
           model,
-          content: res.text || '(sin contenido)',
+          content: res.text,
         });
       }
       this.emitWs({ type: 'message:created', message: replyMessage });

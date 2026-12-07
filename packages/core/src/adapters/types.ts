@@ -17,6 +17,8 @@ export interface RunResult {
   rateLimited: boolean;
   errorMessage: string | null;
   rawOutput: string;
+  /** Acciones que el CLI bloqueó por permisos (si las reporta). */
+  deniedActions?: string[];
 }
 
 export interface CommandSpec {

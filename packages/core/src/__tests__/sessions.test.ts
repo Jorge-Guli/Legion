@@ -112,6 +112,20 @@ describe('Sesiones: cambiar de cuenta sin perder la conversación', () => {
     }
   });
 
+  it('respuesta vacía con acciones denegadas: aviso entendible, no JSON', async () => {
+    const { core, ws } = await boot(() => ({ text: '', deniedActions: ['Bash'] }));
+    try {
+      const account = core.repo.listAgents()[0];
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      const { replyMessage } = await core.sessions.send(session.id, { message: 'actualizá la landing' });
+      expect(replyMessage.role).toBe('system');
+      expect(replyMessage.content).toContain('bloqueó Bash por permisos');
+      expect(replyMessage.content).toContain('Puede editar');
+    } finally {
+      await core.close();
+    }
+  });
+
   it('sesiones distintas corren en paralelo; en la misma sesión los turnos van en cola', async () => {
     let active = 0;
     let maxActive = 0;
