@@ -104,4 +104,8 @@ export const UpdateWorkspaceSchema = z.object({
   extraDirs: z.array(z.string().min(1)).max(20),
 });
 
-export const ApprovalDecisionSchema = z.object({ approve: z.boolean() });
+export const ApprovalDecisionSchema = z.object({
+  approve: z.boolean(),
+  /** Respuestas a las preguntas del CLI (texto de la pregunta → opción elegida). */
+  answers: z.record(z.string(), z.string()).optional(),
+});

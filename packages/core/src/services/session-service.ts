@@ -14,6 +14,7 @@ import {
   type WsEvent,
 } from '@legion/shared';
 import type { AdapterRegistry } from '../adapters/registry.js';
+import type { LivePermissionDecision, LivePermissionRequest } from '../adapters/types.js';
 import type { LegionRepository } from '../db/repositories.js';
 import { buildPrompt, buildSessionContext } from './prompt-builder.js';
 import { listCliCommands } from './cli-commands.js';
@@ -40,6 +41,8 @@ export class SessionService extends EventEmitter {
   private readonly pending = new Map<string, number>();
   /** Turnos en curso por cuenta, para no marcarla `ready` mientras otra sesión la usa. */
   private readonly accountBusy = new Map<string, number>();
+  /** Pedidos en vivo: el CLI está pausado esperando la respuesta (id del mensaje → cómo contestarle). */
+  private readonly livePending = new Map<string, (decision: LivePermissionDecision) => void>();
 
   constructor(
     private readonly repo: LegionRepository,
@@ -136,11 +139,28 @@ export class SessionService extends EventEmitter {
    */
   async answerApproval(
     messageId: string,
-    approve: boolean
+    approve: boolean,
+    answers?: Record<string, string>
   ): Promise<{ message: Message; userMessage?: Message; replyMessage?: Message }> {
     const pending = this.repo.getMessage(messageId);
     if (!pending?.approval) throw new Error('No hay un pedido de permiso en ese mensaje.');
     if (pending.approval.status !== 'pending') throw new Error('Ese pedido de permiso ya fue respondido.');
+
+    if (pending.approval.live) {
+      // El CLI está pausado en medio del turno: se le contesta y sigue solo, sin relanzar nada.
+      const resolve = this.livePending.get(messageId);
+      if (!resolve) {
+        const expired = this.repo.setApprovalStatus(messageId, 'expired')!;
+        this.emitWs({ type: 'message:updated', message: expired });
+        throw new Error('Ese turno ya terminó: el CLI no está esperando esta respuesta.');
+      }
+      this.livePending.delete(messageId);
+      const message = this.repo.setApprovalStatus(messageId, approve ? 'approved' : 'rejected', approve ? answers : undefined)!;
+      this.emitWs({ type: 'message:updated', message });
+      resolve({ approve, answers });
+      return { message };
+    }
+
     const session = this.repo.getSession(pending.sessionId);
     if (!session) throw new Error(`Session not found: ${pending.sessionId}`);
     if (approve && session.accountId !== pending.accountId) {
@@ -254,6 +274,7 @@ export class SessionService extends EventEmitter {
     this.emitWs({ type: 'message:created', message: userMessage });
 
     this.beginAccountTurn(account.id);
+    const liveIds: string[] = [];
     let finalStatus: AgentProfile['status'] = 'ready';
     let finalError: string | null = null;
     try {
@@ -266,6 +287,7 @@ export class SessionService extends EventEmitter {
         permissionMode: session.permissionMode,
         extraDirs: workspace.extraDirs,
         grant,
+        onPermissionRequest: (request) => this.askLive(session.id, account, model, request, liveIds),
       });
 
       if (res.externalSessionId && res.externalSessionId !== cliSessionId) {
@@ -345,7 +367,53 @@ export class SessionService extends EventEmitter {
       finalError = err instanceof Error ? err.message : String(err);
       throw err;
     } finally {
+      this.expireLive(liveIds);
       this.endAccountTurn(account.id, finalStatus, finalError);
+    }
+  }
+
+  /** El CLI pausó el turno para preguntar: se muestra en la sesión y se espera la respuesta del usuario. */
+  private askLive(
+    sessionId: string,
+    account: AgentProfile,
+    model: string | null,
+    request: LivePermissionRequest,
+    liveIds: string[]
+  ): Promise<LivePermissionDecision> {
+    const content =
+      request.kind === 'plan'
+        ? `${account.name} terminó el plan y pide aprobación para ejecutarlo.`
+        : request.kind === 'question'
+          ? `${account.name} pregunta:`
+          : `${account.name} pide permiso para: ${request.details.join(', ')}.`;
+    const message = this.repo.createMessage({
+      sessionId,
+      role: 'system',
+      accountId: account.id,
+      model,
+      content,
+      approval: {
+        actions: [request.toolName],
+        details: request.details,
+        status: 'pending',
+        live: true,
+        kind: request.kind,
+        ...(request.plan !== undefined ? { plan: request.plan } : {}),
+        ...(request.questions ? { questions: request.questions } : {}),
+      },
+    });
+    liveIds.push(message.id);
+    const answer = new Promise<LivePermissionDecision>((resolve) => this.livePending.set(message.id, resolve));
+    this.emitWs({ type: 'message:created', message });
+    return answer;
+  }
+
+  /** Al terminar el turno, los pedidos sin responder ya no tienen quién los espere. */
+  private expireLive(ids: string[]): void {
+    for (const id of ids) {
+      if (!this.livePending.delete(id)) continue;
+      const message = this.repo.setApprovalStatus(id, 'expired');
+      if (message) this.emitWs({ type: 'message:updated', message });
     }
   }
 

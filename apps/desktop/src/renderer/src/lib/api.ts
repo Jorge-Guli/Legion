@@ -253,10 +253,10 @@ export const api = {
     return data.commands;
   },
 
-  answerApproval(messageId: string, approve: boolean): Promise<{ message: Message }> {
+  answerApproval(messageId: string, approve: boolean, answers?: Record<string, string>): Promise<{ message: Message }> {
     return request(`/api/messages/${encodeURIComponent(messageId)}/approval`, {
       method: 'POST',
-      body: JSON.stringify({ approve }),
+      body: JSON.stringify(answers ? { approve, answers } : { approve }),
     });
   },
 

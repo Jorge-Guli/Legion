@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentProfile, AgentProvider, CliCommand, Message } from '@legion/shared';
+import type { AgentProfile, AgentProvider, ApprovalRequest, CliCommand, CliQuestion, Message } from '@legion/shared';
 import { AlertTriangle, Folder, FolderSearch, GitBranch, Loader2, Plus, Send, Wifi, WifiOff, X } from 'lucide-react';
 import { selectActiveSession, useLegionStore } from '../store/useLegionStore';
 import { isVisibleAgent } from '../lib/features';
@@ -29,42 +29,136 @@ function folderName(path: string): string {
   return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 }
 
-/** Botones para responder un pedido de permiso del CLI (como cuando el CLI pregunta en la terminal). */
+/** Respuesta a un pedido del CLI: permiso, plan o pregunta (como cuando el CLI pregunta en la terminal). */
 function ApprovalActions(props: {
-  status: 'pending' | 'approved' | 'rejected';
+  approval: ApprovalRequest;
   disabled: boolean;
   provider?: AgentProvider;
-  onAnswer: (approve: boolean) => void;
+  onAnswer: (approve: boolean, answers?: Record<string, string>) => void;
 }) {
-  if (props.status !== 'pending') {
+  const { approval } = props;
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const [showPlan, setShowPlan] = useState(true);
+
+  if (approval.status !== 'pending') {
+    let label: string;
+    if (approval.status === 'expired') label = '— Sin respuesta: el turno terminó';
+    else if (approval.kind === 'question')
+      label =
+        approval.status === 'approved'
+          ? `✓ Respondido: ${Object.values(approval.answers ?? {}).join(', ') || '—'}`
+          : '✕ Sin responder';
+    else if (approval.kind === 'plan') label = approval.status === 'approved' ? '✓ Plan aprobado' : '✕ Plan rechazado';
+    else label = approval.status === 'approved' ? '✓ Permitido' : '✕ Rechazado';
     return (
-      <p className="mt-1.5 text-[11px] text-amber-400/80">
-        {props.status === 'approved' ? '✓ Permitido' : '✕ Rechazado'}
-      </p>
+      <>
+        {approval.kind === 'plan' && approval.plan && (
+          <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md bg-zinc-950/60 p-2 text-[11px] text-zinc-300">
+            {approval.plan}
+          </pre>
+        )}
+        <p className="mt-1.5 text-[11px] text-amber-400/80">{label}</p>
+      </>
     );
   }
+
+  const btnYes =
+    'rounded-md bg-emerald-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-emerald-500 disabled:opacity-40';
+  const btnNo =
+    'rounded-md border border-zinc-600 px-3 py-1 text-[11px] text-zinc-200 hover:bg-zinc-800 disabled:opacity-40';
+
+  if (approval.kind === 'question' && approval.questions?.length) {
+    const questions = approval.questions;
+    const toggle = (q: CliQuestion, label: string) =>
+      setPicked((prev) => {
+        const cur = prev[q.question] ?? [];
+        const next = q.multiSelect ? (cur.includes(label) ? cur.filter((l) => l !== label) : [...cur, label]) : [label];
+        return { ...prev, [q.question]: next };
+      });
+    const complete = questions.every((q) => (picked[q.question] ?? []).length > 0);
+    return (
+      <div className="mt-2 space-y-3">
+        {questions.map((q) => (
+          <div key={q.question}>
+            <p className="mb-1.5 text-[12px] font-medium text-zinc-100">
+              {q.header && (
+                <span className="mr-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">{q.header}</span>
+              )}
+              {q.question}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {q.options.map((o) => {
+                const on = (picked[q.question] ?? []).includes(o.label);
+                return (
+                  <button
+                    key={o.label}
+                    type="button"
+                    disabled={props.disabled}
+                    title={o.description}
+                    onClick={() => toggle(q, o.label)}
+                    className={`rounded-md border px-2.5 py-1 text-left text-[11px] disabled:opacity-40 ${
+                      on ? 'border-emerald-500 bg-emerald-600/30 text-emerald-100' : 'border-zinc-600 text-zinc-200 hover:bg-zinc-800'
+                    }`}
+                  >
+                    <span className="font-medium">{o.label}</span>
+                    {o.description && <span className="block text-[10px] text-zinc-400">{o.description}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={props.disabled || !complete}
+            onClick={() =>
+              props.onAnswer(true, Object.fromEntries(questions.map((q) => [q.question, (picked[q.question] ?? []).join(', ')])))
+            }
+            className={btnYes}
+          >
+            Responder
+          </button>
+          <button type="button" disabled={props.disabled} onClick={() => props.onAnswer(false)} className={btnNo}>
+            No responder
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        disabled={props.disabled}
-        onClick={() => props.onAnswer(true)}
-        className="rounded-md bg-emerald-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
-      >
-        Permitir
-      </button>
-      <button
-        type="button"
-        disabled={props.disabled}
-        onClick={() => props.onAnswer(false)}
-        className="rounded-md border border-zinc-600 px-3 py-1 text-[11px] text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
-      >
-        Rechazar
-      </button>
-      {props.provider === 'antigravity' && (
-        <span className="text-[10px] text-amber-400/70">Antigravity no permite aprobar una sola acción: se aprueba el resto de ese turno.</span>
+    <>
+      {approval.kind === 'plan' && approval.plan && (
+        <div className="mt-2">
+          <button type="button" onClick={() => setShowPlan((v) => !v)} className="text-[11px] text-amber-300 underline">
+            {showPlan ? 'Ocultar plan' : 'Ver plan'}
+          </button>
+          {showPlan && (
+            <pre className="mt-1.5 max-h-72 overflow-y-auto whitespace-pre-wrap rounded-md bg-zinc-950/60 p-2 text-[11px] text-zinc-200">
+              {approval.plan}
+            </pre>
+          )}
+        </div>
       )}
-    </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" disabled={props.disabled} onClick={() => props.onAnswer(true)} className={btnYes}>
+          {approval.kind === 'plan' ? 'Aprobar y ejecutar' : 'Permitir'}
+        </button>
+        <button type="button" disabled={props.disabled} onClick={() => props.onAnswer(false)} className={btnNo}>
+          {approval.kind === 'plan' ? 'Seguir planeando' : 'Rechazar'}
+        </button>
+        {approval.live ? (
+          <span className="text-[10px] text-amber-400/70">El CLI está esperando tu respuesta.</span>
+        ) : (
+          props.provider === 'antigravity' && (
+            <span className="text-[10px] text-amber-400/70">
+              Antigravity no permite aprobar una sola acción: se aprueba el resto de ese turno.
+            </span>
+          )
+        )}
+      </div>
+    </>
   );
 }
 
@@ -440,11 +534,12 @@ export function SessionChat() {
                     <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
                     {msg.approval && (
                       <ApprovalActions
-                        status={msg.approval.status}
-                        disabled={sessionBusy || msg.accountId !== activeSession?.accountId}
+                        approval={msg.approval}
+                        // En vivo el turno sigue abierto (la sesión está ocupada) esperando justo esta respuesta.
+                        disabled={msg.approval.live ? false : sessionBusy || msg.accountId !== activeSession?.accountId}
                         provider={account?.provider}
-                        onAnswer={(approve) =>
-                          void api.answerApproval(msg.id, approve).catch((err: unknown) => {
+                        onAnswer={(approve, answers) =>
+                          void api.answerApproval(msg.id, approve, answers).catch((err: unknown) => {
                             window.alert(err instanceof Error ? err.message : String(err));
                           })
                         }

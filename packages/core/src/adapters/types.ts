@@ -1,4 +1,4 @@
-import type { AgentProfile, AgentProvider, PermissionMode } from '@legion/shared';
+import type { AgentProfile, AgentProvider, CliQuestion, PermissionMode } from '@legion/shared';
 
 export interface RunRequest {
   agent: AgentProfile;
@@ -12,6 +12,30 @@ export interface RunRequest {
   /** Herramientas que el usuario aprobó desde Legion para este turno. */
   grant?: string[];
   signal?: AbortSignal;
+  /**
+   * Si el CLI puede pausar el turno para preguntar (permiso, plan, pregunta), el adapter llama acá y espera
+   * la respuesta del usuario. Un adapter que no lo soporta lo ignora y reporta las negaciones al final.
+   */
+  onPermissionRequest?: (request: LivePermissionRequest) => Promise<LivePermissionDecision>;
+}
+
+/** Lo que el CLI pregunta en medio del turno. Genérico: cada adapter traduce su protocolo a esto. */
+export interface LivePermissionRequest {
+  kind: 'tool' | 'plan' | 'question';
+  /** Herramienta del CLI (Bash, Write, ExitPlanMode, AskUserQuestion…). */
+  toolName: string;
+  /** Detalle legible: herramienta y sobre qué (archivo, comando). */
+  details: string[];
+  plan?: string;
+  questions?: CliQuestion[];
+}
+
+export interface LivePermissionDecision {
+  approve: boolean;
+  /** Respuestas a las preguntas (texto de la pregunta → opción elegida). */
+  answers?: Record<string, string>;
+  /** Motivo que recibe el CLI al rechazar. */
+  message?: string;
 }
 
 export interface RunResult {

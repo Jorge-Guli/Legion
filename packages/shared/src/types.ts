@@ -126,7 +126,28 @@ export interface ApprovalRequest {
   actions: string[];
   /** Detalle legible: herramienta y sobre qué (archivo, comando), si el CLI lo informa. */
   details: string[];
-  status: 'pending' | 'approved' | 'rejected';
+  /** `expired`: era un pedido en vivo y el turno terminó (o Legion se reinició) antes de responderlo. */
+  status: 'pending' | 'approved' | 'rejected' | 'expired';
+  /**
+   * En vivo: el CLI está pausado esperando esta respuesta y sigue en el mismo turno al responder.
+   * Si falta, es un pedido post-turno: aprobar relanza el turno con esas herramientas habilitadas.
+   */
+  live?: boolean;
+  /** `tool` (permiso de herramienta), `plan` (aprobar un plan y salir de modo plan), `question` (el CLI pregunta). */
+  kind?: 'tool' | 'plan' | 'question';
+  /** Texto del plan, si kind = 'plan'. */
+  plan?: string;
+  /** Preguntas del CLI con sus opciones, si kind = 'question'. */
+  questions?: CliQuestion[];
+  /** Respuestas elegidas (pregunta → opción), una vez respondidas. */
+  answers?: Record<string, string>;
+}
+
+export interface CliQuestion {
+  question: string;
+  header?: string;
+  multiSelect?: boolean;
+  options: Array<{ label: string; description?: string }>;
 }
 
 export interface CliInfo {

@@ -232,6 +232,76 @@ export interface ProcessOutput {
   exitCode: number;
 }
 
+export interface InteractiveProcess {
+  /** Escribe una línea en stdin del CLI. */
+  writeLine(line: string): void;
+  /** Cierra stdin (el CLI termina cuando no espera más entrada). */
+  end(): void;
+  /** Se resuelve cuando el proceso termina, con toda la salida acumulada. */
+  done: Promise<ProcessOutput>;
+}
+
+/**
+ * Como spawnCommand, pero con stdin abierto y la salida línea por línea: para CLIs que dialogan
+ * durante el turno (p. ej. pedidos de permiso por stdio).
+ */
+export function spawnInteractive(
+  command: string,
+  args: string[],
+  opts: { cwd: string; env?: Record<string, string | undefined>; signal?: AbortSignal },
+  onLine: (line: string) => void
+): InteractiveProcess {
+  const isWinCmd = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
+  const child = spawn(command, args, {
+    cwd: opts.cwd,
+    env: { ...process.env, ...opts.env },
+    shell: isWinCmd,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    signal: opts.signal,
+  });
+
+  let stdout = '';
+  let stderr = '';
+  let buffer = '';
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => {
+    stdout += chunk;
+    buffer += chunk;
+    let nl: number;
+    while ((nl = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (line) onLine(line);
+    }
+  });
+  child.stderr.on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  // Si el CLI ya cerró stdin, escribir no debe tumbar el daemon.
+  child.stdin.on('error', () => undefined);
+
+  const done = new Promise<ProcessOutput>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (code) => {
+      const rest = buffer.trim();
+      if (rest) onLine(rest);
+      resolve({ stdout, stderr, exitCode: code ?? 1 });
+    });
+  });
+
+  return {
+    writeLine: (line) => {
+      if (!child.stdin.destroyed && child.stdin.writable) child.stdin.write(`${line}\n`);
+    },
+    end: () => {
+      if (!child.stdin.destroyed) child.stdin.end();
+    },
+    done,
+  };
+}
+
 export function spawnCommand(
   command: string,
   args: string[],

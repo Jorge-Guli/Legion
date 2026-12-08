@@ -247,7 +247,7 @@ export function createLegionHttpApp(
   app.post('/api/messages/:id/approval', async (c) => {
     const body = ApprovalDecisionSchema.parse(await c.req.json());
     try {
-      return c.json(await sessions.answerApproval(c.req.param('id'), body.approve));
+      return c.json(await sessions.answerApproval(c.req.param('id'), body.approve, body.answers));
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 409);
     }

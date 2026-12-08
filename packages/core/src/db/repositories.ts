@@ -408,12 +408,11 @@ export class LegionRepository {
     return row ? rowToMessage(row) : null;
   }
 
-  setApprovalStatus(id: string, status: ApprovalRequest['status']): Message | null {
+  setApprovalStatus(id: string, status: ApprovalRequest['status'], answers?: Record<string, string>): Message | null {
     const message = this.getMessage(id);
     if (!message?.approval) return null;
-    this.db
-      .prepare('UPDATE chat_messages SET approval = ? WHERE id = ?')
-      .run(JSON.stringify({ ...message.approval, status }), id);
+    const approval: ApprovalRequest = { ...message.approval, status, ...(answers ? { answers } : {}) };
+    this.db.prepare('UPDATE chat_messages SET approval = ? WHERE id = ?').run(JSON.stringify(approval), id);
     return this.getMessage(id);
   }
 }

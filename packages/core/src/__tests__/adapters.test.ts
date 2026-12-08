@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { AntigravityAdapter } from '../adapters/antigravity.js';
-import { ClaudeAdapter } from '../adapters/claude.js';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ClaudeAdapter, toLiveRequest } from '../adapters/claude.js';
 import { parseAgyModelsOutput, parseOpenCodeModelsOutput } from '../adapters/discovery.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { isRateLimitText } from '../adapters/types.js';
@@ -308,5 +311,77 @@ describe('extractDeniedDetails', () => {
         { permission_denials: [{ tool_name: 'Write', tool_input: { file_path: 'index.html' } }] },
       ])
     ).toEqual(['Bash (npm test)', 'Edit', 'Write (index.html)']);
+  });
+});
+
+describe('ClaudeAdapter en vivo (permission prompts por stdio)', () => {
+  // CLI falso que habla el protocolo stream-json de Claude Code: pide permiso para Bash, después pregunta.
+  const FAKE_CLI = `
+import { createInterface } from 'node:readline';
+const out = (o) => process.stdout.write(JSON.stringify(o) + String.fromCharCode(10));
+const args = process.argv.slice(2).join(' ');
+const waiting = new Map();
+const ask = (id, tool_name, input) => new Promise((resolve) => {
+  waiting.set(id, resolve);
+  out({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name, input } });
+});
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line);
+  if (m.type === 'control_response') { waiting.get(m.response.request_id)?.(m.response.response); return; }
+  if (m.type !== 'user') return;
+  out({ type: 'system', subtype: 'init', session_id: 'fake-sess' });
+  const bash = await ask('r1', 'Bash', { command: 'npm test' });
+  const q = await ask('r2', 'AskUserQuestion', { questions: [{ question: 'Color?', options: [{ label: 'Rojo' }, { label: 'Azul' }] }] });
+  out({ type: 'result', subtype: 'success', is_error: false, session_id: 'fake-sess',
+    result: 'bash=' + bash.behavior + ' color=' + (q.updatedInput?.answers?.['Color?'] ?? '-') + ' live=' + args.includes('--permission-prompt-tool stdio'),
+    permission_denials: bash.behavior === 'deny' ? [{ tool_name: 'Bash', tool_input: { command: 'npm test' } }] : [] });
+});
+`;
+
+  function fakeClaude(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'legion-fake-claude-'));
+    writeFileSync(join(dir, 'fake.mjs'), FAKE_CLI);
+    if (process.platform === 'win32') {
+      const cmd = join(dir, 'claude.cmd');
+      writeFileSync(cmd, `@"${process.execPath}" "%~dp0fake.mjs" %*\r\n`);
+      return cmd;
+    }
+    const sh = join(dir, 'claude');
+    writeFileSync(sh, `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake.mjs" "$@"\n`);
+    chmodSync(sh, 0o755);
+    return sh;
+  }
+
+  const agent = {
+    id: 'c1', name: 'Claude', provider: 'claude' as const, model: 'haiku', configDir: null, baseUrl: null,
+    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, createdAt: '', updatedAt: '',
+  };
+
+  it('pausa el turno, pregunta a Legion y le contesta al CLI (permitir/rechazar/responder)', async () => {
+    const adapter = new ClaudeAdapter(fakeClaude());
+    const asked: string[] = [];
+    const res = await adapter.run({
+      agent,
+      prompt: 'hacé algo',
+      cwd: tmpdir(),
+      permissionMode: 'auto',
+      onPermissionRequest: async (r) => {
+        asked.push(`${r.kind}:${r.details.join('|')}`);
+        return r.kind === 'question' ? { approve: true, answers: { 'Color?': 'Azul' } } : { approve: false };
+      },
+    });
+    expect(asked).toEqual(['tool:Bash (npm test)', 'question:Color?']);
+    expect(res.text).toBe('bash=deny color=Azul live=true');
+    expect(res.externalSessionId).toBe('fake-sess');
+    expect(res.exitCode).toBe(0);
+    // Lo que el usuario ya rechazó en vivo no se vuelve a preguntar al final.
+    expect(res.deniedActions).toEqual([]);
+  }, 20_000);
+
+  it('traduce ExitPlanMode y AskUserQuestion a pedidos de Legion', () => {
+    expect(toLiveRequest('ExitPlanMode', { plan: '1. hacer' })).toMatchObject({ kind: 'plan', plan: '1. hacer' });
+    expect(toLiveRequest('Write', { file_path: 'a.txt', content: 'x' })).toEqual({ kind: 'tool', toolName: 'Write', details: ['Write (a.txt)'] });
+    const q = toLiveRequest('AskUserQuestion', { questions: [{ question: '¿?', header: 'H', options: [{ label: 'A', description: 'd' }] }] });
+    expect(q.questions).toEqual([{ question: '¿?', header: 'H', multiSelect: false, options: [{ label: 'A', description: 'd' }] }]);
   });
 });

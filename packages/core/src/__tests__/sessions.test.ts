@@ -149,6 +149,69 @@ describe('Sesiones: cambiar de cuenta sin perder la conversación', () => {
     }
   });
 
+  it('pedido en vivo: el CLI espera en medio del turno y sigue con la respuesta, sin relanzar', async () => {
+    const { core, mock, ws } = await boot(async (req) => {
+      const tool = await req.onPermissionRequest!({ kind: 'tool', toolName: 'Bash', details: ['Bash (npm test)'] });
+      const q = await req.onPermissionRequest!({
+        kind: 'question',
+        toolName: 'AskUserQuestion',
+        details: ['¿Color?'],
+        questions: [{ question: '¿Color?', options: [{ label: 'Rojo' }, { label: 'Azul' }] }],
+      });
+      return { text: `bash:${tool.approve} color:${q.answers?.['¿Color?']}` };
+    });
+    try {
+      const account = core.repo.listAgents()[0];
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      const turn = core.sessions.send(session.id, { message: 'corré los tests' });
+
+      const pendingLive = async () => {
+        for (let i = 0; i < 50; i++) {
+          const m = core.repo.listMessages(session.id).find((x) => x.approval?.live && x.approval.status === 'pending');
+          if (m) return m;
+          await sleep(10);
+        }
+        throw new Error('no apareció el pedido en vivo');
+      };
+
+      const first = await pendingLive();
+      expect(first.content).toContain('pide permiso para: Bash (npm test)');
+      expect(first.approval).toMatchObject({ kind: 'tool', live: true, actions: ['Bash'] });
+      expect(core.repo.busySessions.has(session.id)).toBe(true);
+      expect((await core.sessions.answerApproval(first.id, false)).message.approval?.status).toBe('rejected');
+
+      const second = await pendingLive();
+      expect(second.approval?.questions?.[0].options.map((o) => o.label)).toEqual(['Rojo', 'Azul']);
+      const answered = await core.sessions.answerApproval(second.id, true, { '¿Color?': 'Azul' });
+      expect(answered.message.approval).toMatchObject({ status: 'approved', answers: { '¿Color?': 'Azul' } });
+
+      const { replyMessage } = await turn;
+      expect(replyMessage.content).toBe('bash:false color:Azul');
+      expect(mock.calls).toHaveLength(1);
+      await expect(core.sessions.answerApproval(first.id, true)).rejects.toThrow('ya fue respondido');
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('pedido en vivo sin responder: al terminar el turno queda vencido', async () => {
+    const { core, ws } = await boot(async (req) => {
+      void req.onPermissionRequest!({ kind: 'tool', toolName: 'Write', details: ['Write (a.txt)'] });
+      await sleep(20);
+      return { text: 'terminé igual' };
+    });
+    try {
+      const account = core.repo.listAgents()[0];
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      await core.sessions.send(session.id, { message: 'hola' });
+      const live = core.repo.listMessages(session.id).find((m) => m.approval?.live)!;
+      expect(live.approval?.status).toBe('expired');
+      await expect(core.sessions.answerApproval(live.id, true)).rejects.toThrow('ya fue respondido');
+    } finally {
+      await core.close();
+    }
+  });
+
   it('en "Solo lectura" un bloqueo no pide permiso: sugiere cambiar de modo', async () => {
     const { core, ws } = await boot(() => ({ text: '', deniedActions: ['Bash'] }));
     try {
