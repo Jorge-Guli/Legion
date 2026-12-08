@@ -1,4 +1,5 @@
 import { executeCliAdapter, extractDeniedActions, extractDeniedDetails, extractSessionIdFromRecords, resolveResponseText } from './cli-base.js';
+import { runAcpTurn } from './acp-client.js';
 import { resolveExecutable } from './discovery.js';
 import { detectRateLimit, type CommandCatalog, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
@@ -89,6 +90,21 @@ export class AntigravityAdapter implements AgentAdapter {
   }
 
   run(req: RunRequest): Promise<RunResult> {
-    return executeCliAdapter(this, req);
+    if (!req.onPermissionRequest) return executeCliAdapter(this, req);
+    // En vivo por ACP (`agy acp`): agy pausa el turno para pedir permiso y Legion le contesta.
+    // Modos de agy: default, accept-edits, auto, plan. "Sin preguntar" = auto + Legion aprueba todo.
+    return runAcpTurn({
+      command: this.executableOverride || resolveExecutable('antigravity') || 'agy',
+      args: ['acp'],
+      cwd: req.cwd,
+      signal: req.signal,
+      prompt: req.prompt,
+      sessionId: req.externalSessionId,
+      modeId: req.permissionMode === 'plan' ? 'plan' : 'auto',
+      modelId: req.agent.model || null,
+      extraDirs: req.extraDirs,
+      autoApprove: req.permissionMode === 'bypass',
+      onPermissionRequest: req.onPermissionRequest,
+    });
   }
 }

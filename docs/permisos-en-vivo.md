@@ -67,7 +67,16 @@ En agy, con modo `default`, cada edición y cada comando pidió permiso, con el 
 ## Estado
 
 - **Claude: implementado.** `ClaudeAdapter.runLive` traduce cada `can_use_tool` a un `LivePermissionRequest` genérico. `SessionService.askLive` lo muestra como mensaje con `approval.live = true` y espera la respuesta. `answerApproval` le contesta al CLI sin relanzar el turno. Los pedidos que quedan sin responder al terminar el turno pasan a `expired`. La UI muestra tarjetas de permiso, plan (Aprobar y ejecutar / Seguir planeando) y pregunta (opciones). Probado de punta a punta con Claude real: permiso con regla `ask`, AskUserQuestion y salida de modo plan.
-- **agy, opencode y gemini: pendiente.** Hace falta un cliente ACP compartido que implemente el mismo `onPermissionRequest`.
+- **agy y opencode: implementado por ACP.** El cliente compartido está en `adapters/acp-client.ts` (`runAcpTurn`). Cada adapter solo decide el comando (`agy acp`, `opencode acp`), el env y los nombres de modo:
+  - agy: Solo lectura → `plan`; Puede trabajar → `auto`; Sin preguntar → `auto` y Legion aprueba solo cada pedido.
+  - opencode: Solo lectura → `plan`; Puede trabajar → `build`; Sin preguntar → `build` y Legion aprueba solo cada pedido.
+  - Retoma la conversación con `session/resume` (sirven también los ids de `-p`) y aplica modelo con `session/set_model` y carpetas extra con `additionalDirectories`, cuando el CLI lo ofrece.
+  - Implementa `fs/read_text_file` y `fs/write_text_file`: opencode le pide al cliente que escriba los archivos. Sin eso, el archivo no se crea aunque el modelo diga que sí.
+  - Después de la respuesta a `session/prompt` espera a que paren las actualizaciones (400 ms de silencio, 3 s como máximo): opencode manda los últimos fragmentos de texto después de responder.
+  - Probado por Legion con agy real (editar, borrar, retomar la conversación, modo plan) y con opencode real con un modelo local de Ollama (pedidos de Editar y Comando, permitir y rechazar).
+  - En esta cuenta, agy en auto no preguntó nada, ni para un borrado recursivo. Sus pedidos en vivo se probaron contra el CLI directo y con un agente falso en los tests.
+- **gemini: pendiente.** No tiene adapter en Legion. Con `gemini --acp` debería alcanzar con un adapter chico que use `runAcpTurn`.
+- **opencode: carpetas extra.** opencode no anuncia `additionalDirectories`, así que las carpetas extra se ignoran.
 
 ## Qué cambia en Legion
 

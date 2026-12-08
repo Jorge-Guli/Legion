@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AntigravityAdapter } from '../adapters/antigravity.js';
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { runAcpTurn, toLivePermission } from '../adapters/acp-client.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ClaudeAdapter, toLiveRequest } from '../adapters/claude.js';
@@ -385,3 +386,135 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     expect(q.questions).toEqual([{ question: '¿?', header: 'H', multiSelect: false, options: [{ label: 'A', description: 'd' }] }]);
   });
 });
+
+describe('Cliente ACP (agy / opencode en vivo)', () => {
+  // Agente ACP falso: anuncia modos, pide permiso para un comando y le pide al cliente escribir un archivo.
+  const FAKE_ACP = `
+import { createInterface } from 'node:readline';
+const NL = String.fromCharCode(10);
+const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + NL);
+const waiting = new Map();
+let next = 1000;
+const ask = (method, params) => new Promise((resolve) => { const id = next++; waiting.set(id, resolve); out({ id, method, params }); });
+const state = { mode: 'default', model: 'm-default', resumed: null, dirs: null };
+const update = (sessionId, u) => out({ method: 'session/update', params: { sessionId, update: u } });
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line);
+  if (m.method === undefined) { waiting.get(m.id)?.(m.result ?? { error: m.error }); return; }
+  const p = m.params ?? {};
+  const reply = (result) => out({ id: m.id, result });
+  const session = (id) => ({ sessionId: id, modes: { currentModeId: state.mode, availableModes: [{ id: 'default' }, { id: 'auto' }, { id: 'plan' }] }, models: { currentModelId: state.model } });
+  switch (m.method) {
+    case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, additionalDirectories: {} } } });
+    case 'session/new': state.dirs = p.additionalDirectories ?? null; return reply(session('nuevo-1'));
+    case 'session/resume': state.resumed = p.sessionId; return reply(session(p.sessionId));
+    case 'session/set_mode': state.mode = p.modeId; return reply({});
+    case 'session/set_model': state.model = p.modelId; return reply({});
+    case 'session/prompt': {
+      const sid = p.sessionId;
+      update(sid, { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'npm test', kind: 'execute', status: 'pending', rawInput: { command: 'npm test' } });
+      const perm = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 't1' }, options: [
+        { optionId: 'si', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Deny', kind: 'reject_once' }] });
+      const choice = perm.outcome?.optionId ?? 'cancelled';
+      const w = await ask('fs/write_text_file', { sessionId: sid, path: p.prompt[0].text.split('|')[1], content: 'ESCRITO' });
+      update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'perm=' + choice } });
+      update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' mode=' + state.mode + ' model=' + state.model } });
+      update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' resumed=' + state.resumed + ' dirs=' + JSON.stringify(state.dirs) + ' write=' + (w && !w.error) } });
+      reply({ stopReason: 'end_turn' });
+      // Como opencode: el último fragmento llega después de responder el prompt.
+      setTimeout(() => update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' fin' } }), 100);
+      return;
+    }
+    default: out({ id: m.id, error: { code: -32601, message: 'no' } });
+  }
+});
+`;
+
+  const agyAgent = {
+    id: 'a1', name: 'Agy', provider: 'antigravity' as const, model: 'm-elegido', configDir: null, baseUrl: null,
+    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, createdAt: '', updatedAt: '',
+  };
+
+  it('pide permiso en vivo, escribe archivos por el CLI y aplica modo, modelo y carpetas extra', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legion-acp-'));
+    const target = join(dir, 'sub', 'salida.txt');
+    const adapter = new AntigravityAdapter(writeFakeCli(FAKE_ACP, 'agy'));
+    const asked: string[] = [];
+    const res = await adapter.run({
+      agent: agyAgent,
+      prompt: `hacé algo|${target}`,
+      cwd: dir,
+      permissionMode: 'auto',
+      extraDirs: ['C:/otra'],
+      onPermissionRequest: async (r) => {
+        asked.push(r.details.join('|'));
+        return { approve: true };
+      },
+    });
+    expect(res.errorMessage).toBeNull();
+    expect(asked).toEqual(['Comando (npm test)']);
+    expect(res.text).toBe('perm=si mode=auto model=m-elegido resumed=null dirs=["C:/otra"] write=true fin');
+    expect(res.externalSessionId).toBe('nuevo-1');
+    expect(readFileSync(target, 'utf8')).toBe('ESCRITO');
+  }, 20_000);
+
+  it('retoma la conversación del CLI; rechazar y "Sin preguntar" se contestan con la opción del CLI', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legion-acp-'));
+    const adapter = new AntigravityAdapter(writeFakeCli(FAKE_ACP, 'agy'));
+    const rejected = await adapter.run({
+      agent: agyAgent,
+      prompt: `x|${join(dir, 'a.txt')}`,
+      cwd: dir,
+      permissionMode: 'plan',
+      externalSessionId: 'conv-7',
+      onPermissionRequest: async () => ({ approve: false }),
+    });
+    expect(rejected.text).toContain('perm=no mode=plan');
+    expect(rejected.text).toContain('resumed=conv-7');
+    expect(rejected.externalSessionId).toBe('conv-7');
+
+    let asked = 0;
+    const bypass = await adapter.run({
+      agent: agyAgent,
+      prompt: `x|${join(dir, 'b.txt')}`,
+      cwd: dir,
+      permissionMode: 'bypass',
+      onPermissionRequest: async () => {
+        asked++;
+        return { approve: false };
+      },
+    });
+    expect(asked).toBe(0);
+    expect(bypass.text).toContain('perm=si mode=auto');
+  }, 20_000);
+
+  it('traduce el tool call de ACP a un detalle legible', () => {
+    expect(toLivePermission({ kind: 'edit', title: 'File a.txt', locations: [{ path: 'C:/p/a.txt' }] }).details).toEqual(['Editar (C:/p/a.txt)']);
+    expect(toLivePermission({ kind: 'execute', title: 'bash' }).details).toEqual(['Comando (bash)']);
+    expect(toLivePermission({ name: 'run_command', kind: 'execute', rawInput: { CommandLine: 'node -v' } })).toEqual({
+      kind: 'tool',
+      toolName: 'run_command',
+      details: ['Comando (node -v)'],
+    });
+  });
+
+  it('si el CLI no arranca, el turno falla con un error legible', async () => {
+    const res = await runAcpTurn({ command: join(tmpdir(), 'no-existe-legion.exe'), args: ['acp'], cwd: tmpdir(), prompt: 'x' });
+    expect(res.exitCode).not.toBe(0);
+    expect(res.errorMessage).toBeTruthy();
+  });
+});
+
+function writeFakeCli(script: string, name: string): string {
+  const dir = mkdtempSync(join(tmpdir(), `legion-fake-${name}-`));
+  writeFileSync(join(dir, 'fake.mjs'), script);
+  if (process.platform === 'win32') {
+    const cmd = join(dir, `${name}.cmd`);
+    writeFileSync(cmd, `@"${process.execPath}" "%~dp0fake.mjs" %*\r\n`);
+    return cmd;
+  }
+  const sh = join(dir, name);
+  writeFileSync(sh, `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake.mjs" "$@"\n`);
+  chmodSync(sh, 0o755);
+  return sh;
+}

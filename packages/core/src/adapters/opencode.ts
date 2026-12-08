@@ -1,4 +1,5 @@
 import { executeCliAdapter, extractDeniedActions, extractDeniedDetails, extractSessionIdFromRecords, extractTextFromRecords, resolveResponseText } from './cli-base.js';
+import { runAcpTurn } from './acp-client.js';
 import { resolveExecutable } from './discovery.js';
 import { detectRateLimit, type CommandCatalog, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
@@ -109,6 +110,23 @@ export class OpenCodeAdapter implements AgentAdapter {
   }
 
   run(req: RunRequest): Promise<RunResult> {
-    return executeCliAdapter(this, req);
+    if (!req.onPermissionRequest) return executeCliAdapter(this, req);
+    // En vivo por ACP (`opencode acp`). Modos de opencode: build y plan. "Sin preguntar" = build + Legion aprueba todo.
+    const spec = this.buildCommand(req);
+    const m = spec.args.indexOf('-m');
+    return runAcpTurn({
+      command: spec.command,
+      args: ['acp'],
+      cwd: req.cwd,
+      env: spec.env,
+      signal: req.signal,
+      prompt: req.prompt,
+      sessionId: req.externalSessionId,
+      modeId: req.permissionMode === 'plan' ? 'plan' : 'build',
+      modelId: m >= 0 ? spec.args[m + 1] : null,
+      extraDirs: req.extraDirs,
+      autoApprove: req.permissionMode === 'bypass',
+      onPermissionRequest: req.onPermissionRequest,
+    });
   }
 }

@@ -237,6 +237,8 @@ export interface InteractiveProcess {
   writeLine(line: string): void;
   /** Cierra stdin (el CLI termina cuando no espera más entrada). */
   end(): void;
+  /** Termina el proceso (CLIs que siguen vivos después del turno, como los servidores ACP). */
+  kill(): void;
   /** Se resuelve cuando el proceso termina, con toda la salida acumulada. */
   done: Promise<ProcessOutput>;
 }
@@ -297,6 +299,9 @@ export function spawnInteractive(
     },
     end: () => {
       if (!child.stdin.destroyed) child.stdin.end();
+    },
+    kill: () => {
+      if (child.exitCode === null && !child.killed) child.kill();
     },
     done,
   };
