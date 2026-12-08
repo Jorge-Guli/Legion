@@ -49,7 +49,8 @@ export class OpenCodeAdapter implements AgentAdapter {
       configObj.model = effectiveModel;
     }
 
-    if (effectiveModel) {
+    // "auto" solo existe en el router de Legion (endpoint). Sin endpoint, opencode elige su modelo por defecto.
+    if (effectiveModel && !(effectiveModel === 'auto' && !req.agent.baseUrl)) {
       args.push('-m', effectiveModel);
     }
 
