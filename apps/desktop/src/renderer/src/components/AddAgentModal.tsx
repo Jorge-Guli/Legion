@@ -42,9 +42,9 @@ const PROVIDER_OPTIONS: Array<{
   ...(SHOW_LOCAL_ROUTERS
     ? [
         {
-          id: 'opencode' as const,
+          id: 'qwen' as const,
           label: 'Agregador o API (/v1)',
-          subtitle: 'OpenRouter, Kilo, Groq, Ollama… con tu clave (corre con opencode)',
+          subtitle: 'OpenRouter, Kilo, Groq, Ollama… con tu clave (corre con Qwen Code, incluido en Legion)',
         },
       ]
     : []),
@@ -139,7 +139,7 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
       setApiKey('');
       return;
     }
-    setProvider(agent.provider === 'mock' ? 'opencode' : agent.provider);
+    setProvider(agent.provider === 'mock' ? 'qwen' : agent.provider);
     setName(agent.name);
     setConfigDir(agent.configDir ?? '');
     setEndpointPreset(agent.endpointPreset ?? 'custom');
@@ -154,7 +154,7 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
 
   const handleProviderChange = (next: SelectableProvider) => {
     setProvider(next);
-    if (next === 'opencode') {
+    if (next === 'qwen') {
       setBaseUrl(ENDPOINT_PRESETS[endpointPreset].baseUrl);
     }
     setOauthLaunched(false);
@@ -217,14 +217,14 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || submitting) return;
-    if (provider === 'opencode' && !baseUrl.trim()) return;
+    if (provider === 'qwen' && !baseUrl.trim()) return;
     setSubmitting(true);
     try {
       if (agent) {
         // apiKey vacío = conservar la actual.
         await updateAgent(
           agent.id,
-          agent.provider === 'opencode'
+          agent.provider === 'qwen'
             ? {
                 name: name.trim(),
                 baseUrl: baseUrl.trim() || null,
@@ -241,11 +241,11 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
         name: name.trim(),
         provider,
         configDir: provider === 'claude' || provider === 'codex' ? configDir.trim() || null : null,
-        baseUrl: provider === 'opencode' ? baseUrl.trim() || null : null,
-        apiKey: provider === 'opencode' ? apiKey.trim() || null : null,
-        endpointPreset: provider === 'opencode' ? endpointPreset : null,
+        baseUrl: provider === 'qwen' ? baseUrl.trim() || null : null,
+        apiKey: provider === 'qwen' ? apiKey.trim() || null : null,
+        endpointPreset: provider === 'qwen' ? endpointPreset : null,
         // Modelo por defecto de la conexión: el primero gratis que admite herramientas, si se consultó la lista.
-        ...(provider === 'opencode' && pickDefaultModel(discovered) ? { model: pickDefaultModel(discovered)! } : {}),
+        ...(provider === 'qwen' && pickDefaultModel(discovered) ? { model: pickDefaultModel(discovered)! } : {}),
       });
       setDiscovered([]);
       setName('');
@@ -330,7 +330,7 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
           </div>
 
           {/* 16 Grouped Presets + Discovery */}
-          {provider === 'opencode' && (
+          {provider === 'qwen' && (
             <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
@@ -340,7 +340,7 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
                   </span>
                 </div>
                 <span className="text-[10px] text-zinc-400">
-                  Inyectado en memoria (sin tocar ~/.config/opencode)
+                  Inyectado en memoria (sin tocar ~/.qwen)
                 </span>
               </div>
 
@@ -520,7 +520,7 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
               type="submit"
               disabled={
                 !name.trim() ||
-                (provider === 'opencode' && !baseUrl.trim()) ||
+                (provider === 'qwen' && !baseUrl.trim()) ||
                 submitting ||
                 loading
               }

@@ -5,11 +5,12 @@
   "description": "Legion: Local-first, ToS-safe multi-agent team orchestrator with 1-click Architect handoff",
   "scripts": {
     "dev": "pnpm --filter @legion/desktop dev",
+    "qwen": "node scripts/fetch-qwen.mjs",
     "dev:core": "pnpm --filter @legion/core dev",
     "build": "pnpm --filter @legion/shared build && pnpm --filter @legion/core build && pnpm --filter @legion/desktop build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @legion/core test",
-    "dist": "pnpm --filter @legion/shared build && pnpm --filter @legion/core build && node scripts/build-core.mjs && pnpm --filter @legion/desktop dist"
+    "dist": "pnpm --filter @legion/shared build && pnpm --filter @legion/core build && node scripts/build-core.mjs && node scripts/fetch-qwen.mjs && pnpm --filter @legion/desktop dist"
   },
   "engines": {
     "node": ">=22.5.0",

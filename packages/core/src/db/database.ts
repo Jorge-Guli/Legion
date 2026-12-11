@@ -111,6 +111,7 @@ function migrateSchema(db: DatabaseSync): void {
   dropProviderCheck(db);
   addPoolAgentColumn(db);
   replacePoolWithFreeLlmApi(db);
+  moveEndpointAccountsToQwen(db);
 }
 
 const LEGACY_TABLES = [
@@ -398,6 +399,26 @@ function replacePoolWithFreeLlmApi(db: DatabaseSync): void {
     db.exec('DROP TABLE IF EXISTS router_providers;');
     db.exec('DROP TABLE IF EXISTS router_settings;');
     db.exec('PRAGMA user_version = 9;');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/**
+ * user_version 10: las cuentas de API y agregadores (las que tienen endpoint, incluida la de FreeLLMAPI) pasan de
+ * opencode a Qwen Code, que viene con Legion. Las sesiones de opencode no sirven en Qwen: se olvidan y el próximo
+ * turno le pasa el historial de la conversación como contexto (igual que al cambiar de cuenta).
+ */
+function moveEndpointAccountsToQwen(db: DatabaseSync): void {
+  const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  if (userVersion >= 10) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec("DELETE FROM cli_sessions WHERE account_id IN (SELECT id FROM agents WHERE provider = 'opencode' AND base_url IS NOT NULL)");
+    db.prepare("UPDATE agents SET provider = 'qwen', updated_at = ? WHERE provider = 'opencode' AND base_url IS NOT NULL").run(new Date().toISOString());
+    db.exec('PRAGMA user_version = 10;');
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');

@@ -32,7 +32,7 @@ FreeLLMAPI trae proveedores que andan sin cuenta: AI Horde, AISense, Halx, Kilo,
   - Se aplica antes de aceptar turnos cada vez que arranca.
 - **Instalación nueva:** FreeLLMAPI suma esos proveedores solo, después de su primera sincronización de catálogo. Mientras su ajuste `keyless_defaults` siga en `pending`, Legion los vuelve a apagar cada 5 s.
 - **Sin cuentas y con la opción apagada:** la cuenta Gratis no tiene modelos, y el modal lo avisa.
-- **Solo con proveedores sin clave:** anda, pero flojo. Los CLIs mandan pedidos largos (opencode, ~38.000 tokens de entrada aun para un "hola"), y estos proveedores suelen responder 429 (OVH) o tardar más de 60 s (Kilo). Cuando FreeLLMAPI se rinde (5xx), el chat dice que ningún proveedor gratis pudo responder y sugiere sumar una cuenta con clave gratis.
+- **Solo con proveedores sin clave:** anda, pero flojo. Los CLIs mandan pedidos largos (opencode mandaba ~38.000 tokens de entrada aun para un "hola"; Qwen Code, ~8.000), y estos proveedores suelen responder 429 (OVH) o tardar más de 60 s (Kilo). Cuando FreeLLMAPI se rinde (5xx), el chat dice que ningún proveedor gratis pudo responder y sugiere sumar una cuenta con clave gratis.
 
 Si elegís un modelo puntual y sus claves están en pausa, el turno corta y el chat lo dice, por ejemplo: "para este modelo 2 clave(s) en pausa por los límites gratis; vuelve a las 11:43. Elegí el modelo "auto"…".
 
@@ -45,7 +45,7 @@ sequenceDiagram
   participant API as http-server
   participant SVC as FreeLlmApiService
   participant F as FreeLLMAPI (hijo)
-  participant OC as opencode
+  participant OC as Qwen Code
   participant PX as Proxy de cuentas
 
   Note over SVC,F: al arrancar el daemon

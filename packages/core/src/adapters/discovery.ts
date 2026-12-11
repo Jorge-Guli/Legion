@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { listCodexModels } from './codex.js';
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   ANTIGRAVITY_FALLBACK_MODELS,
   CLAUDE_DEFAULT_MODELS,
@@ -89,7 +90,7 @@ function getVersion(executablePath: string): string | null {
 
 export function detectInstalledClis(): CliInfo[] {
   const providers: CliProvider[] = ['antigravity', 'claude', 'opencode', 'codex'];
-  return providers.map((provider) => {
+  const clis: CliInfo[] = providers.map((provider) => {
     const executablePath = resolveExecutable(provider);
     if (!executablePath) {
       return { provider, installed: false, executablePath: null, version: null };
@@ -97,6 +98,28 @@ export function detectInstalledClis(): CliInfo[] {
     const version = getVersion(executablePath);
     return { provider, installed: true, executablePath, version };
   });
+  // Qwen Code viene con Legion (corre las cuentas de API y la Gratis): no hay que instalarlo.
+  const qwenCli = resolveQwenCli();
+  clis.push({ provider: 'qwen', installed: Boolean(qwenCli), executablePath: qwenCli, version: qwenCli ? readQwenVersion(qwenCli) : null });
+  return clis;
+}
+
+/** Qwen Code que baja scripts/fetch-qwen.mjs (en el instalador viene aparte y la app lo indica con LEGION_QWEN_PATH). */
+export const DEFAULT_QWEN_CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'vendor', 'qwen', 'node_modules', '@qwen-code', 'qwen-code', 'cli.js');
+
+/** cli.js de Qwen Code, o null si esta instalación no lo trae. */
+export function resolveQwenCli(): string | null {
+  const path = process.env.LEGION_QWEN_PATH || DEFAULT_QWEN_CLI;
+  return existsSync(path) ? path : null;
+}
+
+function readQwenVersion(cliPath: string): string | null {
+  try {
+    const pkg = JSON.parse(readFileSync(join(dirname(cliPath), 'package.json'), 'utf8')) as { version?: string };
+    return pkg.version ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function parseAgyModelsOutput(stdout: string): CliModelOption[] {

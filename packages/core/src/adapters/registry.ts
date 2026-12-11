@@ -4,6 +4,7 @@ import { ClaudeAdapter } from './claude.js';
 import { CodexAdapter } from './codex.js';
 import { MockAdapter } from './mock.js';
 import { OpenCodeAdapter } from './opencode.js';
+import { QwenAdapter } from './qwen.js';
 import type { AgentAdapter } from './types.js';
 
 export class AdapterRegistry {
@@ -14,6 +15,7 @@ export class AdapterRegistry {
     this.adapters.set('claude', customAdapters?.claude ?? new ClaudeAdapter());
     this.adapters.set('opencode', customAdapters?.opencode ?? new OpenCodeAdapter());
     this.adapters.set('codex', customAdapters?.codex ?? new CodexAdapter());
+    this.adapters.set('qwen', customAdapters?.qwen ?? new QwenAdapter());
     this.adapters.set('mock', customAdapters?.mock ?? new MockAdapter());
   }
 

@@ -99,7 +99,7 @@ describe('FreeLLMAPI integrado', () => {
       seedDefaultAgents: false,
       freellmapi: true,
       freellmapiServerPath: serverPath,
-      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
+      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, qwen: mock, mock }),
     });
     const base = `http://127.0.0.1:${core.port}`;
     const configs = () =>
@@ -127,14 +127,14 @@ describe('FreeLLMAPI integrado', () => {
 
       // La cuenta aparece sola y lista solo los modelos que algún proveedor sirve ahora.
       const account = (await json<{ agents: AgentProfile[] }>(`${base}/api/agents`)).agents.find((a) => a.endpointPreset === 'freellmapi');
-      expect(account).toMatchObject({ name: 'Gratis (FreeLLMAPI)', provider: 'opencode', model: 'auto', endpointPreset: 'freellmapi' });
+      expect(account).toMatchObject({ name: 'Gratis (FreeLLMAPI)', provider: 'qwen', model: 'auto', endpointPreset: 'freellmapi' });
       const models = await json<{ models: CliModelOption[] }>(`${base}/api/agents/${FREELLMAPI_ACCOUNT_ID}/models`);
       expect(models.models.map((m) => m.id)).toEqual(['auto', 'pausado']);
 
       // Una cuenta de agregador nueva le pasa su clave (reinicio).
       const { agent: groq } = await json<{ agent: AgentProfile }>(`${base}/api/agents`, {
         method: 'POST',
-        body: JSON.stringify({ name: 'Groq', provider: 'opencode', endpointPreset: 'groq', baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'gsk-1' }),
+        body: JSON.stringify({ name: 'Groq', provider: 'qwen', endpointPreset: 'groq', baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'gsk-1' }),
       });
       await core.freellmapi.start();
       expect(configs().at(-1)!.keys).toEqual([{ platform: 'groq', key: 'gsk-1', label: 'legion:Groq', enabled: true }]);

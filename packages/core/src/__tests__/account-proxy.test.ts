@@ -56,7 +56,7 @@ describe('Claves de las cuentas', () => {
     const db = openDatabase(':memory:');
     const box = new SecretBox();
     const repo = new LegionRepository(db, box);
-    const a = repo.createAgent({ name: 'OR', provider: 'opencode', model: 'auto', baseUrl: 'https://x/v1', apiKey: 'sk-secreta' });
+    const a = repo.createAgent({ name: 'OR', provider: 'qwen', model: 'auto', baseUrl: 'https://x/v1', apiKey: 'sk-secreta' });
     const raw = (db.prepare('SELECT api_key FROM agents WHERE id = ?').get(a.id) as { api_key: string }).api_key;
     expect(raw).toMatch(/^v1:/);
     expect(raw).not.toContain('sk-secreta');
@@ -117,13 +117,13 @@ describe('Modelos de una conexión', () => {
       dbPath: join(tempDir('legion-pool-'), 'legion.db'),
       dataDir: tempDir('legion-pool-data-'),
       seedDefaultAgents: false,
-      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
+      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, qwen: mock, mock }),
     });
     const base = `http://127.0.0.1:${core.port}`;
     try {
       const { agent: conn } = await json<{ agent: AgentProfile }>(`${base}/api/agents`, {
         method: 'POST',
-        body: JSON.stringify({ name: 'OpenRouter', provider: 'opencode', endpointPreset: 'openrouter', baseUrl: upstreamUrl, apiKey: 'sk-1' }),
+        body: JSON.stringify({ name: 'OpenRouter', provider: 'qwen', endpointPreset: 'openrouter', baseUrl: upstreamUrl, apiKey: 'sk-1' }),
       });
 
       const listed = await json<{ models: CliModelOption[] }>(`${base}/api/agents/${conn.id}/models`);
@@ -168,13 +168,13 @@ describe('Proxy de cuentas de agregador', () => {
       dbPath: join(tempDir('legion-proxy-'), 'legion.db'),
       dataDir: tempDir('legion-proxy-data-'),
       seedDefaultAgents: false,
-      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
+      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, qwen: mock, mock }),
     });
     const base = `http://127.0.0.1:${core.port}`;
     try {
       const { agent: conn } = await json<{ agent: AgentProfile }>(`${base}/api/agents`, {
         method: 'POST',
-        body: JSON.stringify({ name: 'OpenRouter', provider: 'opencode', endpointPreset: 'openrouter', baseUrl: upstreamUrl, apiKey: 'sk-real' }),
+        body: JSON.stringify({ name: 'OpenRouter', provider: 'qwen', endpointPreset: 'openrouter', baseUrl: upstreamUrl, apiKey: 'sk-real' }),
       });
       const { workspace } = await json<{ workspace: { id: string } }>(`${base}/api/workspaces`, {
         method: 'POST',

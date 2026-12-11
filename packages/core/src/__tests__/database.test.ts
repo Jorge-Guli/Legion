@@ -122,7 +122,34 @@ describe('Database & LegionRepository', () => {
     expect(repo2.getSession(s2.id)?.accountId).toBe(pool.id);
     const tables = db2.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'router_%'").all();
     expect(tables).toEqual([]);
-    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(9);
+    expect(repo2.getAgent(pool.id)?.provider).toBe('qwen');
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(10);
+    db2.close();
+  });
+
+  it('v10: las cuentas con endpoint pasan de opencode a Qwen Code y olvidan sus sesiones de opencode', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo10', mode: 'git', defaultBranch: 'main' });
+    const api = repo.createAgent({ name: 'OpenRouter', provider: 'opencode', model: 'auto', baseUrl: 'https://openrouter.ai/api/v1', endpointPreset: 'openrouter' });
+    const plain = repo.createAgent({ name: 'opencode', provider: 'opencode', model: 'opencode/big-pickle' });
+    const claude = repo.createAgent({ name: 'Claude', provider: 'claude', model: 'sonnet' });
+    const s = repo.createSession({ workspaceId: ws.id, accountId: api.id });
+    repo.setCliSessionId(s.id, api.id, 'oc-1');
+    repo.setCliSessionId(s.id, plain.id, 'oc-2');
+    repo.setCliSessionId(s.id, claude.id, 'cl-1');
+    db.exec('PRAGMA user_version = 9;');
+    db.close();
+
+    const db2 = openDatabase(file);
+    const repo2 = new LegionRepository(db2);
+    expect(repo2.getAgent(api.id)?.provider).toBe('qwen');
+    expect(repo2.getAgent(plain.id)?.provider).toBe('opencode');
+    expect(repo2.getCliSessionId(s.id, api.id)).toBeNull();
+    expect(repo2.getCliSessionId(s.id, plain.id)).toBe('oc-2');
+    expect(repo2.getCliSessionId(s.id, claude.id)).toBe('cl-1');
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(10);
     db2.close();
   });
 

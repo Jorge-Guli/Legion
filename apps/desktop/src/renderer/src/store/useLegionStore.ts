@@ -213,6 +213,7 @@ export const useLegionStore = create<LegionState>((set, get) => ({
     antigravity: ANTIGRAVITY_FALLBACK_MODELS,
     claude: CLAUDE_DEFAULT_MODELS,
     opencode: [{ id: 'auto', label: 'Auto (Free Pool / Failover)' }],
+    qwen: [{ id: 'auto', label: 'Auto' }],
   },
   sessions: [],
   activeSessionByWorkspace: {},

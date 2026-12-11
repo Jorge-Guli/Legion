@@ -48,6 +48,7 @@ const PROVIDER_LABEL: Record<AgentProvider, string> = {
   claude: 'Claude',
   opencode: 'OpenCode',
   codex: 'Codex',
+  qwen: 'Qwen Code',
   mock: 'Mock',
 };
 
@@ -188,7 +189,8 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenFreeModels }: S
 
         {/* CLIs detectados: bajan de línea si no entran (pueden ser varios). */}
         <div className="flex flex-wrap items-center gap-1.5" title="CLIs locales detectados">
-          {clis.filter((cli) => SHOW_LOCAL_ROUTERS || cli.provider !== 'opencode').map((cli) => (
+          {/* opencode ya no lo usa Legion; Qwen Code viene incluido y corre las cuentas de API. */}
+          {clis.filter((cli) => cli.provider !== 'opencode' && (SHOW_LOCAL_ROUTERS || cli.provider !== 'qwen')).map((cli) => (
             <span
               key={cli.provider}
               title={`${PROVIDER_LABEL[cli.provider]}: ${

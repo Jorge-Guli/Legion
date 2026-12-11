@@ -137,7 +137,7 @@ export function createLegionHttpApp(
       });
       return c.json(result);
     }
-    if (agent.provider === 'mock') return c.json({ models: [] });
+    if (agent.provider === 'mock' || agent.provider === 'qwen') return c.json({ models: [] });
     return c.json({ models: (await listCliModels(agent.provider, { refresh })).models });
   });
 

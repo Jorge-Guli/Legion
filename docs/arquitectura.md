@@ -1,6 +1,6 @@
 # Arquitectura de Legion
 
-Legion es una capa sobre los CLIs oficiales de IA (agy/Antigravity, Claude Code, Codex, opencode). Sirve para cambiar de cuenta sin perder la conversación. Guarda **cuentas** y **sesiones**. Los agentes, las herramientas y los subagentes son de cada CLI: Legion no los reimplementa.
+Legion es una capa sobre los CLIs oficiales de IA (agy/Antigravity, Claude Code, Codex) y de Qwen Code, que viene incluido para las cuentas de API. Sirve para cambiar de cuenta sin perder la conversación. Guarda **cuentas** y **sesiones**. Los agentes, las herramientas y los subagentes son de cada CLI: Legion no los reimplementa.
 
 Principio: Legion expone todo lo que ofrece el CLI elegido (comandos, permisos, preguntas) sin recortar nada.
 
@@ -25,7 +25,7 @@ flowchart LR
     HTTP["server/http-server.ts<br/>Hono REST + WebSocket /ws"]
     Sessions["services/session-service.ts<br/>cola por sesión, handoff de contexto"]
     Prompt["services/prompt-builder.ts<br/>contexto en texto plano, igual para todos los CLIs"]
-    Adapters["adapters/<br/>claude · antigravity · codex · opencode · mock"]
+    Adapters["adapters/<br/>claude · antigravity · codex · qwen · opencode (legado) · mock"]
     Router["services/account-proxy.ts<br/>proxy de cuentas /v1/accounts/:id"]
     Catalog["services/model-catalog.ts<br/>gratis / herramientas / disponibles"]
     FLA["services/freellmapi-service.ts<br/>proceso hijo FreeLLMAPI"]
@@ -37,7 +37,7 @@ flowchart LR
     Claude["claude (stream-json)"]
     Agy["agy (ACP)"]
     Codex["codex app-server (JSON-RPC)"]
-    OpenCode["opencode acp (ACP)"]
+    Qwen["Qwen Code --acp (ACP)<br/>incluido en Legion"]
   end
 
   Vendor["vendor/freellmapi/server.mjs<br/>FreeLLMAPI empaquetado"]
@@ -48,8 +48,8 @@ flowchart LR
   HTTP -- "WS: message:*, session:*, agent:*" --> UI
   HTTP --> Sessions --> Prompt
   Sessions --> Adapters
-  Adapters --> Claude & Agy & Codex & OpenCode
-  OpenCode -- "OPENCODE_CONFIG_CONTENT<br/>baseURL = proxy de Legion" --> Router
+  Adapters --> Claude & Agy & Codex & Qwen
+  Qwen -- "OPENAI_BASE_URL = proxy de Legion<br/>OPENAI_API_KEY = clave efímera" --> Router
   Router -- "clave real de la cuenta" --> Providers
   Router -- "clave única" --> Vendor
   FLA -- "spawn, FREEAPI_CONFIG_JSON" --> Vendor
@@ -86,7 +86,7 @@ erDiagram
   }
   agents {
     text id PK
-    text provider "claude | antigravity | codex | opencode | mock"
+    text provider "claude | antigravity | codex | qwen | opencode | mock"
     text model
     text config_dir "CLAUDE_CONFIG_DIR, perfiles"
     text base_url "solo cuentas /v1"
@@ -159,21 +159,22 @@ sequenceDiagram
 | Claude Code | `claude.ts` | `--output-format stream-json`, `can_use_tool` | sí | `CLAUDE_CONFIG_DIR` por cuenta |
 | agy (Antigravity) | `antigravity.ts` + `acp-client.ts` | ACP (JSON-RPC por stdio) | sí | la sesión de agy de la máquina (una cuenta) |
 | Codex | `codex.ts` | `codex app-server` (JSON-RPC) | sí | `CODEX_HOME` por cuenta |
-| opencode | `opencode.ts` + `acp-client.ts` | `opencode acp` | sí | config efímera `OPENCODE_CONFIG_CONTENT` |
+| Qwen Code (incluido) | `qwen.ts` + `acp-client.ts` | `cli.js --acp` | sí | endpoint por env, `QWEN_HOME=<dataDir>/qwen` |
+| opencode (legado) | `opencode.ts` + `acp-client.ts` | `opencode acp` | sí | config efímera `OPENCODE_CONFIG_CONTENT` |
 
 Las diferencias entre CLIs viven solo en `src/adapters/`. `prompt-builder.ts` no sabe qué CLI corre (AGENTS.md §3).
 
 ## 5. Cuentas de agregador y FreeLLMAPI
 
-Una cuenta "Agregador o API" (OpenRouter, Groq, Kilo, Ollama…) corre con **opencode** por debajo. opencode no recibe la URL del servicio sino la del **proxy de cuentas** de Legion, junto con una clave efímera generada al arrancar el daemon. La clave real nunca sale del daemon.
+Una cuenta "Agregador o API" (OpenRouter, Groq, Kilo, Ollama…) corre con **Qwen Code**, que viene dentro de Legion (`scripts/fetch-qwen.mjs`, AGENTS.md §11). Qwen no recibe la URL del servicio sino la del **proxy de cuentas** de Legion, junto con una clave efímera generada al arrancar el daemon. La clave real nunca sale del daemon.
 
 ```mermaid
 flowchart TB
-  OC["opencode acp<br/>(baseURL = 127.0.0.1:4780/v1/accounts/:id,<br/>apiKey = clave efímera)"]
+  OC["Qwen Code --acp<br/>(OPENAI_BASE_URL = 127.0.0.1:4780/v1/accounts/:id,<br/>OPENAI_API_KEY = clave efímera)"]
   subgraph Daemon["daemon de Legion"]
     PX["Proxy de cuentas<br/>proxyAccountChat()"]
     RES["resolveEndpoint(cuenta)"]
-    ERR["finalError(): 400 que opencode no reintenta<br/>+ takeError() para el chat"]
+    ERR["finalError(): 400 que el CLI no reintenta<br/>+ takeError() para el chat"]
   end
   FLA["FreeLLMAPI (hijo, 127.0.0.1:puerto libre)"]
   SVC["Servicio de la cuenta<br/>(OpenRouter, Groq…)"]
@@ -185,7 +186,7 @@ flowchart TB
   PX -- "429 / 5xx / 401 / 403 / red" --> ERR
 ```
 
-- **Por qué el proxy:** opencode reintenta para siempre un 429/5xx y cualquier texto con "rate limit", "too many requests" u "overloaded". Sin el proxy, un modelo gratis saturado colgaba el turno sin aviso. Ahora el turno corta en unos segundos y el chat explica el motivo.
+- **Por qué el proxy:** la clave real no sale del daemon, la URL de FreeLLMAPI cambia con su puerto, y los cortes del servicio terminan el turno con un motivo claro. opencode (el CLI de antes) reintentaba para siempre un 429/5xx y cualquier texto con "rate limit", "too many requests" u "overloaded". Sin el proxy, un modelo gratis saturado colgaba el turno sin aviso. Ahora el turno corta en unos segundos y el chat explica el motivo.
 - **FreeLLMAPI ("Modelos gratis"):** junta las capas gratis de las cuentas en un solo `auto` y lleva la cuenta del uso de cada clave. Los proveedores sin clave (ven los prompts) son opcionales y vienen apagados. Reemplazó al pool de versiones anteriores (migración v9). Ver [freellmapi.md](freellmapi.md).
 
 ## 6. Seguridad

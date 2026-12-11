@@ -208,14 +208,6 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     defaultConfigDirSuffix: '.claude-cuenta2',
     description: 'Segundo perfil aislado vía CLAUDE_CONFIG_DIR (~/.claude-cuenta2)',
   },
-  {
-    id: 'opencode-deepseek',
-    name: 'DeepSeek (OpenCode)',
-    provider: 'opencode',
-    model: 'opencode/deepseek-v4-pro',
-    defaultConfigDirSuffix: null,
-    description: 'DeepSeek vía OpenCode',
-  },
 ];
 
 /** Modelo por defecto de una cuenta nueva; cada sesión puede elegir otro. */
@@ -227,7 +219,7 @@ export function defaultModelForProvider(
   if (provider === 'antigravity') return 'gemini-4-neon-high';
   // Codex: sin modelo explícito usa el de la cuenta (config.toml).
   if (provider === 'codex') return 'default';
-  if (provider === 'opencode') {
+  if (provider === 'opencode' || provider === 'qwen') {
     return (endpointPreset && ENDPOINT_PRESETS[endpointPreset]?.defaultModel) || 'auto';
   }
   return 'mock';

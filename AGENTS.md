@@ -71,9 +71,9 @@ Respect strict dependency direction: `@legion/shared` <- `@legion/core` and `@le
 ## 6. ToS-Safe Policy & Auth Isolation
 
 - **NEVER** implement OAuth proxy spoofing, credential harvesting, or undocumented API clients.
-- All LLM execution must go through official CLI adapters (`AntigravityAdapter`, `ClaudeAdapter`, `OpenCodeAdapter`) or `MockAdapter` in tests.
+- All LLM execution must go through official CLI adapters (`AntigravityAdapter`, `ClaudeAdapter`, `CodexAdapter`, `QwenAdapter`, legacy `OpenCodeAdapter`) or `MockAdapter` in tests.
 - Multi-account Claude profiles are isolated exclusively via the `CLAUDE_CONFIG_DIR` environment variable (`ClaudeAdapter.buildCommand`).
-- OpenCode local/aggregator endpoints (`freellmapi`, `ollama`, `ollama_cloud`, `openrouter`, `huggingface`, `kilocode`, `opencode_zen`, `deepseek`, `groq`, `cerebras`, `google_ai_studio`, `github_models`, `nvidia_nim`, `mistral`, `custom`) must be injected ephemerally via `OPENCODE_CONFIG_CONTENT` (`OpenCodeAdapter.buildCommand`), never by mutating `~/.config/opencode/`. Never expose raw `agents.api_key` in `AgentProfile` REST responses (`hasApiKey` boolean only). Account keys must remain encrypted with `SecretBox` (`AES-256-GCM` + `<dataDir>/.legion.key`).
+- Local/aggregator endpoint accounts (`freellmapi`, `ollama`, `ollama_cloud`, `openrouter`, `huggingface`, `kilocode`, `opencode_zen`, `deepseek`, `groq`, `cerebras`, `google_ai_studio`, `github_models`, `nvidia_nim`, `mistral`, `custom`) run with the bundled **Qwen Code** (`provider: 'qwen'`, §11). The endpoint reaches it only through per-process env (`OPENAI_BASE_URL` = account proxy, `OPENAI_API_KEY` = `proxyToken`, `OPENAI_MODEL`), with `QWEN_HOME=<dataDir>/qwen`, never by mutating `~/.qwen/`. Legacy opencode accounts keep `OPENCODE_CONFIG_CONTENT` and never mutate `~/.config/opencode/`. Never expose raw `agents.api_key` in `AgentProfile` REST responses (`hasApiKey` boolean only). Account keys must remain encrypted with `SecretBox` (`AES-256-GCM` + `<dataDir>/.legion.key`).
 
 ---
 
@@ -82,7 +82,7 @@ Respect strict dependency direction: `@legion/shared` <- `@legion/core` and `@le
 - `packages/core/vendor/freellmapi/server.mjs` is a **generated** esbuild bundle of FreeLLMAPI (MIT). Never edit it by hand: rebuild it with `node scripts/build-freellmapi.mjs <freellmapi checkout>` (see `docs/freellmapi.md`).
 - The build script forces FreeLLMAPI's existing `node:sqlite` adapter (rule §1) and leaves `sharp` external. If the patch target moves upstream, the script must fail loudly, never ship a bundle that loads `better-sqlite3`.
 - `FreeLlmApiService` runs it as a child of the daemon on `127.0.0.1` only, with its data under `<dataDir>/freellmapi`. Keys reach it only through `FREEAPI_CONFIG_JSON` built from Legion accounts. Its secrets (encryption key, panel password, pushed keys) stay sealed with `SecretBox`.
-- Aggregator accounts (and the FreeLLMAPI account) reach opencode through the account proxy `/v1/accounts/:id`, guarded by the per-boot `proxyToken`. Upstream 429/5xx/401/403 must become a non-retryable 400 (`finalError`) so opencode does not retry forever.
+- Aggregator accounts (and the FreeLLMAPI account) reach Qwen Code through the account proxy `/v1/accounts/:id`, guarded by the per-boot `proxyToken`. Upstream 429/5xx/401/403 must become a non-retryable 400 (`finalError`) so the CLI does not retry forever.
 - It replaced the old "Modelos gratis" pool (migration v9 turns the pool account into the FreeLLMAPI account and drops `router_*` tables). The FreeLLMAPI account is identified by `endpointPreset === 'freellmapi'`, not by id.
 - Keyless providers (AI Horde, OVH, Kilo…) see prompts: they stay **off** unless the user opts in (`<dataDir>/freellmapi/settings.json`). Legion toggles them only through FreeLLMAPI's own panel API (`/api/auth/login` + `/api/keys`), before accepting turns, never by writing its database.
 - Tests run with `LEGION_FREELLMAPI=0` (`vitest.config.ts`); `freellmapi.test.ts` uses a fake server, never the network.
@@ -93,7 +93,8 @@ Respect strict dependency direction: `@legion/shared` <- `@legion/core` and `@le
 
 - `pnpm dist` builds `apps/desktop/release/Legion-Setup-<version>.exe` (electron-builder, NSIS, `apps/desktop/electron-builder.yml`); see `docs/instalador.md`.
 - The packaged app runs the daemon (`resources/core/cli.mjs`, built by `scripts/build-core.mjs`) and FreeLLMAPI (`resources/freellmapi/`) with Electron's own Node (`process.execPath` + `ELECTRON_RUN_AS_NODE=1`). Do not reintroduce a dependency on system `node`.
-- `cli.ts` deletes `ELECTRON_RUN_AS_NODE` so official CLIs never inherit it; only the FreeLLMAPI child gets it back.
+- The packaged app also ships Qwen Code in `resources/qwen` (§11), run with the same Node.
+- `cli.ts` deletes `ELECTRON_RUN_AS_NODE` so official CLIs never inherit it; only the FreeLLMAPI child and Qwen Code get it back (Qwen scrubs it before running user commands).
 - Renderer packages live in `devDependencies` of `apps/desktop` (everything is bundled by electron-vite); the installer ships no `node_modules`.
 - On Windows, stopping the daemon must kill its whole tree (`taskkill /T`), or FreeLLMAPI is orphaned.
 - To test without touching the real install, run with `LEGION_PORT=4781` and `LEGION_DATA_DIR=<temp>` (main, preload and daemon all honor them).
@@ -123,5 +124,18 @@ Root scripts in `package.json`:
 - `pnpm dev:core`: `pnpm --filter @legion/core dev`
 - `pnpm build`: `pnpm --filter @legion/shared build && pnpm --filter @legion/core build && pnpm --filter @legion/desktop build`
 - `pnpm typecheck`: `pnpm -r typecheck`
-- `pnpm dist`: builds shared + core, bundles the daemon (`scripts/build-core.mjs`) and runs `electron-builder --win`
+- `pnpm dist`: builds shared + core, bundles the daemon (`scripts/build-core.mjs`), fetches Qwen Code (`scripts/fetch-qwen.mjs`) and runs `electron-builder --win`
+- `pnpm qwen`: fetches Qwen Code into `packages/core/vendor/qwen` (needed once for dev and tests that run real turns)
 - `pnpm test`: `pnpm --filter @legion/core test`
+
+---
+
+## 11. Bundled Qwen Code
+
+- Qwen Code (Apache-2.0, npm `@qwen-code/qwen-code`, pinned in `scripts/fetch-qwen.mjs`) runs every account with an endpoint, including the FreeLLMAPI one. Migration v10 moved those accounts from `opencode` to `qwen` and dropped their opencode `cli_sessions`.
+- It is **not** a pnpm dependency: `node scripts/fetch-qwen.mjs` (`pnpm qwen`) installs it into `packages/core/vendor/qwen` (gitignored) with `--omit=optional --ignore-scripts`. Only `@qwen-code/native-win32-x64` (`rg.exe`) is added; audio, clipboard, sharp and node-pty stay out (rule §1). The script fails if any of them appears.
+- The installer ships it in `resources/qwen` (`electron-builder.yml`) and main passes `LEGION_QWEN_PATH`. `QwenAdapter` runs `cli.js --acp` with the daemon's own Node (`process.execPath`); inside Electron it adds `ELECTRON_RUN_AS_NODE=1` plus `QWEN_CODE_SCRUB_ELECTRON_RUN_AS_NODE=1` so Qwen drops it before running user commands.
+- `QWEN_SETTINGS` (written to `QWEN_HOME/settings.json`) keeps requests small and quiet: user-level skills off, auto-memory/dream off, follow-up suggestions, auto-update and usage statistics off. Do not turn them back on without measuring the request size.
+- Modes: plan → `plan`, auto → `auto-edit` (Legion asks for commands live), bypass → `yolo`. Never use Qwen's `auto` mode: its classifier makes extra model calls.
+- Pass `cwd` in native form (`path.resolve`): Qwen only resumes a session with the exact cwd it was saved with.
+

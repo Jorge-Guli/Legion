@@ -10,6 +10,7 @@ const PROVIDER_LABEL: Record<AgentProvider, string> = {
   claude: 'Claude Code',
   opencode: 'OpenCode',
   codex: 'Codex',
+  qwen: 'Qwen Code',
   mock: 'Mock',
 };
 

@@ -2,7 +2,7 @@ import type { AgentProfile } from '@legion/shared';
 
 /**
  * Conexiones a agregadores y APIs (/v1: OpenRouter, Kilo, Groq, Ollama…) y el panel "Modelos gratis" (FreeLLMAPI).
- * Corren con opencode por detrás. Poner en `false` para ocultarlos de la UI (el backend sigue igual).
+ * Corren con Qwen Code (incluido en Legion). Poner en `false` para ocultarlos de la UI (el backend sigue igual).
  */
 export const SHOW_LOCAL_ROUTERS = true;
 

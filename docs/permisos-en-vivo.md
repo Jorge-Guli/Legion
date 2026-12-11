@@ -70,6 +70,7 @@ En agy, con modo `default`, cada edición y cada comando pidió permiso, con el 
 - **agy y opencode: implementado por ACP.** El cliente compartido está en `adapters/acp-client.ts` (`runAcpTurn`). Cada adapter solo decide el comando (`agy acp`, `opencode acp`), el env y los nombres de modo:
   - agy: Solo lectura → `plan`; Puede trabajar → `auto`; Sin preguntar → `auto` y Legion aprueba solo cada pedido.
   - opencode: Solo lectura → `plan`; Puede trabajar → `build`; Sin preguntar → `build` y Legion aprueba solo cada pedido.
+  - Qwen Code (cuentas de API y Gratis, desde 2026-12-11): Solo lectura → `plan`; Puede trabajar → `auto-edit` (edita sin preguntar, los comandos se aprueban en Legion); Sin preguntar → `yolo` y Legion aprueba solo cada pedido. Recibe las carpetas extra con `--include-directories`.
   - Retoma la conversación con `session/resume` (sirven también los ids de `-p`) y aplica modelo con `session/set_model` y carpetas extra con `additionalDirectories`, cuando el CLI lo ofrece.
   - Implementa `fs/read_text_file` y `fs/write_text_file`: opencode le pide al cliente que escriba los archivos. Sin eso, el archivo no se crea aunque el modelo diga que sí.
   - Después de la respuesta a `session/prompt` espera a que paren las actualizaciones (400 ms de silencio, 3 s como máximo): opencode manda los últimos fragmentos de texto después de responder.

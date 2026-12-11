@@ -8,9 +8,51 @@ import { join } from 'node:path';
 import { ClaudeAdapter, toLiveRequest } from '../adapters/claude.js';
 import { parseAgyModelsOutput, parseOpenCodeModelsOutput } from '../adapters/discovery.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
+import { QWEN_SETTINGS, QwenAdapter, qwenMode } from '../adapters/qwen.js';
 import { isRateLimitText } from '../adapters/types.js';
 
 describe('Adapters', () => {
+  it('runs Qwen Code with the endpoint only in env and its own QWEN_HOME', () => {
+    const adapter = new QwenAdapter({ home: 'C:/legion-data/qwen', cliPath: 'C:/vendor/qwen/cli.js' });
+    const spec = adapter.buildCommand({
+      agent: {
+        id: 'or-1',
+        name: 'OpenRouter',
+        provider: 'qwen',
+        model: 'openrouter/free',
+        configDir: null,
+        baseUrl: 'http://127.0.0.1:4780/v1/accounts/or-1',
+        hasApiKey: true,
+        endpointPreset: 'openrouter',
+        status: 'ready',
+        lastError: null,
+        createdAt: '',
+        updatedAt: '',
+      },
+      prompt: 'hola',
+      cwd: 'C:/repo',
+      apiKey: 'proxy-token',
+      extraDirs: ['C:/otra'],
+    });
+    expect(spec.command).toBe(process.execPath);
+    expect(spec.args.slice(0, 4)).toEqual(['C:/vendor/qwen/cli.js', '--acp', '--auth-type', 'openai']);
+    expect(spec.args).toContain('--include-directories');
+    // La clave real nunca llega al CLI: solo la URL del proxy de Legion y su token.
+    expect(spec.env).toMatchObject({
+      QWEN_HOME: 'C:/legion-data/qwen',
+      QWEN_CODE_NO_RELAUNCH: '1',
+      OPENAI_BASE_URL: 'http://127.0.0.1:4780/v1/accounts/or-1',
+      OPENAI_API_KEY: 'proxy-token',
+      OPENAI_MODEL: 'openrouter/free',
+    });
+    expect(qwenMode('plan')).toBe('plan');
+    expect(qwenMode('auto')).toBe('auto-edit');
+    expect(qwenMode('bypass')).toBe('yolo');
+    expect(QWEN_SETTINGS.skills.disabledLevels).toEqual(['user']);
+    expect(QWEN_SETTINGS.memory.enableManagedAutoMemory).toBe(false);
+  });
+
+
   it('builds ClaudeAdapter command with isolated CLAUDE_CONFIG_DIR, --resume and permission mode', () => {
     const adapter = new ClaudeAdapter('C:/fake/claude.exe');
     const spec = adapter.buildCommand({

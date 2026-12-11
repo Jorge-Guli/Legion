@@ -29,11 +29,13 @@ flowchart TB
     subgraph Res["resources/ (fuera del asar)"]
       CORE["core/cli.mjs<br/>daemon en un archivo"]
       FLA["freellmapi/server.mjs + VERSION.json + LICENSE"]
+      QW["qwen/cli.js (Qwen Code)<br/>+ qwen/node_modules/@qwen-code/native-win32-x64 (rg.exe)"]
     end
   end
-  App -- "spawn(process.execPath, [core/cli.mjs])<br/>ELECTRON_RUN_AS_NODE=1, LEGION_FREELLMAPI_PATH" --> CORE
+  App -- "spawn(process.execPath, [core/cli.mjs])<br/>ELECTRON_RUN_AS_NODE=1, LEGION_FREELLMAPI_PATH, LEGION_QWEN_PATH" --> CORE
   CORE -- "spawn(process.execPath, [freellmapi/server.mjs])<br/>ELECTRON_RUN_AS_NODE=1" --> FLA
-  CORE -- "CLIs instalados por el usuario<br/>(sin ELECTRON_RUN_AS_NODE)" --> CLIs["claude · agy · codex · opencode"]
+  CORE -- "spawn(process.execPath, [qwen/cli.js, --acp])<br/>ELECTRON_RUN_AS_NODE=1 + QWEN_CODE_SCRUB_ELECTRON_RUN_AS_NODE=1" --> QW
+  CORE -- "CLIs instalados por el usuario<br/>(sin ELECTRON_RUN_AS_NODE)" --> CLIs["claude · agy · codex"]
   Data["%APPDATA%\\Legion<br/>legion.db · .legion.key · freellmapi/ · logs/core.log · electron/"]
   CORE --- Data
 ```
@@ -60,8 +62,8 @@ Si ya hay un daemon respondiendo en ese puerto (por ejemplo, uno de desarrollo),
 ## Lo que el instalador no resuelve
 
 - **CLIs oficiales:**
-  - Claude Code, agy, Codex y opencode los instala cada usuario y entra con su cuenta. Son de cada proveedor y no se pueden incluir.
-  - La cuenta Gratis (FreeLLMAPI) y las de agregador corren con **opencode**: sin él no andan. Falta que Legion ofrezca descargarlo la primera vez que hace falta.
+  - Claude Code, agy y Codex los instala cada usuario y entra con su cuenta. Son de cada proveedor y no se pueden incluir.
+  - La cuenta Gratis (FreeLLMAPI) y las de agregador corren con **Qwen Code** (Apache-2.0), que sí viene incluido (~140 MB en `resources/qwen`). `pnpm dist` lo baja con `scripts/fetch-qwen.mjs`.
 - **Firma de código:**
   - Sin firmar, Windows muestra SmartScreen ("Windows protegió tu PC"), y Smart App Control puede bloquearlo.
   - Para uso propio alcanza con "Más información → Ejecutar de todas formas". Para repartirlo hace falta un certificado de firma de código.

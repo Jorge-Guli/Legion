@@ -16,7 +16,8 @@ export * from './services/freellmapi-service.js';
 export * from './server/http-server.js';
 
 import { randomBytes } from 'node:crypto';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
+import { QwenAdapter } from './adapters/qwen.js';
 import { AdapterRegistry } from './adapters/registry.js';
 import { openDatabase, resolveDefaultDbPath } from './db/database.js';
 import { LegionRepository } from './db/repositories.js';
@@ -68,7 +69,8 @@ export async function startLegionCore(options: StartLegionCoreOptions = {}) {
     return { baseUrl: agent.baseUrl, apiKey: repo.getAgentApiKey(agentId) };
   };
   const accountProxy = new AccountProxy(resolveEndpoint);
-  const adapters = options.adapters ?? new AdapterRegistry();
+  // Qwen Code guarda sus sesiones y ajustes en una carpeta propia de Legion, nunca en ~/.qwen.
+  const adapters = options.adapters ?? new AdapterRegistry({ qwen: new QwenAdapter({ home: join(dataDir, 'qwen') }) });
   // Clave efímera para el proxy de cuentas: solo la conocen este daemon y los CLIs que lanza.
   const proxyToken = randomBytes(24).toString('hex');
   const serviceOpts: SessionServiceOptions = {

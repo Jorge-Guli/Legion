@@ -40,6 +40,7 @@ describe('HTTP API Server', () => {
         antigravity: mock,
         claude: mock,
         opencode: mock,
+        qwen: mock,
         mock,
       }),
     });
@@ -52,7 +53,7 @@ describe('HTTP API Server', () => {
 
       const clis = await fetchJson<{ clis: CliInfo[] }>(`${base}/api/system/clis`);
       expect(Array.isArray(clis.clis)).toBe(true);
-      expect(clis.clis.map((c) => c.provider)).toEqual(['antigravity', 'claude', 'opencode', 'codex']);
+      expect(clis.clis.map((c) => c.provider)).toEqual(['antigravity', 'claude', 'opencode', 'codex', 'qwen']);
 
       const wsRes = await fetchJson<{ workspace: Workspace }>(`${base}/api/workspaces`, {
         method: 'POST',
@@ -90,7 +91,7 @@ describe('HTTP API Server', () => {
       host: '127.0.0.1',
       dbPath: ':memory:',
       dataDir,
-      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
+      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, qwen: mock, mock }),
     });
     try {
       const base = `http://127.0.0.1:${core.port}`;
@@ -100,7 +101,7 @@ describe('HTTP API Server', () => {
         headers: json,
         body: JSON.stringify({
           name: 'Gratis (FreeLLMAPI)',
-          provider: 'opencode',
+          provider: 'qwen',
           endpointPreset: 'freellmapi',
           baseUrl: 'http://127.0.0.1/v1',
           model: 'auto',
@@ -205,7 +206,7 @@ describe('HTTP API Server', () => {
       dbPath,
       dataDir,
       seedDefaultAgents: false,
-      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
+      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, qwen: mock, mock }),
     });
 
     try {
@@ -217,7 +218,7 @@ describe('HTTP API Server', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: 'OpenRouter DeepSeek',
-          provider: 'opencode',
+          provider: 'qwen',
           model: 'deepseek/deepseek-chat',
           baseUrl: 'https://openrouter.ai/api/v1',
           apiKey: 'sk-or-secret-xyz',

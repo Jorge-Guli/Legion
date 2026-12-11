@@ -22,3 +22,6 @@ graphify-out/.graphify_root
 graphify-out/cost.json
 graphify-out/20*/
 graphify-out/*.sig
+
+# Qwen Code: lo baja scripts/fetch-qwen.mjs
+packages/core/vendor/qwen/

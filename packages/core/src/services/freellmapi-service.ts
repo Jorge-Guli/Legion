@@ -466,7 +466,7 @@ export class FreeLlmApiService {
     this.repo.createAgent({
       id: FREELLMAPI_ACCOUNT_ID,
       name: 'Gratis (FreeLLMAPI)',
-      provider: 'opencode',
+      provider: 'qwen',
       model: 'auto',
       // La URL real cambia con el puerto: se resuelve en cada pedido (ver resolveEndpoint en index.ts).
       baseUrl: 'http://127.0.0.1/v1',

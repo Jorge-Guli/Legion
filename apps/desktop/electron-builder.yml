@@ -15,6 +15,12 @@ extraResources:
     to: core
   - from: ../../packages/core/vendor/freellmapi
     to: freellmapi
+  # Qwen Code (lo baja scripts/fetch-qwen.mjs): corre las cuentas de API y la Gratis. electron-builder saltea las
+  # carpetas node_modules dentro de "from", así que se copia cada paquete por separado.
+  - from: ../../packages/core/vendor/qwen/node_modules/@qwen-code/qwen-code
+    to: qwen
+  - from: ../../packages/core/vendor/qwen/node_modules/@qwen-code/native-win32-x64
+    to: qwen/node_modules/@qwen-code/native-win32-x64
 npmRebuild: false
 win:
   target:

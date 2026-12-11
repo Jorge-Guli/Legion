@@ -67,7 +67,12 @@ async function ensureCoreDaemon(): Promise<void> {
       ELECTRON_RUN_AS_NODE: '1',
       LEGION_HOST: '127.0.0.1',
       LEGION_PORT: String(PORT),
-      ...(app.isPackaged ? { LEGION_FREELLMAPI_PATH: join(process.resourcesPath, 'freellmapi', 'server.mjs') } : {}),
+      ...(app.isPackaged
+        ? {
+            LEGION_FREELLMAPI_PATH: join(process.resourcesPath, 'freellmapi', 'server.mjs'),
+            LEGION_QWEN_PATH: join(process.resourcesPath, 'qwen', 'cli.js'),
+          }
+        : {}),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
