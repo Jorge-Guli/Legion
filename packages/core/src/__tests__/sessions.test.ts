@@ -194,6 +194,69 @@ describe('Sesiones: cambiar de cuenta sin perder la conversación', () => {
     }
   });
 
+  it('detener: corta el turno en curso, libera al CLI que esperaba y la sesión sigue usable', async () => {
+    let calls = 0;
+    const { core, ws } = await boot(async (req) => {
+      calls++;
+      if (calls > 1) return { text: 'segundo turno ok' };
+      void req.onPermissionRequest!({ kind: 'tool', toolName: 'Bash', details: ['Bash (npm i)'] });
+      await new Promise<void>((resolve) => req.signal!.addEventListener('abort', () => resolve(), { once: true }));
+      return { text: '', exitCode: 1, errorMessage: 'aborted' };
+    });
+    try {
+      const account = core.repo.listAgents()[0];
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      expect(core.sessions.cancelTurn(session.id)).toBe(false);
+      const turn = core.sessions.send(session.id, { message: 'instalá todo' });
+      await sleep(30);
+      expect(core.sessions.cancelTurn(session.id)).toBe(true);
+      const { replyMessage } = await turn;
+      expect(replyMessage.content).toBe(`Detuviste el turno de ${account.name}.`);
+      expect(core.repo.getAgent(account.id)?.status).toBe('ready');
+      const live = core.repo.listMessages(session.id).find((m) => m.approval?.live)!;
+      expect(live.approval?.status).toBe('expired');
+      const next = await core.sessions.send(session.id, { message: 'otra' });
+      expect(next.replyMessage.content).toBe('segundo turno ok');
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('aprobar el plan pasa la sesión a "Puede trabajar"; rechazar y quedarse sin texto lo explica', async () => {
+    const { core, ws } = await boot(async (req) => {
+      const d = await req.onPermissionRequest!(
+        req.permissionMode === 'plan'
+          ? { kind: 'plan', toolName: 'ExitPlanMode', details: ['Salir de modo plan y ejecutar'], plan: '1. hacer' }
+          : { kind: 'tool', toolName: 'Write', details: ['Write (a.txt)'] }
+      );
+      return { text: d.approve ? 'ejecuté el plan' : '' };
+    });
+    try {
+      const account = core.repo.listAgents()[0];
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id, permissionMode: 'plan' });
+      const waitPending = async () => {
+        for (let i = 0; i < 50; i++) {
+          const m = core.repo.listMessages(session.id).find((x) => x.approval?.live && x.approval.status === 'pending');
+          if (m) return m;
+          await sleep(10);
+        }
+        throw new Error('sin pedido');
+      };
+      const t1 = core.sessions.send(session.id, { message: 'planeá' });
+      await core.sessions.answerApproval((await waitPending()).id, true);
+      expect((await t1).replyMessage.content).toBe('ejecuté el plan');
+      expect(core.repo.getSession(session.id)?.permissionMode).toBe('auto');
+
+      const t2 = core.sessions.send(session.id, { message: 'escribí' });
+      await core.sessions.answerApproval((await waitPending()).id, false);
+      expect((await t2).replyMessage.content).toBe(
+        `Rechazaste Write (a.txt) y ${account.name} terminó el turno sin responder. Decile cómo seguir.`
+      );
+    } finally {
+      await core.close();
+    }
+  });
+
   it('pedido en vivo sin responder: al terminar el turno queda vencido', async () => {
     const { core, ws } = await boot(async (req) => {
       void req.onPermissionRequest!({ kind: 'tool', toolName: 'Write', details: ['Write (a.txt)'] });

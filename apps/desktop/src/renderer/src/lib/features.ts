@@ -10,5 +10,5 @@ export const SHOW_LOCAL_ROUTERS = false;
 /** ¿Debe mostrarse/seleccionarse esta cuenta en la UI? */
 export function isVisibleAgent(agent: AgentProfile): boolean {
   if (SHOW_LOCAL_ROUTERS) return true;
-  return agent.provider === 'claude' || agent.provider === 'antigravity';
+  return agent.provider === 'claude' || agent.provider === 'antigravity' || agent.provider === 'codex';
 }

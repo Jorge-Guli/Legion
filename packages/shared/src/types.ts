@@ -1,6 +1,6 @@
 export type WorkspaceMode = 'git' | 'folder';
 
-export type AgentProvider = 'antigravity' | 'claude' | 'opencode' | 'mock';
+export type AgentProvider = 'antigravity' | 'claude' | 'opencode' | 'codex' | 'mock';
 
 export type AgentStatus = 'ready' | 'working' | 'rate_limited' | 'error';
 

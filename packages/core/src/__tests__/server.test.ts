@@ -52,7 +52,7 @@ describe('HTTP API Server', () => {
 
       const clis = await fetchJson<{ clis: CliInfo[] }>(`${base}/api/system/clis`);
       expect(Array.isArray(clis.clis)).toBe(true);
-      expect(clis.clis.map((c) => c.provider)).toEqual(['antigravity', 'claude', 'opencode']);
+      expect(clis.clis.map((c) => c.provider)).toEqual(['antigravity', 'claude', 'opencode', 'codex']);
 
       const wsRes = await fetchJson<{ workspace: Workspace }>(`${base}/api/workspaces`, {
         method: 'POST',

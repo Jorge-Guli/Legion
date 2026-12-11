@@ -1,6 +1,7 @@
 import type { AgentProvider } from '@legion/shared';
 import { AntigravityAdapter } from './antigravity.js';
 import { ClaudeAdapter } from './claude.js';
+import { CodexAdapter } from './codex.js';
 import { MockAdapter } from './mock.js';
 import { OpenCodeAdapter } from './opencode.js';
 import type { AgentAdapter } from './types.js';
@@ -12,6 +13,7 @@ export class AdapterRegistry {
     this.adapters.set('antigravity', customAdapters?.antigravity ?? new AntigravityAdapter());
     this.adapters.set('claude', customAdapters?.claude ?? new ClaudeAdapter());
     this.adapters.set('opencode', customAdapters?.opencode ?? new OpenCodeAdapter());
+    this.adapters.set('codex', customAdapters?.codex ?? new CodexAdapter());
     this.adapters.set('mock', customAdapters?.mock ?? new MockAdapter());
   }
 

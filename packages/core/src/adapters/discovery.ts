@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { listCodexModels } from './codex.js';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
@@ -26,7 +27,9 @@ function findInPath(names: string[]): string | null {
   return null;
 }
 
-export function resolveExecutable(provider: 'antigravity' | 'claude' | 'opencode'): string | null {
+export type CliProvider = 'antigravity' | 'claude' | 'opencode' | 'codex';
+
+export function resolveExecutable(provider: CliProvider): string | null {
   if (provider === 'antigravity') {
     const found = findInPath(['agy.exe', 'agy']);
     if (found) return found;
@@ -45,6 +48,11 @@ export function resolveExecutable(provider: 'antigravity' | 'claude' | 'opencode
       if (existsSync(fallback)) return fallback;
     }
     return null;
+  }
+
+  if (provider === 'codex') {
+    // npm instala codex.cmd (wrapper de node); con shell:true lo maneja spawnInteractive/spawnCommand.
+    return findInPath(process.platform === 'win32' ? ['codex.cmd', 'codex.exe', 'codex'] : ['codex']);
   }
 
   // opencode: on Windows, npm installs opencode.ps1/opencode.cmd wrapper + native opencode.exe inside node_modules
@@ -80,7 +88,7 @@ function getVersion(executablePath: string): string | null {
 }
 
 export function detectInstalledClis(): CliInfo[] {
-  const providers: Array<'antigravity' | 'claude' | 'opencode'> = ['antigravity', 'claude', 'opencode'];
+  const providers: CliProvider[] = ['antigravity', 'claude', 'opencode', 'codex'];
   return providers.map((provider) => {
     const executablePath = resolveExecutable(provider);
     if (!executablePath) {
@@ -132,9 +140,11 @@ export function parseOpenCodeModelsOutput(stdout: string): CliModelOption[] {
 const CLI_MODELS_CACHE_TTL_MS = 5 * 60_000;
 let agyModelsCache: { models: CliModelOption[]; live: boolean; expiresAt: number } | null = null;
 let opencodeModelsCache: { models: CliModelOption[]; live: boolean; expiresAt: number } | null = null;
+let codexModelsCache: { models: CliModelOption[]; live: boolean; expiresAt: number } | null = null;
+const CODEX_FALLBACK_MODELS: CliModelOption[] = [{ id: 'default', label: 'Predeterminado de la cuenta' }];
 
 export async function listCliModels(
-  provider: 'antigravity' | 'claude' | 'opencode',
+  provider: CliProvider,
   opts?: { refresh?: boolean }
 ): Promise<{ models: CliModelOption[]; live: boolean }> {
   if (provider === 'claude') {
@@ -142,6 +152,16 @@ export async function listCliModels(
   }
 
   const now = Date.now();
+  if (provider === 'codex') {
+    if (!opts?.refresh && codexModelsCache && codexModelsCache.expiresAt > now) {
+      return { models: codexModelsCache.models, live: codexModelsCache.live };
+    }
+    const exe = resolveExecutable('codex');
+    const models = exe ? await listCodexModels(exe).catch(() => CODEX_FALLBACK_MODELS) : CODEX_FALLBACK_MODELS;
+    const live = models.length > 1;
+    codexModelsCache = { models, live, expiresAt: now + (live ? CLI_MODELS_CACHE_TTL_MS : 30_000) };
+    return { models, live };
+  }
   if (provider === 'opencode') {
     if (!opts?.refresh && opencodeModelsCache && opencodeModelsCache.expiresAt > now) {
       return { models: opencodeModelsCache.models, live: opencodeModelsCache.live };
@@ -213,16 +233,19 @@ export async function listAllCliModels(refresh = false): Promise<{
   antigravity: CliModelOption[];
   claude: CliModelOption[];
   opencode: CliModelOption[];
+  codex: CliModelOption[];
 }> {
-  const [antigravity, claude, opencode] = await Promise.all([
+  const [antigravity, claude, opencode, codex] = await Promise.all([
     listCliModels('antigravity', { refresh }),
     listCliModels('claude', { refresh }),
     listCliModels('opencode', { refresh }),
+    listCliModels('codex', { refresh }),
   ]);
   return {
     antigravity: antigravity.models,
     claude: claude.models,
     opencode: opencode.models,
+    codex: codex.models,
   };
 }
 

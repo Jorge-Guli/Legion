@@ -33,6 +33,11 @@ const PROVIDER_OPTIONS: Array<{
     label: 'Claude Code',
     subtitle: 'Suscripción aislada (CLAUDE_CONFIG_DIR)',
   },
+  {
+    id: 'codex',
+    label: 'Codex',
+    subtitle: 'Suscripción ChatGPT (CODEX_HOME)',
+  },
   ...(SHOW_LOCAL_ROUTERS
     ? [
         {
@@ -114,6 +119,15 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
 
   useEffect(() => {
     if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     if (!agent) {
       setName('');
       setApiKey('');
@@ -179,6 +193,12 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
   };
 
   const handleOAuthLogin = async () => {
+    if (provider === 'codex') {
+      // Sin carpeta: login en el perfil por defecto (~/.codex).
+      await window.legion?.loginCodexProfile?.(configDir.trim());
+      setOauthLaunched(true);
+      return;
+    }
     const targetDir = configDir.trim() || '~/.claude-nuevo';
     if (!configDir.trim()) {
       setConfigDir(targetDir);
@@ -213,7 +233,7 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
       await addAgent({
         name: name.trim(),
         provider,
-        configDir: provider === 'claude' ? configDir.trim() || null : null,
+        configDir: provider === 'claude' || provider === 'codex' ? configDir.trim() || null : null,
         baseUrl: provider === 'opencode' ? baseUrl.trim() || null : null,
         apiKey: provider === 'opencode' ? apiKey.trim() || null : null,
         endpointPreset: provider === 'opencode' ? endpointPreset : null,
@@ -425,7 +445,9 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
                 placeholder={
                   provider === 'claude'
                     ? 'Ej. Claude Cuenta 3'
-                    : provider === 'antigravity'
+                    : provider === 'codex'
+                      ? 'Ej. Codex Trabajo'
+                      : provider === 'antigravity'
                       ? 'Ej. Gemini Pro Respaldo'
                       : `Ej. ${PRESET_BUTTON_LABEL[endpointPreset]}`
                 }
@@ -436,11 +458,11 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
           </div>
 
           {/* Isolated CLAUDE_CONFIG_DIR + OAuth */}
-          {provider === 'claude' && !isEdit && (
+          {(provider === 'claude' || provider === 'codex') && !isEdit && (
             <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-medium text-zinc-200">
-                  Directorio aislado (CLAUDE_CONFIG_DIR)
+                  {provider === 'codex' ? 'Directorio aislado (CODEX_HOME, opcional)' : 'Directorio aislado (CLAUDE_CONFIG_DIR)'}
                 </label>
                 <span className="text-[10px] text-zinc-400">
                   Multi-cuenta sin pisar sesiones
@@ -452,7 +474,7 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
                   type="text"
                   value={configDir}
                   onChange={(e) => setConfigDir(e.target.value)}
-                  placeholder="Ej. C:\Users\tu-usuario\.claude-cuenta3"
+                  placeholder={provider === 'codex' ? 'Vacío = ~/.codex · Ej. C:\\Users\\tu-usuario\\.codex-trabajo' : 'Ej. C:\\Users\\tu-usuario\\.claude-cuenta3'}
                   className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none"
                 />
                 <button
@@ -467,8 +489,9 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
 
               {oauthLaunched && (
                 <p className="text-[11px] text-emerald-300">
-                  Se abrió una terminal de Claude Code con ese directorio aislado.
-                  Completa el login OAuth allí y luego guarda la cuenta.
+                  {provider === 'codex'
+                    ? 'Se abrió una terminal con `codex login`. Completá el login allí y luego guardá la cuenta.'
+                    : 'Se abrió una terminal de Claude Code con ese directorio aislado. Completa el login OAuth allí y luego guarda la cuenta.'}
                 </p>
               )}
             </div>

@@ -69,6 +69,34 @@ describe('Database & LegionRepository', () => {
     expect(repo2.getSession(b.id)?.permissionMode).toBe('plan');
   });
 
+  it('v7: quita el CHECK de agents.provider sin perder cuentas ni sesiones', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo7', mode: 'git', defaultBranch: 'main' });
+    const acc = repo.createAgent({ name: 'Claude', provider: 'claude', model: 'default' });
+    const s = repo.createSession({ workspaceId: ws.id, accountId: acc.id });
+    // Simula una base v6: agents con el CHECK viejo de proveedores.
+    db.exec(`PRAGMA foreign_keys = OFF;
+      CREATE TABLE old AS SELECT * FROM agents; DROP TABLE agents;
+      CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL,
+        provider TEXT NOT NULL CHECK (provider IN ('antigravity', 'claude', 'opencode', 'mock')),
+        model TEXT NOT NULL, config_dir TEXT, base_url TEXT, api_key TEXT, endpoint_preset TEXT, role TEXT,
+        status TEXT NOT NULL DEFAULT 'ready', last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      INSERT INTO agents SELECT id, name, provider, model, config_dir, base_url, api_key, endpoint_preset, role,
+        status, last_error, created_at, updated_at FROM old;
+      DROP TABLE old; PRAGMA user_version = 6;`);
+    db.close();
+
+    const db2 = openDatabase(file);
+    const repo2 = new LegionRepository(db2);
+    expect(repo2.getAgent(acc.id)?.name).toBe('Claude');
+    expect(repo2.getSession(s.id)?.accountId).toBe(acc.id);
+    expect(repo2.createAgent({ name: 'Codex', provider: 'codex', model: 'default' }).provider).toBe('codex');
+    expect(db2.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    db2.close();
+  });
+
   it('limpia respuestas guardadas como JSON crudo del CLI', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
     const db = openDatabase(file);

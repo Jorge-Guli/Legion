@@ -43,6 +43,8 @@ export class SessionService extends EventEmitter {
   private readonly accountBusy = new Map<string, number>();
   /** Pedidos en vivo: el CLI está pausado esperando la respuesta (id del mensaje → cómo contestarle). */
   private readonly livePending = new Map<string, (decision: LivePermissionDecision) => void>();
+  /** Turno en curso por sesión, para poder detenerlo. */
+  private readonly running = new Map<string, AbortController>();
 
   constructor(
     private readonly repo: LegionRepository,
@@ -158,6 +160,11 @@ export class SessionService extends EventEmitter {
       const message = this.repo.setApprovalStatus(messageId, approve ? 'approved' : 'rejected', approve ? answers : undefined)!;
       this.emitWs({ type: 'message:updated', message });
       resolve({ approve, answers });
+      // Aprobar el plan es pedir que lo ejecute: la sesión deja "Solo lectura" para los turnos que siguen.
+      if (approve && pending.approval.kind === 'plan') {
+        const current = this.repo.getSession(pending.sessionId);
+        if (current?.permissionMode === 'plan') this.updateSession(current.id, { permissionMode: 'auto' });
+      }
       return { message };
     }
 
@@ -174,6 +181,25 @@ export class SessionService extends EventEmitter {
     const text = `Permiso concedido para ${pending.approval.details.join(', ') || grant.join(', ')}. Seguí con lo que estabas haciendo.`;
     const turn = await this.enqueue(session.id, () => this.runTurn(session.id, text, grant));
     return { message, ...turn };
+  }
+
+  /**
+   * Detiene el turno en curso de la sesión (como Esc/Ctrl+C en el CLI). Los pedidos en vivo pendientes se
+   * rechazan para que el CLI no quede esperando. Los turnos que estaban en cola siguen después.
+   */
+  cancelTurn(sessionId: string): boolean {
+    const controller = this.running.get(sessionId);
+    if (!controller) return false;
+    for (const message of this.repo.listMessages(sessionId)) {
+      const resolve = message.approval?.live && message.approval.status === 'pending' ? this.livePending.get(message.id) : undefined;
+      if (!resolve) continue;
+      this.livePending.delete(message.id);
+      const updated = this.repo.setApprovalStatus(message.id, 'expired');
+      if (updated) this.emitWs({ type: 'message:updated', message: updated });
+      resolve({ approve: false, message: 'El usuario detuvo el turno.' });
+    }
+    controller.abort();
+    return true;
   }
 
   /** Comandos con barra del CLI de la cuenta elegida en la sesión, para el proyecto de la sesión. */
@@ -275,6 +301,8 @@ export class SessionService extends EventEmitter {
 
     this.beginAccountTurn(account.id);
     const liveIds: string[] = [];
+    const controller = new AbortController();
+    this.running.set(session.id, controller);
     let finalStatus: AgentProfile['status'] = 'ready';
     let finalError: string | null = null;
     try {
@@ -287,6 +315,7 @@ export class SessionService extends EventEmitter {
         permissionMode: session.permissionMode,
         extraDirs: workspace.extraDirs,
         grant,
+        signal: controller.signal,
         onPermissionRequest: (request) => this.askLive(session.id, account, model, request, liveIds),
       });
 
@@ -295,7 +324,23 @@ export class SessionService extends EventEmitter {
       }
 
       let replyMessage!: Message;
-      if (res.rateLimited) {
+      const rejected = liveIds
+        .map((id) => this.repo.getMessage(id)?.approval)
+        .filter((a) => a?.status === 'rejected')
+        .flatMap((a) => a!.details);
+      if (controller.signal.aborted) {
+        if (res.text.trim()) {
+          const partial = this.repo.createMessage({ sessionId: session.id, role: 'assistant', accountId: account.id, model, content: res.text });
+          this.emitWs({ type: 'message:created', message: partial });
+        }
+        replyMessage = this.repo.createMessage({
+          sessionId: session.id,
+          role: 'system',
+          accountId: account.id,
+          model,
+          content: `Detuviste el turno de ${account.name}.`,
+        });
+      } else if (res.rateLimited) {
         finalStatus = 'rate_limited';
         finalError = res.errorMessage ?? 'Rate limit';
         replyMessage = this.repo.createMessage({
@@ -356,7 +401,9 @@ export class SessionService extends EventEmitter {
               denied.length > 0
                 ? `${account.name} no pudo usar ${denied.join(', ')} porque la sesión está en "${PERMISSION_LABELS.plan}". ` +
                   `Pasá la sesión a "${PERMISSION_LABELS.auto}" y reenviá el mensaje.`
-                : `${account.name} terminó sin texto de respuesta. Pedile que resuma lo que hizo.`,
+                : rejected.length > 0
+                  ? `Rechazaste ${rejected.join(', ')} y ${account.name} terminó el turno sin responder. Decile cómo seguir.`
+                  : `${account.name} terminó sin texto de respuesta. Pedile que resuma lo que hizo.`,
           });
         }
       }
@@ -367,6 +414,7 @@ export class SessionService extends EventEmitter {
       finalError = err instanceof Error ? err.message : String(err);
       throw err;
     } finally {
+      if (this.running.get(session.id) === controller) this.running.delete(session.id);
       this.expireLive(liveIds);
       this.endAccountTurn(account.id, finalStatus, finalError);
     }
@@ -385,7 +433,7 @@ export class SessionService extends EventEmitter {
         ? `${account.name} terminó el plan y pide aprobación para ejecutarlo.`
         : request.kind === 'question'
           ? `${account.name} pregunta:`
-          : `${account.name} pide permiso para: ${request.details.join(', ')}.`;
+          : `${account.name} pide permiso para: ${request.details.join(', ').replace(/[.\s]+$/, '')}.`;
     const message = this.repo.createMessage({
       sessionId,
       role: 'system',

@@ -45,6 +45,7 @@ const PROVIDER_LABEL: Record<AgentProvider, string> = {
   antigravity: 'Antigravity',
   claude: 'Claude',
   opencode: 'OpenCode',
+  codex: 'Codex',
   mock: 'Mock',
 };
 

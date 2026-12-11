@@ -238,6 +238,11 @@ export function createLegionHttpApp(
     }
   });
 
+  app.post('/api/sessions/:id/cancel', (c) => {
+    const cancelled = sessions.cancelTurn(c.req.param('id'));
+    return c.json({ cancelled });
+  });
+
   app.get('/api/sessions/:id/commands', (c) => {
     const commands = sessions.listCommands(c.req.param('id'));
     if (!commands) return c.json({ error: 'Session not found' }, 404);

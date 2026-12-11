@@ -175,6 +175,18 @@ function registerIpcHandlers(): void {
     });
     child.unref();
   });
+
+  // Login de Codex en una terminal: con CODEX_HOME si la cuenta usa un perfil aislado, o ~/.codex si no.
+  ipcMain.handle('auth:loginCodexProfile', async (_event, codexHome: string) => {
+    const resolvedDir = codexHome.trim();
+    if (resolvedDir) mkdirSync(resolvedDir, { recursive: true });
+    const env = { ...process.env, ...(resolvedDir ? { CODEX_HOME: resolvedDir } : {}) };
+    const child =
+      process.platform === 'win32'
+        ? spawn('cmd.exe', ['/c', 'start', 'cmd', '/k', 'codex login'], { env, detached: true, stdio: 'ignore' })
+        : spawn('codex', ['login'], { env, shell: true, detached: true, stdio: 'ignore' });
+    child.unref();
+  });
 }
 
 app.whenReady().then(async () => {

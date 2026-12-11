@@ -48,7 +48,7 @@ function migrateSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS agents (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
-      provider TEXT NOT NULL CHECK (provider IN ('antigravity', 'claude', 'opencode', 'mock')),
+      provider TEXT NOT NULL,
       model TEXT NOT NULL,
       config_dir TEXT,
       base_url TEXT,
@@ -133,6 +133,7 @@ function migrateSchema(db: DatabaseSync): void {
   migratePermissionModes(db);
   cleanRawCliReplies(db);
   addApprovalColumn(db);
+  dropProviderCheck(db);
 }
 
 const LEGACY_TABLES = [
@@ -330,4 +331,48 @@ function addApprovalColumn(db: DatabaseSync): void {
   const cols = db.prepare('PRAGMA table_info(chat_messages)').all() as Array<{ name: string }>;
   if (!cols.some((c) => c.name === 'approval')) db.exec('ALTER TABLE chat_messages ADD COLUMN approval TEXT;');
   db.exec('PRAGMA user_version = 6;');
+}
+
+/**
+ * user_version 7: `agents.provider` deja de tener CHECK (la API ya lo valida con Zod), así sumar un CLI
+ * (gemini, codex…) no exige otra migración. SQLite no cambia un CHECK con ALTER: se recrea la tabla.
+ */
+function dropProviderCheck(db: DatabaseSync): void {
+  const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  if (userVersion >= 7) return;
+  const ddl = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agents'").get() as { sql: string }).sql;
+  db.exec('PRAGMA foreign_keys = OFF;');
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    if (/provider\s+TEXT\s+NOT\s+NULL\s+CHECK/i.test(ddl)) {
+      const cols = ['id', 'name', 'provider', 'model', 'config_dir', 'base_url', 'api_key', 'endpoint_preset', 'role', 'status', 'last_error', 'created_at', 'updated_at'].join(', ');
+      db.exec(`
+        CREATE TABLE agents_v7 (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          provider TEXT NOT NULL,
+          model TEXT NOT NULL,
+          config_dir TEXT,
+          base_url TEXT,
+          api_key TEXT,
+          endpoint_preset TEXT,
+          role TEXT NOT NULL DEFAULT 'idle' CHECK (role IN ('architect', 'dev', 'idle')),
+          status TEXT NOT NULL CHECK (status IN ('ready', 'working', 'rate_limited', 'error')),
+          last_error TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO agents_v7 (${cols}) SELECT ${cols} FROM agents;
+        DROP TABLE agents;
+        ALTER TABLE agents_v7 RENAME TO agents;
+      `);
+    }
+    db.exec('PRAGMA user_version = 7;');
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
 }

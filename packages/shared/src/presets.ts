@@ -242,6 +242,8 @@ export function defaultModelForProvider(
 ): string {
   if (provider === 'claude') return 'sonnet';
   if (provider === 'antigravity') return 'gemini-4-neon-high';
+  // Codex: sin modelo explícito usa el de la cuenta (config.toml).
+  if (provider === 'codex') return 'default';
   if (provider === 'opencode') {
     return (endpointPreset && ENDPOINT_PRESETS[endpointPreset]?.defaultModel) || 'auto';
   }

@@ -8,6 +8,7 @@ const legionApi = {
     ipcRenderer.invoke('shell:openInEditor', path, editor),
   loginClaudeProfile: (configDir: string): Promise<void> =>
     ipcRenderer.invoke('auth:loginClaudeProfile', configDir),
+  loginCodexProfile: (codexHome: string): Promise<void> => ipcRenderer.invoke('auth:loginCodexProfile', codexHome),
 };
 
 contextBridge.exposeInMainWorld('legion', legionApi);

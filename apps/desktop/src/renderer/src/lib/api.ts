@@ -253,6 +253,10 @@ export const api = {
     return data.commands;
   },
 
+  cancelTurn(sessionId: string): Promise<{ cancelled: boolean }> {
+    return request(`/api/sessions/${encodeURIComponent(sessionId)}/cancel`, { method: 'POST' });
+  },
+
   answerApproval(messageId: string, approve: boolean, answers?: Record<string, string>): Promise<{ message: Message }> {
     return request(`/api/messages/${encodeURIComponent(messageId)}/approval`, {
       method: 'POST',

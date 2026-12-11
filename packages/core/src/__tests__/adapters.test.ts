@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AntigravityAdapter } from '../adapters/antigravity.js';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { runAcpTurn, toLivePermission } from '../adapters/acp-client.js';
+import { CodexAdapter, codexPolicy, parseCodexModel } from '../adapters/codex.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ClaudeAdapter, toLiveRequest } from '../adapters/claude.js';
@@ -518,3 +519,141 @@ function writeFakeCli(script: string, name: string): string {
   chmodSync(sh, 0o755);
   return sh;
 }
+
+describe('CodexAdapter (codex app-server en vivo)', () => {
+  // app-server falso: pide aprobar un comando y un cambio de archivo, pregunta, y termina el turno.
+  const FAKE_CODEX = `
+import { createInterface } from 'node:readline';
+const NL = String.fromCharCode(10);
+const out = (o) => process.stdout.write(JSON.stringify(o) + NL);
+const waiting = new Map();
+let next = 500;
+const ask = (method, params) => new Promise((resolve) => { const id = next++; waiting.set(id, resolve); out({ id, method, params }); });
+const st = { thread: null };
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line);
+  if (m.method === undefined) { waiting.get(m.id)?.(m.result ?? { error: m.error }); return; }
+  const p = m.params ?? {};
+  const reply = (result) => out({ id: m.id, result });
+  if (m.method === 'initialize') return reply({ userAgent: 'fake' });
+  if (m.method === 'initialized') return;
+  if (m.method === 'thread/start') { st.thread = { id: 'th-nuevo', params: p }; return reply({ thread: { id: 'th-nuevo' } }); }
+  if (m.method === 'thread/resume') { st.thread = { id: p.threadId, params: p }; return reply({ thread: { id: p.threadId } }); }
+  if (m.method === 'thread/compact/start') {
+    reply({});
+    out({ method: 'item/completed', params: { item: { type: 'contextCompaction', id: 'k1' } } });
+    out({ method: 'thread/compacted', params: { threadId: p.threadId } });
+    return;
+  }
+  if (m.method === 'review/start') {
+    reply({ reviewThreadId: p.threadId, turn: { id: 'turn-r', status: 'inProgress' } });
+    out({ method: 'item/completed', params: { item: { type: 'exitedReviewMode', id: 'r1', review: 'review:' + JSON.stringify(p.target) } } });
+    out({ method: 'turn/completed', params: { threadId: p.threadId, turn: { id: 'turn-r', status: 'completed', items: [] } } });
+    return;
+  }
+  if (m.method === 'turn/start') {
+    reply({ turn: { id: 'turn-1', status: 'inProgress' } });
+    const tid = st.thread.id;
+    const cmd = await ask('item/commandExecution/requestApproval', { threadId: tid, turnId: 'turn-1', itemId: 'c1', startedAtMs: 1, command: 'powershell -Command npm test', commandActions: [{ type: 'unknown', command: 'npm test' }] });
+    out({ method: 'item/started', params: { item: { type: 'fileChange', id: 'f1', changes: [{ path: 'src/a.ts' }], status: 'inProgress' } } });
+    const file = await ask('item/fileChange/requestApproval', { threadId: tid, turnId: 'turn-1', itemId: 'f1', startedAtMs: 2 });
+    const q = await ask('item/tool/requestUserInput', { threadId: tid, turnId: 'turn-1', itemId: 'q1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Color?', options: [{ label: 'Rojo', description: '' }, { label: 'Azul', description: '' }] }] });
+    out({ method: 'item/agentMessage/delta', params: { delta: 'pensando...' } });
+    const summary = 'cmd=' + cmd.decision + ' file=' + file.decision + ' color=' + q.answers.color.answers.join('|') +
+      ' sandbox=' + st.thread.params.sandbox + ' policy=' + st.thread.params.approvalPolicy + ' model=' + (st.thread.params.model ?? '-') +
+      ' provider=' + (st.thread.params.modelProvider ?? '-') + ' roots=' + JSON.stringify(st.thread.params.config?.sandbox_workspace_write?.writable_roots ?? null);
+    out({ method: 'item/completed', params: { item: { type: 'agentMessage', id: 'm1', text: summary } } });
+    out({ method: 'turn/completed', params: { threadId: tid, turn: { id: 'turn-1', status: 'completed', items: [{ type: 'agentMessage', text: summary }] } } });
+    return;
+  }
+  out({ id: m.id, error: { code: -32601, message: 'no' } });
+});
+`;
+
+  const codexAgent = {
+    id: 'x1', name: 'Codex', provider: 'codex' as const, model: 'ollama/gemma4:12b', configDir: null, baseUrl: null,
+    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, createdAt: '', updatedAt: '',
+  };
+
+  it('pide aprobación de comandos y archivos, contesta preguntas y aplica sandbox, modelo y carpetas extra', async () => {
+    const adapter = new CodexAdapter(writeFakeCli(FAKE_CODEX, 'codex'));
+    const asked: string[] = [];
+    const res = await adapter.run({
+      agent: codexAgent,
+      prompt: 'hacé algo',
+      cwd: tmpdir(),
+      permissionMode: 'auto',
+      extraDirs: ['C:/otra'],
+      onPermissionRequest: async (r) => {
+        asked.push(`${r.kind}:${r.details.join('|')}`);
+        if (r.kind === 'question') return { approve: true, answers: { 'Color?': 'Azul' } };
+        return { approve: r.toolName === 'commandExecution' };
+      },
+    });
+    expect(res.errorMessage).toBeNull();
+    expect(asked).toEqual(['tool:Comando (npm test)', 'tool:Editar (src/a.ts)', 'question:Color?']);
+    expect(res.text).toBe(
+      'cmd=accept file=decline color=Azul sandbox=workspace-write policy=on-request model=gemma4:12b provider=ollama roots=["C:/otra"]'
+    );
+    expect(res.externalSessionId).toBe('th-nuevo');
+  }, 20_000);
+
+  it('retoma el hilo; "Solo lectura" es read-only y "Sin preguntar" aprueba solo', async () => {
+    const adapter = new CodexAdapter(writeFakeCli(FAKE_CODEX, 'codex'));
+    const plan = await adapter.run({
+      agent: { ...codexAgent, model: 'default' },
+      prompt: 'x',
+      cwd: tmpdir(),
+      permissionMode: 'plan',
+      externalSessionId: 'th-7',
+      onPermissionRequest: async (r) => (r.kind === 'question' ? { approve: true, answers: { 'Color?': 'Rojo' } } : { approve: false }),
+    });
+    expect(plan.externalSessionId).toBe('th-7');
+    expect(plan.text).toContain('cmd=decline file=decline color=Rojo sandbox=read-only policy=on-request model=- provider=-');
+
+    let asked = 0;
+    const bypass = await adapter.run({
+      agent: { ...codexAgent, model: 'gpt-x' },
+      prompt: 'x',
+      cwd: tmpdir(),
+      permissionMode: 'bypass',
+      onPermissionRequest: async (r) => {
+        if (r.kind !== 'question') asked++;
+        return { approve: true, answers: { 'Color?': 'Azul' } };
+      },
+    });
+    expect(asked).toBe(0);
+    expect(bypass.text).toContain('cmd=accept file=accept color=Azul sandbox=danger-full-access policy=never model=gpt-x');
+  }, 20_000);
+
+  it('/compact y /review usan los métodos propios del app-server', async () => {
+    const adapter = new CodexAdapter(writeFakeCli(FAKE_CODEX, 'codex'));
+    const base = { agent: codexAgent, cwd: tmpdir(), permissionMode: 'auto' as const, externalSessionId: 'th-1', onPermissionRequest: async () => ({ approve: false }) };
+    expect((await adapter.run({ ...base, prompt: '/compact' })).text).toBe('Conversación compactada.');
+    expect((await adapter.run({ ...base, prompt: '/review' })).text).toBe('review:{"type":"uncommittedChanges"}');
+    expect((await adapter.run({ ...base, prompt: '/review mirá src' })).text).toBe('review:{"type":"custom","instructions":"mirá src"}');
+  }, 20_000);
+
+  it('modo clásico: codex exec --json con resume, sandbox y perfil aislado', () => {
+    const spec = new CodexAdapter('codex').buildCommand({
+      agent: { ...codexAgent, model: 'gpt-x', configDir: 'C:/perfiles/codex2' },
+      prompt: 'hola',
+      cwd: tmpdir(),
+      permissionMode: 'plan',
+      externalSessionId: 'th-9',
+    });
+    expect(spec.args).toEqual(['exec', 'resume', 'th-9', '--json', '--skip-git-repo-check', '-s', 'read-only', '-m', 'gpt-x', 'hola']);
+    expect(spec.env).toEqual({ CODEX_HOME: 'C:/perfiles/codex2' });
+    const parsed = new CodexAdapter('codex').parseOutput(
+      [
+        JSON.stringify({ type: 'thread.started', thread_id: 'th-9' }),
+        JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'listo' } }),
+      ].join('\n'),
+      '',
+      0
+    );
+    expect(parsed).toMatchObject({ text: 'listo', externalSessionId: 'th-9', exitCode: 0, errorMessage: null });
+    expect(parseCodexModel('default')).toEqual({});
+    expect(codexPolicy('auto')).toEqual({ sandbox: 'workspace-write', approvalPolicy: 'on-request' });
+  });
+});

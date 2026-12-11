@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const WorkspaceModeSchema = z.enum(['git', 'folder']);
-export const AgentProviderSchema = z.enum(['antigravity', 'claude', 'opencode', 'mock']);
+export const AgentProviderSchema = z.enum(['antigravity', 'claude', 'opencode', 'codex', 'mock']);
 export const AgentStatusSchema = z.enum(['ready', 'working', 'rate_limited', 'error']);
 export const EndpointPresetSchema = z.enum([
   'legion_free_pool',

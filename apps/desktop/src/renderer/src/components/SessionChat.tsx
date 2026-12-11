@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentProfile, AgentProvider, ApprovalRequest, CliCommand, CliQuestion, Message } from '@legion/shared';
-import { AlertTriangle, Folder, FolderSearch, GitBranch, Loader2, Plus, Send, Wifi, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, Folder, FolderSearch, GitBranch, Loader2, Plus, Send, Square, Wifi, WifiOff, X } from 'lucide-react';
 import { selectActiveSession, useLegionStore } from '../store/useLegionStore';
 import { isVisibleAgent } from '../lib/features';
 import { api } from '../lib/api';
@@ -9,6 +9,7 @@ const PROVIDER_LABEL: Record<AgentProvider, string> = {
   antigravity: 'Antigravity',
   claude: 'Claude Code',
   opencode: 'OpenCode',
+  codex: 'Codex',
   mock: 'Mock',
 };
 
@@ -662,15 +663,31 @@ export function SessionChat() {
             }
             className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent px-1.5 py-1 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none disabled:opacity-50"
           />
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={!input.trim() || !canSend}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {sessionBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-            <span>Enviar</span>
-          </button>
+          {sessionBusy && activeSession ? (
+            <button
+              type="button"
+              title="Detiene el turno en curso (como Esc en el CLI)"
+              onClick={() =>
+                void api.cancelTurn(activeSession.id).catch((err: unknown) => {
+                  window.alert(err instanceof Error ? err.message : String(err));
+                })
+              }
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-red-500/60 bg-red-950/40 px-3.5 text-xs font-medium text-red-200 transition hover:bg-red-900/50"
+            >
+              <Square className="h-3.5 w-3.5" />
+              <span>Detener</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={!input.trim() || !canSend}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>Enviar</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

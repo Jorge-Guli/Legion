@@ -75,7 +75,18 @@ En agy, con modo `default`, cada edición y cada comando pidió permiso, con el 
   - Después de la respuesta a `session/prompt` espera a que paren las actualizaciones (400 ms de silencio, 3 s como máximo): opencode manda los últimos fragmentos de texto después de responder.
   - Probado por Legion con agy real (editar, borrar, retomar la conversación, modo plan) y con opencode real con un modelo local de Ollama (pedidos de Editar y Comando, permitir y rechazar).
   - En esta cuenta, agy en auto no preguntó nada, ni para un borrado recursivo. Sus pedidos en vivo se probaron contra el CLI directo y con un agente falso en los tests.
-- **gemini: pendiente.** No tiene adapter en Legion. Con `gemini --acp` debería alcanzar con un adapter chico que use `runAcpTurn`.
+- **Codex: implementado por `codex app-server`.** `CodexAdapter.runLive` habla el protocolo JSON-RPC del app-server: `initialize`, `thread/start` o `thread/resume`, y después `turn/start`:
+  - Solo lectura → sandbox `read-only`; Puede trabajar → `workspace-write`; ambos con `approvalPolicy: on-request`. Sin preguntar → `danger-full-access` con `never`.
+  - Los pedidos `item/commandExecution/requestApproval` y `item/fileChange/requestApproval` se muestran como Comando o Editar. `item/tool/requestUserInput` se muestra como pregunta con opciones. `item/permissions/requestApproval` pide permisos extra.
+  - Las carpetas extra van en `config.sandbox_workspace_write.writable_roots`. Cada cuenta puede tener su `CODEX_HOME`, igual que `CLAUDE_CONFIG_DIR` en Claude.
+  - El modelo `default` usa el de la cuenta. `ollama/<modelo>` usa el proveedor local de Codex.
+  - `/compact` y `/review [instrucciones]` aparecen en el menú de comandos. Usan `thread/compact/start` y `review/start`, porque el app-server no los toma como texto del turno.
+  - Detener manda `turn/interrupt`.
+  - Probado por Legion con Codex real y un modelo local de Ollama: aprobar, rechazar, memoria del hilo, Detener, `/compact` y `/review`. Con una cuenta de ChatGPT no se probó, porque Codex no tenía sesión iniciada.
+- **gemini: descartado.** Gemini CLI 0.64 rechaza `session/new` para cuentas personales con el mensaje "This client is no longer supported for Gemini Code Assist for individuals" y pide pasar a Antigravity, que ya está soportado.
+- **Detener un turno.** `POST /api/sessions/:id/cancel` rechaza los pedidos en vivo pendientes y corta el turno: a Claude y a ACP se les cierra el proceso, y a Codex se le manda `turn/interrupt`. En la UI, el botón Enviar pasa a ser Detener mientras hay un turno en curso. Así, una pregunta sin responder ya no deja la sesión colgada.
+- **Plan aprobado.** Al aprobar un plan, la sesión pasa de Solo lectura a Puede trabajar. Si el usuario rechazó algo y el CLI terminó sin texto, Legion lo dice y sugiere cómo seguir.
+- **Base de datos v7.** `agents.provider` deja de tener CHECK. Zod ya valida los valores en la API, y así sumar un CLI no exige otra migración.
 - **opencode: carpetas extra.** opencode no anuncia `additionalDirectories`, así que las carpetas extra se ignoran.
 
 ## Qué cambia en Legion
