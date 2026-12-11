@@ -45,6 +45,25 @@ export interface RouterProviderEntry {
   updatedAt: string;
 }
 
+/** Cuenta de Legion cuya clave (o endpoint propio) alimenta al FreeLLMAPI integrado. */
+export interface FreeLlmApiKeySource {
+  accountId: string;
+  accountName: string;
+  /** Plataforma de FreeLLMAPI (openrouter, groq, google…) o `custom` para un endpoint /v1 propio. */
+  platform: string;
+}
+
+/** Estado del FreeLLMAPI que Legion trae adentro y corre como proceso hijo del daemon. */
+export interface FreeLlmApiStatus {
+  /** `missing`: esta instalación no trae el bundle. */
+  state: 'off' | 'starting' | 'running' | 'error' | 'missing';
+  port: number | null;
+  error: string | null;
+  version: string | null;
+  commit: string | null;
+  keys: FreeLlmApiKeySource[];
+}
+
 export interface RouterStatus {
   strategy: RouterStrategy;
   providers: RouterProviderEntry[];

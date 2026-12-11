@@ -73,6 +73,16 @@ API principal: `GET/POST /api/workspaces/:id/sessions`, `PATCH/DELETE /api/sessi
 
 ---
 
+## Documentación
+
+- [Arquitectura](docs/arquitectura.md): piezas, modelo de datos, un turno, adaptadores, seguridad y arranque, con diagramas.
+- [FreeLLMAPI integrado](docs/freellmapi.md): capas gratis de muchos servicios en un solo `auto`, manejado por Legion.
+- [Agregadores y Modelos gratis](docs/modelos-gratis.md): catálogo, pool y proxy de cuentas.
+- [Permisos en vivo](docs/permisos-en-vivo.md): cómo cada CLI pide permiso.
+- [Grafo del código (graphify)](docs/graphify.md): mapa navegable del código en `graphify-out/`.
+
+---
+
 ## OpenCode Embebido y Free Pool Router Integrado (v0.3)
 
 Además de las suscripciones con OAuth nativo (`agy` y `claude`), Legion incluye un **Embedded OpenCode Harness** y un **Free Pool Router (`/v1`) integrado** (estilo FreeLLMAPI, sin procesos externos) para enrutar LLMs locales y agregadores gratuitos o de pago directamente desde la UI:

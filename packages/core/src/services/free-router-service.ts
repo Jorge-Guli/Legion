@@ -45,6 +45,26 @@ function upstreamProblem(status: number): string {
   return `falló del lado del servicio (HTTP ${status})`;
 }
 
+/**
+ * FreeLLMAPI explica un 429 con cuántas claves están en pausa y cuándo vuelve la primera
+ * (`error.retryAtMs`, `error.pausedKeyCount`). Se arma el aviso con eso, en castellano.
+ */
+function freeLlmApiPause(text: string): string | null {
+  let err: { retryAtMs?: unknown; pausedKeyCount?: unknown } | undefined;
+  try {
+    err = (JSON.parse(text) as { error?: typeof err }).error;
+  } catch {
+    return null;
+  }
+  if (!err || typeof err.retryAtMs !== 'number') return null;
+  const when = new Date(err.retryAtMs).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const keys = typeof err.pausedKeyCount === 'number' && err.pausedKeyCount > 0 ? `${err.pausedKeyCount} clave(s) en pausa` : 'las claves están en pausa';
+  return (
+    `para este modelo ${keys} por los límites gratis; vuelve a las ${when}. ` +
+    'Elegí el modelo "auto" para que use cualquier proveedor libre, o sumá cuentas de otros servicios.'
+  );
+}
+
 function passThrough(res: Response): Response {
   const headers = new Headers();
   const contentType = res.headers.get('content-type');
@@ -266,7 +286,9 @@ export class FreeRouterService {
     if (res.ok) return passThrough(res);
     const status = res.status;
     if (status === 429 || status >= 500 || status === 401 || status === 403) {
-      await res.body?.cancel().catch(() => {});
+      const detail = status === 429 ? freeLlmApiPause(await res.text().catch(() => '')) : null;
+      if (detail === null) await res.body?.cancel().catch(() => {});
+      if (detail) return this.fail(agentId, `${label}: ${detail}`);
       const hint =
         status === 429
           ? ' Elegí otro modelo, esperá un rato o usá la cuenta "Modelos gratis", que pasa sola al siguiente.'

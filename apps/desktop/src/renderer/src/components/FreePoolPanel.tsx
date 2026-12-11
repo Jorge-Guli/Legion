@@ -19,6 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useLegionStore } from '../store/useLegionStore';
+import { FreeLlmApiCard } from './FreeLlmApiCard';
 
 const POOL_PRESET_GROUPS: Array<{ label: string; presets: EndpointPreset[] }> = [
   {
@@ -264,6 +265,7 @@ export function FreePoolPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col divide-y divide-zinc-800/80 overflow-y-auto">
+      <FreeLlmApiCard />
       {/* Header + Endpoint */}
       <section className="shrink-0 space-y-2.5 p-3">
         <div className="flex items-center justify-between gap-2">

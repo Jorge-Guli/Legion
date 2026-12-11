@@ -2,6 +2,8 @@
 
 Legion puede usar modelos de agregadores y APIs compatibles con OpenAI (`/v1`): OpenRouter, Kilo, HuggingFace, Groq, Cerebras, Google AI Studio, GitHub Models, NVIDIA NIM, Mistral, DeepSeek, Ollama, OpenCode Zen o cualquier servidor propio. Estos modelos corren con opencode por detrás. Legion le pasa la conexión en memoria con `OPENCODE_CONFIG_CONTENT`, sin tocar `~/.config/opencode`. Por eso funcionan igual que con los otros CLI los permisos en vivo, las preguntas, el menú de comandos y el botón Detener.
 
+> Legion también trae **FreeLLMAPI** integrado, que junta las capas gratis de todas tus cuentas (y de proveedores sin clave) en un solo `auto` y cambia de proveedor antes de llegar al límite. Ver [freellmapi.md](freellmapi.md). El pool de esta página sigue disponible mientras se decide si FreeLLMAPI lo reemplaza.
+
 ## Uso
 
 1. **Agregar cuenta → Agregador o API (/v1).** Elegís el servicio, cargás tu clave y tocás "Detectar modelos". Legion muestra cuántos modelos hay y cuántos son gratis. Como modelo por defecto de la cuenta usa el primero gratis que admite herramientas.

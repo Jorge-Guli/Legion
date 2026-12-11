@@ -31,6 +31,8 @@ interface RawModel {
   supported_parameters?: unknown;
   isFree?: unknown;
   is_free?: unknown;
+  /** FreeLLMAPI: false si ningún proveedor configurado lo sirve ahora (falta clave del servicio). */
+  available?: unknown;
 }
 
 const isZero = (v: unknown) => v !== undefined && v !== null && v !== '' && Number(v) === 0;
@@ -38,6 +40,7 @@ const isZero = (v: unknown) => v !== undefined && v !== null && v !== '' && Numb
 /** Traduce un modelo de `/models` (formato OpenAI, con los extras de OpenRouter/Kilo si vienen). */
 export function toModelOption(raw: RawModel, preset: EndpointPreset | null, baseUrl: string): CliModelOption | null {
   if (typeof raw.id !== 'string' || !raw.id) return null;
+  if (raw.available === false) return null;
   const id = raw.id;
   const label = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : id;
   const priced = raw.pricing && (raw.pricing.prompt !== undefined || raw.pricing.completion !== undefined);
@@ -82,7 +85,13 @@ export async function listEndpointModels(opts: {
         const models = list
           .map((m) => toModelOption(m, preset, base))
           .filter((m): m is CliModelOption => m !== null)
-          .sort((a, b) => Number(Boolean(b.free)) - Number(Boolean(a.free)) || a.id.localeCompare(b.id));
+          // `auto` (FreeLLMAPI, routers) primero; después los gratis.
+          .sort(
+            (a, b) =>
+              Number(b.id === 'auto') - Number(a.id === 'auto') ||
+              Number(Boolean(b.free)) - Number(Boolean(a.free)) ||
+              a.id.localeCompare(b.id)
+          );
         const result = { models };
         cache.set(cacheKey, { at: Date.now(), result });
         return result;

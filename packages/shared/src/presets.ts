@@ -59,11 +59,11 @@ export const ENDPOINT_PRESETS: Record<EndpointPreset, EndpointPresetConfig> = {
   },
   freellmapi: {
     id: 'freellmapi',
-    label: 'FreeLLMAPI Externo (:3001)',
+    label: 'FreeLLMAPI',
     baseUrl: 'http://localhost:3001/v1',
     requiresApiKey: false,
     defaultModel: 'auto',
-    description: 'Servidor FreeLLMAPI externo en puerto 3001 (si ya corrés otro independiente)',
+    description: 'FreeLLMAPI junta las capas gratis de muchos servicios. Legion trae uno integrado (cuenta "Gratis (FreeLLMAPI)"); esta opción es para uno externo en el puerto 3001.',
   },
   ollama: {
     id: 'ollama',

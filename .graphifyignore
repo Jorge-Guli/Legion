@@ -1,0 +1,4 @@
+# Código generado o de terceros: fuera del grafo
+packages/core/vendor/
+graphify-out/
+pnpm-lock.yaml

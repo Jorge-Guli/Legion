@@ -225,7 +225,8 @@ export function SessionChat({ poolOpen = false, onTogglePool }: { poolOpen?: boo
     : null;
   const effectiveModel = activeSession?.model || account?.model || '';
   const isEndpointAccount = Boolean(account && (account.baseUrl || account.endpointPreset));
-  const isPoolAccount = account?.endpointPreset === 'legion_free_pool';
+  // El pool y FreeLLMAPI ya rotan solos entre modelos: no tienen "solo gratis" ni "sumar a Modelos gratis".
+  const isPoolAccount = account?.endpointPreset === 'legion_free_pool' || account?.endpointPreset === 'freellmapi';
   const selectedModel = accountModels?.find((m) => m.id === effectiveModel) ?? null;
   // La lista cargó y el modelo elegido no está: probablemente ya no existe en ese servicio.
   const unknownModel = Boolean(isEndpointAccount && accountModels?.length && effectiveModel && !selectedModel);

@@ -25,7 +25,8 @@ import { detectInstalledClis, listAllCliModels, listCliModels } from '../adapter
 import { listEndpointModels } from '../services/model-catalog.js';
 import type { LegionRepository } from '../db/repositories.js';
 import type { RouterRepository } from '../db/router-repository.js';
-import type { FreeRouterService } from '../services/free-router-service.js';
+import type { AgentEndpointResolver, FreeRouterService } from '../services/free-router-service.js';
+import type { FreeLlmApiService } from '../services/freellmapi-service.js';
 import { AccountInfoService } from '../services/account-info-service.js';
 import { SkillsService } from '../services/skills-service.js';
 import type { SessionService } from '../services/session-service.js';
@@ -40,8 +41,21 @@ export function createLegionHttpApp(
   sessions: SessionService,
   freeRouter?: FreeRouterService,
   routerRepo?: RouterRepository,
-  proxyToken?: string
+  opts: {
+    /** Clave efímera del proxy de cuentas (`/v1/accounts/:id`). */
+    proxyToken?: string;
+    /** URL y clave actuales de una cuenta (la de FreeLLMAPI cambia con su puerto). */
+    resolveEndpoint?: AgentEndpointResolver;
+    freellmapi?: FreeLlmApiService;
+  } = {}
 ): LegionHttpApp {
+  const { proxyToken, freellmapi } = opts;
+  const resolveEndpoint: AgentEndpointResolver =
+    opts.resolveEndpoint ??
+    ((agentId) => {
+      const agent = repo.getAgent(agentId);
+      return agent?.baseUrl ? { baseUrl: agent.baseUrl, apiKey: repo.getAgentApiKey(agentId) } : null;
+    });
   const app = new Hono();
 
   app.use(
@@ -125,9 +139,14 @@ export function createLegionHttpApp(
       return c.json({ models });
     }
     if (agent.baseUrl) {
+      const endpoint = resolveEndpoint(agent.id);
+      if (!endpoint) {
+        const state = freellmapi?.status();
+        return c.json({ models: [], error: state?.error ?? 'FreeLLMAPI todavía está arrancando.' });
+      }
       const result = await listEndpointModels({
-        baseUrl: agent.baseUrl,
-        apiKey: repo.getAgentApiKey(agent.id),
+        baseUrl: endpoint.baseUrl,
+        apiKey: endpoint.apiKey,
         preset: agent.endpointPreset,
         refresh,
       });
@@ -148,6 +167,7 @@ export function createLegionHttpApp(
       model: body.model ?? defaultModelForProvider(body.provider, body.endpointPreset),
     });
     sessions.emitWs({ type: 'agent:status', agent });
+    if (agent.endpointPreset) freellmapi?.scheduleSync();
     return c.json({ agent }, 201);
   });
 
@@ -157,13 +177,30 @@ export function createLegionHttpApp(
     if (!agent) return c.json({ error: 'Agent not found' }, 404);
     accountInfo.invalidate(agent.id);
     sessions.emitWs({ type: 'agent:status', agent });
+    if (agent.endpointPreset && (body.apiKey !== undefined || body.baseUrl !== undefined || body.endpointPreset !== undefined)) {
+      freellmapi?.scheduleSync();
+    }
     return c.json({ agent });
   });
 
   app.delete('/api/agents/:id', (c) => {
     routerRepo?.deleteProvidersForAgent(c.req.param('id'));
+    const hadEndpoint = Boolean(repo.getAgent(c.req.param('id'))?.endpointPreset);
     const deleted = repo.deleteAgent(c.req.param('id'));
+    if (deleted && hadEndpoint) freellmapi?.scheduleSync();
     return deleted ? c.json({ deleted: true }) : c.json({ error: 'Agent not found' }, 404);
+  });
+
+  // --- FreeLLMAPI integrado ---
+  app.get('/api/freellmapi', (c) => {
+    if (!freellmapi) return c.json({ status: null });
+    return c.json({ status: freellmapi.status() });
+  });
+
+  app.post('/api/freellmapi/restart', async (c) => {
+    if (!freellmapi) return c.json({ error: 'FreeLLMAPI está desactivado en este daemon.' }, 409);
+    await freellmapi.start();
+    return c.json({ status: freellmapi.status() });
   });
 
   // --- Sesiones (conversaciones de un proyecto) ---

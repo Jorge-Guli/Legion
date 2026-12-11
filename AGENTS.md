@@ -76,7 +76,25 @@ Respect strict dependency direction: `@legion/shared` <- `@legion/core` and `@le
 
 ---
 
-## 7. Verification Commands
+## 7. Embedded FreeLLMAPI
+
+- `packages/core/vendor/freellmapi/server.mjs` is a **generated** esbuild bundle of FreeLLMAPI (MIT). Never edit it by hand: rebuild it with `node scripts/build-freellmapi.mjs <freellmapi checkout>` (see `docs/freellmapi.md`).
+- The build script forces FreeLLMAPI's existing `node:sqlite` adapter (rule §1) and leaves `sharp` external. If the patch target moves upstream, the script must fail loudly, never ship a bundle that loads `better-sqlite3`.
+- `FreeLlmApiService` runs it as a child of the daemon on `127.0.0.1` only, with its data under `<dataDir>/freellmapi`. Keys reach it only through `FREEAPI_CONFIG_JSON` built from Legion accounts. Its secrets (encryption key, panel password, pushed keys) stay sealed with `SecretBox`.
+- Aggregator accounts (and the FreeLLMAPI account) reach opencode through the account proxy `/v1/accounts/:id`, guarded by the per-boot `proxyToken`. Upstream 429/5xx/401/403 must become a non-retryable 400 (`finalError`) so opencode does not retry forever.
+- Tests run with `LEGION_FREELLMAPI=0` (`vitest.config.ts`); `freellmapi.test.ts` uses a fake server, never the network.
+
+---
+
+## 8. Code Map (graphify)
+
+- `graphify-out/` holds a knowledge graph of this repo (`GRAPH_REPORT.md`, `graph.json`, `graph.html`); see `docs/graphify.md`.
+- Before broad searches across many files ("what calls X", "how does a turn reach the CLI"), query it first: `graphify query "<question>"`, `graphify path "A" "B"`, `graphify explain "X"`.
+- After changing code, refresh it with `graphify update .` (AST only, no LLM). After changing docs, run `/graphify . --update`.
+
+---
+
+## 9. Verification Commands
 
 Run from `C:\desarrollo\legion` (PowerShell 5.1):
 

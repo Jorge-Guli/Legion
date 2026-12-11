@@ -12,6 +12,7 @@ import type {
   PermissionMode,
   RouterProviderEntry,
   RouterStatus,
+  FreeLlmApiStatus,
   RouterStrategy,
   Workspace,
   WorkspaceMode,
@@ -288,6 +289,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  },
+
+  // --- FreeLLMAPI integrado ---
+
+  async getFreeLlmApiStatus(): Promise<FreeLlmApiStatus | null> {
+    const data = await request<{ status: FreeLlmApiStatus | null }>('/api/freellmapi');
+    return data.status;
+  },
+
+  async restartFreeLlmApi(): Promise<FreeLlmApiStatus> {
+    const data = await request<{ status: FreeLlmApiStatus }>('/api/freellmapi/restart', { method: 'POST' });
+    return data.status;
   },
 
   // --- Free Pool Router (v0.3) ---
