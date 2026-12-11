@@ -128,6 +128,13 @@ export class LegionRepository {
     return this.getWorkspace(id)!;
   }
 
+  setWorkspaceGit(id: string, mode: WorkspaceMode, defaultBranch: string): Workspace | null {
+    this.db
+      .prepare('UPDATE workspaces SET mode = ?, default_branch = ?, updated_at = ? WHERE id = ?')
+      .run(mode, defaultBranch, nowIso(), id);
+    return this.getWorkspace(id);
+  }
+
   setWorkspaceExtraDirs(id: string, dirs: string[]): Workspace | null {
     const unique = [...new Set(dirs.map((d) => d.trim()).filter(Boolean))];
     this.db.prepare('UPDATE workspaces SET extra_dirs = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(unique), nowIso(), id);

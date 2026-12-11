@@ -7,7 +7,7 @@ import {
 } from '@legion/shared';
 import {
   FolderPlus,
-  FolderSearch,
+  Folder,
   GitBranch,
   Loader2,
   Pencil,
@@ -278,7 +278,7 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent }: SidebarProps) {
 
           {workspaces.length === 0 ? (
             <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-900/30 p-3 text-center text-xs text-zinc-500">
-              Agrega una carpeta Git o de investigación para comenzar.
+              Agregá una carpeta para comenzar.
             </div>
           ) : (
             <div className="space-y-1.5">
@@ -312,8 +312,8 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent }: SidebarProps) {
                         </span>
                       ) : (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                          <FolderSearch className="h-2.5 w-2.5" />
-                          Investigación
+                          <Folder className="h-2.5 w-2.5" />
+                          Carpeta
                         </span>
                       )}
                     </div>

@@ -132,7 +132,7 @@ export function createLegionHttpApp(
 
   // --- Workspaces ---
   app.get('/api/workspaces', (c) => {
-    return c.json({ workspaces: repo.listWorkspaces() });
+    return c.json({ workspaces: sessions.listWorkspaces() });
   });
 
   app.post('/api/workspaces', async (c) => {

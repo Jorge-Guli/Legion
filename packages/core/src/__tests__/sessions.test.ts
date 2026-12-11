@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -453,5 +454,27 @@ describe('Skills por proyecto', () => {
     expect(after.available).toEqual([]);
     expect(() => svc.install(project, '../etc')).toThrow(/Invalid/);
     expect(() => svc.install(project, 'nope')).toThrow(/not found/);
+  });
+});
+
+describe('Proyectos: Git o carpeta', () => {
+  it('detecta git al listar, también después de git init y en subcarpetas de un repo', async () => {
+    const { core } = await boot(() => ({ text: 'ok' }));
+    try {
+      const dir = createTempDir('legion-git-');
+      const ws = core.sessions.createWorkspace({ path: dir });
+      expect(ws.mode).toBe('folder');
+
+      const git = (args: string[], cwd = dir) => spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+      git(['init', '-q', '-b', 'trabajo']);
+      const listed = core.sessions.listWorkspaces().find((w) => w.id === ws.id)!;
+      expect(listed).toMatchObject({ mode: 'git', defaultBranch: 'trabajo' });
+
+      const sub = join(dir, 'web');
+      mkdirSync(sub);
+      expect(core.sessions.createWorkspace({ path: sub })).toMatchObject({ mode: 'git', defaultBranch: 'trabajo' });
+    } finally {
+      await core.close();
+    }
   });
 });

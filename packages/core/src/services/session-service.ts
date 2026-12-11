@@ -85,16 +85,21 @@ export class SessionService extends EventEmitter {
     const existing = this.repo.getWorkspaceByPath(absPath);
     if (existing) return existing;
 
-    const isGit = existsSync(join(absPath, '.git'));
-    const branch = isGit
-      ? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: absPath, encoding: 'utf8', windowsHide: true })
-          .stdout?.trim()
-      : '';
+    const git = detectGit(absPath);
     return this.repo.createWorkspace({
       name: input.name || basename(absPath),
       path: absPath,
-      mode: isGit ? 'git' : 'folder',
-      defaultBranch: branch && branch !== 'HEAD' ? branch : 'main',
+      mode: git?.mode ?? 'folder',
+      defaultBranch: git?.branch ?? 'main',
+    });
+  }
+
+  /** Proyectos con el modo (Git o carpeta) y la rama al día: pueden cambiar después de agregarlos (git init, checkout). */
+  listWorkspaces(): Workspace[] {
+    return this.repo.listWorkspaces().map((ws) => {
+      const git = existsSync(ws.path) ? detectGit(ws.path) : null;
+      if (!git || (git.mode === ws.mode && git.branch === ws.defaultBranch)) return ws;
+      return this.repo.setWorkspaceGit(ws.id, git.mode, git.branch) ?? ws;
     });
   }
 
@@ -477,4 +482,18 @@ export class SessionService extends EventEmitter {
     // Un error o límite siempre se refleja; `ready` solo cuando ninguna otra sesión usa la cuenta.
     if (status !== 'ready' || remaining === 0) this.setAgentStatus(accountId, status, lastError);
   }
+}
+
+/**
+ * Git o carpeta suelta, también para subcarpetas de un repositorio. Devuelve null si git no se pudo ejecutar
+ * (así no se pisa lo que ya estaba guardado).
+ */
+function detectGit(path: string): { mode: WorkspaceMode; branch: string } | null {
+  const run = (args: string[]) => spawnSync('git', args, { cwd: path, encoding: 'utf8', windowsHide: true });
+  const inside = run(['rev-parse', '--is-inside-work-tree']);
+  if (inside.error) return null;
+  if (inside.status !== 0 || inside.stdout.trim() !== 'true') return { mode: 'folder', branch: 'main' };
+  // symbolic-ref funciona también en un repo sin commits; con HEAD suelto no hay rama.
+  const branch = run(['symbolic-ref', '--short', '-q', 'HEAD']).stdout?.trim();
+  return { mode: 'git', branch: branch || 'main' };
 }

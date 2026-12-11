@@ -304,7 +304,7 @@ export function SessionChat() {
               </>
             ) : (
               <>
-                <FolderSearch className="h-3 w-3" /> Carpeta
+                <Folder className="h-3 w-3" /> Carpeta
               </>
             )}
           </span>
