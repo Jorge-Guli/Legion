@@ -39,7 +39,8 @@ export function createLegionHttpApp(
   repo: LegionRepository,
   sessions: SessionService,
   freeRouter?: FreeRouterService,
-  routerRepo?: RouterRepository
+  routerRepo?: RouterRepository,
+  proxyToken?: string
 ): LegionHttpApp {
   const app = new Hono();
 
@@ -279,6 +280,17 @@ export function createLegionHttpApp(
     const { freeRouter: router } = requireRouter();
     const body = (await c.req.json()) as Record<string, unknown>;
     return router.proxyChatCompletions(body);
+  });
+
+  // Proxy de cuentas de agregador: lo usan los CLIs que lanza Legion, con la clave efímera del daemon.
+  app.post('/v1/accounts/:id/chat/completions', async (c) => {
+    const { freeRouter: router } = requireRouter();
+    const auth = c.req.header('authorization') ?? '';
+    if (!proxyToken || auth !== `Bearer ${proxyToken}`) return c.json({ error: { message: 'No autorizado' } }, 401);
+    const agent = repo.getAgent(c.req.param('id'));
+    if (!agent?.baseUrl) return c.json({ error: { message: 'Esa cuenta ya no existe o no tiene URL.' } }, 400);
+    const body = (await c.req.json()) as Record<string, unknown>;
+    return router.proxyAccountChat(agent.id, agent.name, body);
   });
 
   app.get('/api/router', (c) => {

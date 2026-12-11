@@ -119,13 +119,14 @@ describe('Built-in Free Pool Router (v0.3)', () => {
       expect(freePoolAgent?.baseUrl).toBe(`${base}/v1`);
       expect(freePoolAgent?.endpointPreset).toBe('legion_free_pool');
 
-      // Initially no providers -> 503
+      // Sin modelos: error final (400) que el CLI no reintenta
       const emptyRes = await fetchJson<{ error: { message: string } }>(`${base}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: 'auto', messages: [{ role: 'user', content: 'hi' }] }),
       });
-      expect(emptyRes.status).toBe(503);
+      expect(emptyRes.status).toBe(400);
+      expect(emptyRes.data.error.message).toMatch(/no tiene modelos activos/);
 
       // Register Provider A (priority 1, hits 429) and Provider B (priority 2, returns 200)
       const provA = await fetchJson<{ provider: RouterProviderEntry }>(`${base}/api/router/providers`, {

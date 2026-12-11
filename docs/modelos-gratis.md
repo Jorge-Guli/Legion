@@ -23,6 +23,19 @@ Si un modelo admite herramientas se toma de `supported_parameters` cuando el ser
 - **Sin cuota o con error:** 429, 401, 403, 5xx o un error de red. El modelo queda en pausa (con 429, lo que diga `Retry-After`) y se prueba el siguiente.
 - **El modelo no sirve para ese pedido:** 404, o 400 por herramientas, como "No endpoints found that support tool use". Se prueba el siguiente sin poner en pausa el modelo.
 - El pool corre en el mismo daemon (`/v1/chat/completions`). La cuenta usa siempre el puerto real del daemon.
+- **Si no responde ninguno**, o todos están en pausa, el turno termina con un aviso en el chat (qué falló y a qué hora vuelve el primero).
+
+## Errores del servicio: cortar, no colgarse
+
+opencode reintenta para siempre un 429 o un 5xx, y también cualquier error cuyo texto diga "rate limit", "too many requests" u "overloaded". Con un modelo gratis saturado, el turno quedaba colgado sin aviso.
+
+Por eso las cuentas de agregador no le pasan a opencode la URL del servicio sino el proxy de cuentas del daemon, `/v1/accounts/:id/chat/completions`:
+
+- Legion reenvía el pedido con la clave real de la cuenta. opencode recibe una clave efímera que se genera al arrancar el daemon, así que la clave real no sale del daemon y nadie sin esa clave efímera puede usar la cuenta.
+- Ante 429, 401, 403, 5xx o un error de red, Legion responde 400 con un mensaje propio en castellano, sin el texto del servicio. opencode no lo reintenta y el turno termina.
+- Como opencode no cuenta por ACP por qué terminó, el chat muestra el motivo que guardó el proxy, por ejemplo: "el modelo X está saturado o sin cuota por ahora (HTTP 429). Elegí otro modelo, esperá un rato o usá la cuenta Modelos gratis".
+
+El pool hace lo mismo cuando se queda sin modelos.
 
 ## Claves
 
@@ -34,4 +47,7 @@ Las claves de las cuentas se guardan cifradas con `SecretBox` (AES-256-GCM, `<da
 - Ollama local por el pool, con opencode, en sesiones de Legion: crear archivos con `auto` y con el modelo explícito.
 - Cambio automático real: OpenRouter sin clave dio 401, quedó en pausa y respondió Ollama.
 
-No se probó con claves reales de OpenRouter, Kilo ni Groq.
+- OpenRouter con clave real (límite de gasto $0): 435 modelos, 14 gratis. Turnos reales con `nvidia/nemotron-3.5-lightning:free`. En el pool, `gemma-4-31b-it:free` dio 429, quedó en pausa y respondió nemotron.
+- Proxy de cuentas con opencode real: un modelo con 429 corta el turno en ~10 s con el aviso, en vez de colgarse. Lo mismo con el pool sin modelos que respondan, o con todos en pausa.
+
+No se probó con claves reales de Kilo ni Groq.

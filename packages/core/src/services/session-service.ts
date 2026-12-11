@@ -18,6 +18,7 @@ import type { LivePermissionDecision, LivePermissionRequest } from '../adapters/
 import type { LegionRepository } from '../db/repositories.js';
 import { buildPrompt, buildSessionContext } from './prompt-builder.js';
 import { listCliCommands } from './cli-commands.js';
+import { POOL_ERROR_KEY } from './free-router-service.js';
 
 export const PERMISSION_LABELS: Record<PermissionMode, string> = {
   plan: 'Solo lectura',
@@ -28,6 +29,17 @@ export const PERMISSION_LABELS: Record<PermissionMode, string> = {
 export interface SessionServiceOptions {
   /** Base del servidor (para la URL del Free Pool integrado al sembrar cuentas). */
   apiBaseUrl?: string;
+  /**
+   * Clave con la que el CLI le habla al proxy de cuentas de este daemon (`/v1/accounts/:id`).
+   * Las cuentas de agregador pasan por ahí para que un 429 corte el turno con un aviso en vez de
+   * dejar al CLI reintentando para siempre; la clave real de la cuenta no sale del daemon.
+   */
+  proxyToken?: string;
+  /**
+   * Último error con el que el proxy (de cuentas o del pool) cortó un pedido desde `since`, y lo borra.
+   * El CLI a veces termina el turno sin contar por qué: así el chat muestra el motivo real.
+   */
+  takeEndpointError?: (key: string, since: number) => string | null;
 }
 
 /**
@@ -94,12 +106,17 @@ export class SessionService extends EventEmitter {
     });
   }
 
-  /** El pool de Legion corre en este mismo daemon: su URL depende del puerto real. */
-  private endpointFor(account: AgentProfile): string | null {
-    if (account.endpointPreset === 'legion_free_pool' && this.opts.apiBaseUrl) {
-      return `${this.opts.apiBaseUrl.replace(/\/+$/, '')}/v1`;
+  /**
+   * URL y clave que recibe el CLI. El pool corre en este mismo daemon (su URL depende del puerto real);
+   * las demás cuentas con endpoint pasan por el proxy de cuentas, que conoce la clave real.
+   */
+  private endpointFor(account: AgentProfile): { baseUrl: string | null; apiKey: string | null } {
+    const api = this.opts.apiBaseUrl?.replace(/\/+$/, '');
+    if (account.endpointPreset === 'legion_free_pool' && api) return { baseUrl: `${api}/v1`, apiKey: null };
+    if (account.baseUrl && api && this.opts.proxyToken) {
+      return { baseUrl: `${api}/v1/accounts/${encodeURIComponent(account.id)}`, apiKey: this.opts.proxyToken };
     }
-    return account.baseUrl;
+    return { baseUrl: account.baseUrl, apiKey: this.repo.getAgentApiKey(account.id) };
   }
 
   /** Proyectos con el modo (Git o carpeta) y la rama al día: pueden cambiar después de agregarlos (git init, checkout). */
@@ -319,12 +336,14 @@ export class SessionService extends EventEmitter {
     let finalStatus: AgentProfile['status'] = 'ready';
     let finalError: string | null = null;
     try {
+      const endpoint = this.endpointFor(account);
+      const startedAt = Date.now();
       const res = await this.adapters.get(account.provider).run({
-        agent: { ...account, model, baseUrl: this.endpointFor(account) },
+        agent: { ...account, model, baseUrl: endpoint.baseUrl },
         prompt: buildPrompt({ context, userMessage: text }),
         cwd: workspace.path,
         externalSessionId: cliSessionId,
-        apiKey: this.repo.getAgentApiKey(account.id),
+        apiKey: endpoint.apiKey,
         permissionMode: session.permissionMode,
         extraDirs: workspace.extraDirs,
         grant,
@@ -383,6 +402,12 @@ export class SessionService extends EventEmitter {
         });
       } else {
         const denied = res.deniedActions ?? [];
+        const endpointError = account.baseUrl
+          ? (this.opts.takeEndpointError?.(
+              account.endpointPreset === 'legion_free_pool' ? POOL_ERROR_KEY : account.id,
+              startedAt
+            ) ?? null)
+          : null;
         if (res.text.trim()) {
           replyMessage = this.repo.createMessage({
             sessionId: session.id,
@@ -403,6 +428,17 @@ export class SessionService extends EventEmitter {
             model,
             content: `${account.name} pide permiso para: ${details.join(', ')}.`,
             approval: { actions: denied, details, status: 'pending' },
+          });
+        } else if (endpointError) {
+          // El servicio cortó el turno (sin cuota, clave rechazada…): se muestra el motivo, haya texto o no.
+          if (res.text.trim()) this.emitWs({ type: 'message:created', message: replyMessage! });
+          finalError = endpointError;
+          replyMessage = this.repo.createMessage({
+            sessionId: session.id,
+            role: 'system',
+            accountId: account.id,
+            model,
+            content: endpointError,
           });
         } else if (!res.text.trim()) {
           replyMessage = this.repo.createMessage({

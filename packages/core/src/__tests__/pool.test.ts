@@ -180,3 +180,84 @@ describe('Pool "Modelos gratis"', () => {
     }
   });
 });
+
+describe('Proxy de cuentas de agregador', () => {
+  it('el CLI pasa por Legion con una clave efímera y un 429 corta el turno con un error que no se reintenta', async () => {
+    const seen: Array<{ model: string; auth: string }> = [];
+    const upstream = createServer(async (req, res) => {
+      const body = JSON.parse(await readBody(req)) as { model: string };
+      seen.push({ model: body.model, auth: String(req.headers.authorization ?? '') });
+      if (body.model === 'saturado:free') {
+        res.writeHead(429, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'rate limit exceeded, too many requests' } }));
+      } else if (body.model === 'roto') {
+        res.writeHead(503);
+        res.end('overloaded');
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }));
+      }
+    });
+    await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', () => r()));
+    const upstreamUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/v1`;
+
+    const mock = new MockAdapter();
+    const core = await startLegionCore({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: join(tempDir('legion-proxy-'), 'legion.db'),
+      dataDir: tempDir('legion-proxy-data-'),
+      seedDefaultAgents: false,
+      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
+    });
+    const base = `http://127.0.0.1:${core.port}`;
+    try {
+      const { agent: conn } = await json<{ agent: AgentProfile }>(`${base}/api/agents`, {
+        method: 'POST',
+        body: JSON.stringify({ name: 'OpenRouter', provider: 'opencode', endpointPreset: 'openrouter', baseUrl: upstreamUrl, apiKey: 'sk-real' }),
+      });
+      const { workspace } = await json<{ workspace: { id: string } }>(`${base}/api/workspaces`, {
+        method: 'POST',
+        body: JSON.stringify({ path: tempDir('legion-proxy-ws-') }),
+      });
+      const { session } = await json<{ session: { id: string } }>(`${base}/api/workspaces/${workspace.id}/sessions`, {
+        method: 'POST',
+        body: JSON.stringify({ accountId: conn.id, model: 'anda' }),
+      });
+      await json(`${base}/api/sessions/${session.id}/messages`, { method: 'POST', body: JSON.stringify({ message: 'hola' }) });
+
+      // El CLI recibe la URL del proxy y una clave efímera, nunca la clave real.
+      const call = mock.calls.at(-1)!;
+      expect(call.agent.baseUrl).toBe(`${base}/v1/accounts/${conn.id}`);
+      expect(call.apiKey).toMatch(/^[0-9a-f]{48}$/);
+      const proxy = (model: string, auth = `Bearer ${call.apiKey}`) =>
+        fetch(`${call.agent.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: auth },
+          body: JSON.stringify({ model, messages: [] }),
+        });
+
+      const ok = await proxy('anda');
+      expect(ok.status).toBe(200);
+      expect(seen.at(-1)).toEqual({ model: 'anda', auth: 'Bearer sk-real' });
+
+      // Sin la clave efímera no se puede usar la clave de la cuenta.
+      expect((await proxy('anda', 'Bearer otra')).status).toBe(401);
+
+      // 429 y 5xx: 400 con un mensaje propio, sin las palabras que opencode toma como "reintentar".
+      for (const model of ['saturado:free', 'roto']) {
+        const res = await proxy(model);
+        expect(res.status).toBe(400);
+        const { error } = (await res.json()) as { error: { message: string } };
+        expect(error.message).toContain(model);
+        expect(error.message).not.toMatch(/rate limit|too many requests|overloaded/i);
+      }
+      // El último corte queda guardado para mostrarlo en el chat si el CLI termina sin contar por qué.
+      expect(core.freeRouter.takeError(conn.id, 0)).toContain('roto');
+      expect(core.freeRouter.takeError(conn.id, 0)).toBeNull();
+    } finally {
+      await core.close();
+      upstream.close();
+    }
+  });
+});

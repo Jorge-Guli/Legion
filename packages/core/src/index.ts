@@ -15,6 +15,7 @@ export * from './services/session-service.js';
 export * from './services/free-router-service.js';
 export * from './server/http-server.js';
 
+import { randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
 import { AdapterRegistry } from './adapters/registry.js';
 import { openDatabase, resolveDefaultDbPath } from './db/database.js';
@@ -23,7 +24,7 @@ import { RouterRepository } from './db/router-repository.js';
 import { SecretBox } from './security/crypto.js';
 import { createLegionHttpApp } from './server/http-server.js';
 import { FreeRouterService } from './services/free-router-service.js';
-import { SessionService } from './services/session-service.js';
+import { SessionService, type SessionServiceOptions } from './services/session-service.js';
 
 export interface StartLegionCoreOptions {
   port?: number;
@@ -55,10 +56,15 @@ export async function startLegionCore(options: StartLegionCoreOptions = {}) {
     return { baseUrl: agent.baseUrl, apiKey: repo.getAgentApiKey(agentId) };
   });
   const adapters = options.adapters ?? new AdapterRegistry();
-  const serviceOpts: { apiBaseUrl?: string } = {};
+  // Clave efímera para el proxy de cuentas: solo la conocen este daemon y los CLIs que lanza.
+  const proxyToken = randomBytes(24).toString('hex');
+  const serviceOpts: SessionServiceOptions = {
+    proxyToken,
+    takeEndpointError: (key, since) => freeRouter.takeError(key, since),
+  };
   const sessions = new SessionService(repo, adapters, serviceOpts);
 
-  const httpApp = createLegionHttpApp(repo, sessions, freeRouter, routerRepo);
+  const httpApp = createLegionHttpApp(repo, sessions, freeRouter, routerRepo, proxyToken);
   const serverHandle = await httpApp.start(port, host);
   serviceOpts.apiBaseUrl = `http://${host}:${serverHandle.port}`;
 

@@ -1,6 +1,9 @@
 import type { RouterProviderEntry, RouterStatus } from '@legion/shared';
 import type { RouterRepository } from '../db/router-repository.js';
 
+/** Clave con la que el pool registra sus errores (las cuentas usan su id). */
+export const POOL_ERROR_KEY = 'legion_free_pool';
+
 function parseRetryAfterMs(headers: Headers): number {
   const raw = headers.get('retry-after');
   if (!raw) return 60_000;
@@ -24,7 +27,49 @@ function isUnsupportedRequest(status: number, text: string): boolean {
   return status === 400 && /tool|function.?call/i.test(text);
 }
 
+/**
+ * Error que corta el turno. opencode reintenta para siempre un 429/5xx y cualquier texto con
+ * "rate limit", "too many requests" u "overloaded": por eso va como 400 y con un mensaje propio,
+ * sin repetir el texto del servicio.
+ */
+export function finalError(message: string): Response {
+  return new Response(JSON.stringify({ error: { message, type: 'invalid_request_error', code: 'legion_upstream' } }), {
+    status: 400,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function upstreamProblem(status: number): string {
+  if (status === 429) return 'está saturado o sin cuota por ahora (HTTP 429)';
+  if (status === 401 || status === 403) return `rechazó la clave (HTTP ${status})`;
+  return `falló del lado del servicio (HTTP ${status})`;
+}
+
+function passThrough(res: Response): Response {
+  const headers = new Headers();
+  const contentType = res.headers.get('content-type');
+  if (contentType) headers.set('Content-Type', contentType);
+  const cacheControl = res.headers.get('cache-control');
+  if (cacheControl) headers.set('Cache-Control', cacheControl);
+  return new Response(res.body, { status: res.status, headers });
+}
+
 export class FreeRouterService {
+  /** Último error final por cuenta (o del pool), para que el chat muestre el motivo si el CLI no lo cuenta. */
+  private readonly lastErrors = new Map<string, { message: string; at: number }>();
+
+  takeError(key: string, since: number): string | null {
+    const entry = this.lastErrors.get(key);
+    if (!entry || entry.at < since) return null;
+    this.lastErrors.delete(key);
+    return entry.message;
+  }
+
+  private fail(key: string, message: string): Response {
+    this.lastErrors.set(key, { message, at: Date.now() });
+    return finalError(message);
+  }
+
   constructor(
     private readonly routerRepo: RouterRepository,
     private readonly resolveAgent?: AgentEndpointResolver
@@ -119,17 +164,7 @@ export class FreeRouterService {
     const requestedModel = typeof body.model === 'string' ? body.model : 'auto';
     const candidates = this.selectCandidates(requestedModel);
 
-    if (candidates.length === 0) {
-      return new Response(
-        JSON.stringify({
-          error: {
-            message: 'No active router providers available in Legion Free Pool.',
-            type: 'service_unavailable',
-          },
-        }),
-        { status: 503, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
+    if (candidates.length === 0) return this.fail(POOL_ERROR_KEY, this.noCandidatesMessage());
 
     const errors: string[] = [];
 
@@ -160,27 +195,19 @@ export class FreeRouterService {
 
         if (res.ok) {
           this.routerRepo.recordSuccess(candidate.id, Date.now() - startedAt);
-          const outHeaders = new Headers();
-          const contentType = res.headers.get('content-type');
-          if (contentType) outHeaders.set('Content-Type', contentType);
-          const cacheControl = res.headers.get('cache-control');
-          if (cacheControl) outHeaders.set('Cache-Control', cacheControl);
-          return new Response(res.body, {
-            status: res.status,
-            headers: outHeaders,
-          });
+          return passThrough(res);
         }
 
         const errText = (await res.text().catch(() => `HTTP ${res.status}`)).slice(0, 300);
         if (isUnsupportedRequest(res.status, errText)) {
-          errors.push(`${candidate.name}: HTTP ${res.status}: ${errText}`);
+          errors.push(`${candidate.model}: no sirve para este pedido (HTTP ${res.status})`);
           continue;
         }
         if (res.status === 429 || res.status >= 500 || res.status === 401 || res.status === 403) {
           const cooldownMs = res.status === 429 ? parseRetryAfterMs(res.headers) : 60_000;
           const summary = `HTTP ${res.status}: ${errText || 'Upstream error'}`;
           this.routerRepo.recordFailure(candidate.id, summary, cooldownMs);
-          errors.push(`${candidate.name}: ${summary}`);
+          errors.push(`${candidate.model}: ${upstreamProblem(res.status)}`);
           continue;
         }
 
@@ -192,18 +219,62 @@ export class FreeRouterService {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         this.routerRepo.recordFailure(candidate.id, msg, 60_000);
-        errors.push(`${candidate.name}: ${msg}`);
+        errors.push(`${candidate.model}: no se pudo conectar`);
       }
     }
 
-    return new Response(
-      JSON.stringify({
-        error: {
-          message: `All ${candidates.length} Free Pool provider(s) failed: ${errors.join(' | ')}`,
-          type: 'service_unavailable',
-        },
-      }),
-      { status: 503, headers: { 'Content-Type': 'application/json' } }
+    return this.fail(
+      POOL_ERROR_KEY,
+      `Ningún modelo de "Modelos gratis" respondió. ${errors.join('; ')}. ` +
+        'Los que fallaron quedan en pausa un rato: probá de nuevo en unos minutos o sumá otros modelos.'
     );
+  }
+
+  private noCandidatesMessage(): string {
+    const enabled = this.routerRepo.listProviders().filter((p) => p.enabled);
+    if (enabled.length === 0) return '"Modelos gratis" no tiene modelos activos: sumá alguno desde una cuenta de agregador.';
+    const until = enabled
+      .map((p) => (p.cooldownUntil ? Date.parse(p.cooldownUntil) : NaN))
+      .filter((t) => Number.isFinite(t))
+      .sort((a, b) => a - b)[0];
+    const when = until ? ` El primero vuelve a las ${new Date(until).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}.` : '';
+    return `Todos los modelos de "Modelos gratis" están en pausa porque fallaron hace poco.${when} Probá más tarde o sumá otros modelos.`;
+  }
+
+  /**
+   * Proxy de una cuenta de agregador: el CLI le habla a Legion y Legion al servicio con la clave real.
+   * Si el servicio está saturado o falla, corta el turno con un aviso en vez de dejar al CLI reintentando.
+   */
+  async proxyAccountChat(agentId: string, label: string, body: Record<string, unknown>): Promise<Response> {
+    const endpoint = this.resolveAgent?.(agentId);
+    if (!endpoint) return this.fail(agentId, 'Esa cuenta ya no existe o no tiene URL.');
+    const model = typeof body.model === 'string' ? body.model : '?';
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
+    let res: Response;
+    try {
+      res = await fetch(`${endpoint.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(300_000),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return this.fail(agentId, `No se pudo conectar con ${label} (${msg}).`);
+    }
+    if (res.ok) return passThrough(res);
+    const status = res.status;
+    if (status === 429 || status >= 500 || status === 401 || status === 403) {
+      await res.body?.cancel().catch(() => {});
+      const hint =
+        status === 429
+          ? ' Elegí otro modelo, esperá un rato o usá la cuenta "Modelos gratis", que pasa sola al siguiente.'
+          : status === 401 || status === 403
+            ? ' Revisá la clave de la cuenta.'
+            : ' Probá de nuevo o elegí otro modelo.';
+      return this.fail(agentId, `${label}: el modelo ${model} ${upstreamProblem(status)}.${hint}`);
+    }
+    return passThrough(res);
   }
 }
