@@ -15,6 +15,7 @@ export function App() {
 
   const [isAddAgentOpen, setIsAddAgentOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentProfile | null>(null);
+  const [poolOpen, setPoolOpen] = useState(false);
 
   useEffect(() => {
     void init();
@@ -55,10 +56,10 @@ export function App() {
         />
 
         <main className="flex min-w-0 flex-1 flex-col bg-zinc-950">
-          <SessionChat />
+          <SessionChat poolOpen={poolOpen} onTogglePool={SHOW_LOCAL_ROUTERS ? () => setPoolOpen((v) => !v) : undefined} />
         </main>
 
-        {SHOW_LOCAL_ROUTERS && (
+        {SHOW_LOCAL_ROUTERS && poolOpen && (
           <aside className="flex w-80 shrink-0 flex-col border-l border-zinc-800/80 bg-zinc-900/40 xl:w-[420px]">
             <FreePoolPanel />
           </aside>

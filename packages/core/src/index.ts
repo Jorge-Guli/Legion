@@ -45,9 +45,15 @@ export async function startLegionCore(options: StartLegionCoreOptions = {}) {
 
   const db = openDatabase(dbPath);
   const secretBox = SecretBox.fromDataDir(dataDir, dbPath === ':memory:');
-  const repo = new LegionRepository(db);
+  const repo = new LegionRepository(db, secretBox);
+  repo.encryptPlainApiKeys();
   const routerRepo = new RouterRepository(db, secretBox);
-  const freeRouter = new FreeRouterService(routerRepo);
+  // Los modelos del pool que salen de una conexión usan su URL y su clave actuales.
+  const freeRouter = new FreeRouterService(routerRepo, (agentId) => {
+    const agent = repo.getAgent(agentId);
+    if (!agent?.baseUrl) return null;
+    return { baseUrl: agent.baseUrl, apiKey: repo.getAgentApiKey(agentId) };
+  });
   const adapters = options.adapters ?? new AdapterRegistry();
   const serviceOpts: { apiBaseUrl?: string } = {};
   const sessions = new SessionService(repo, adapters, serviceOpts);

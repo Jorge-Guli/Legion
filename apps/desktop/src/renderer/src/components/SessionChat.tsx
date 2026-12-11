@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentProfile, AgentProvider, ApprovalRequest, CliCommand, CliQuestion, Message } from '@legion/shared';
-import { AlertTriangle, Folder, FolderSearch, GitBranch, Loader2, Plus, Send, Square, Wifi, WifiOff, X } from 'lucide-react';
+import { ENDPOINT_PRESETS, type AgentProfile, type AgentProvider, type ApprovalRequest, type CliCommand, type CliModelOption, type CliQuestion, type Message } from '@legion/shared';
+import { AlertTriangle, Folder, FolderSearch, GitBranch, Gift, Loader2, Plus, Send, Square, Wifi, WifiOff, X } from 'lucide-react';
 import { selectActiveSession, useLegionStore } from '../store/useLegionStore';
 import { isVisibleAgent } from '../lib/features';
 import { api } from '../lib/api';
@@ -174,7 +174,14 @@ function suggestedMode(content: string): keyof typeof PERMISSION_LABELS | null {
  * Chat de un proyecto: varias sesiones, y en cada una se elige cuenta y modelo cuando se quiera.
  * Al cambiar de cuenta, la nueva recibe lo que no vio de la conversación.
  */
-export function SessionChat() {
+/** Qué es la cuenta: el CLI, o para las conexiones /v1 el servicio (OpenRouter, Groq…) o el pool. */
+function accountKind(a: AgentProfile): string {
+  if (a.endpointPreset === 'legion_free_pool') return 'pool';
+  if (a.endpointPreset) return ENDPOINT_PRESETS[a.endpointPreset].label;
+  return PROVIDER_LABEL[a.provider];
+}
+
+export function SessionChat({ poolOpen = false, onTogglePool }: { poolOpen?: boolean; onTogglePool?: () => void } = {}) {
   const workspaces = useLegionStore((s) => s.workspaces);
   const activeWorkspaceId = useLegionStore((s) => s.activeWorkspaceId);
   const agents = useLegionStore((s) => s.agents);
@@ -191,9 +198,16 @@ export function SessionChat() {
   const deleteSession = useLegionStore((s) => s.deleteSession);
   const send = useLegionStore((s) => s.send);
   const setWorkspaceExtraDirs = useLegionStore((s) => s.setWorkspaceExtraDirs);
+  const routerStatus = useLegionStore((s) => s.routerStatus);
+  const loadRouterStatus = useLegionStore((s) => s.loadRouterStatus);
 
   const [input, setInput] = useState('');
   const [modelDraft, setModelDraft] = useState('');
+  // Modelos de una conexión (agregador/API) o del pool, con marca de gratis y de herramientas.
+  const [accountModels, setAccountModels] = useState<CliModelOption[] | null>(null);
+  const [accountModelsError, setAccountModelsError] = useState<string | null>(null);
+  const [onlyFree, setOnlyFree] = useState(false);
+  const [poolBusy, setPoolBusy] = useState(false);
   const [commands, setCommands] = useState<CliCommand[]>([]);
   const [commandIndex, setCommandIndex] = useState(0);
   const [commandsDismissed, setCommandsDismissed] = useState(false);
@@ -210,6 +224,47 @@ export function SessionChat() {
     ? (accountById.get(activeSession.accountId) ?? null)
     : null;
   const effectiveModel = activeSession?.model || account?.model || '';
+  const isEndpointAccount = Boolean(account && (account.baseUrl || account.endpointPreset));
+  const isPoolAccount = account?.endpointPreset === 'legion_free_pool';
+  const selectedModel = accountModels?.find((m) => m.id === effectiveModel) ?? null;
+  // La lista cargó y el modelo elegido no está: probablemente ya no existe en ese servicio.
+  const unknownModel = Boolean(isEndpointAccount && accountModels?.length && effectiveModel && !selectedModel);
+  const inPool = Boolean(
+    account && routerStatus?.providers.some((p) => p.agentId === account.id && p.model === effectiveModel)
+  );
+
+  const accountId = account?.id ?? null;
+  const poolSize = routerStatus?.providers.length ?? 0;
+  useEffect(() => {
+    setAccountModels(null);
+    setAccountModelsError(null);
+    if (!accountId || !isEndpointAccount) return;
+    let cancelled = false;
+    api
+      .getAccountModels(accountId)
+      .then((res) => {
+        if (cancelled) return;
+        setAccountModels(res.models);
+        setAccountModelsError(res.models.length === 0 ? (res.error ?? 'Sin modelos') : null);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setAccountModelsError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, isEndpointAccount, poolSize]);
+
+  const addToPool = async () => {
+    if (!account || !effectiveModel || poolBusy) return;
+    setPoolBusy(true);
+    try {
+      await api.addPoolModel(account.id, effectiveModel);
+      await loadRouterStatus();
+    } finally {
+      setPoolBusy(false);
+    }
+  };
   const sessionBusy = Boolean(activeSession && busy[activeSession.id]);
 
   useEffect(() => {
@@ -255,7 +310,11 @@ export function SessionChat() {
     setCommandsDismissed(false);
   };
 
-  const modelOptions = account ? (cliModels[account.provider] ?? []) : [];
+  const modelOptions = !account
+    ? []
+    : isEndpointAccount
+      ? (accountModels ?? []).filter((m) => !onlyFree || m.free)
+      : (cliModels[account.provider] ?? []);
   const canSend = Boolean(activeSession && account && !sessionBusy && !loading);
 
   const submit = async () => {
@@ -316,6 +375,18 @@ export function SessionChat() {
             {wsConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
             {wsConnected ? 'En vivo' : 'Desconectado'}
           </span>
+          {onTogglePool && (
+            <button
+              type="button"
+              onClick={onTogglePool}
+              title="Modelos gratis: el pool que reparte entre modelos sin costo y cambia si uno se queda sin cuota"
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] ${
+                poolOpen ? 'border-emerald-500/50 bg-emerald-900/30 text-emerald-200' : 'border-zinc-700 text-zinc-300 hover:text-zinc-100'
+              }`}
+            >
+              <Gift className="h-3 w-3" /> Modelos gratis{poolSize ? ` (${poolSize})` : ''}
+            </button>
+          )}
         </div>
       </header>
 
@@ -382,7 +453,7 @@ export function SessionChat() {
             <option value="">Elegí una cuenta…</option>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.name} ({PROVIDER_LABEL[a.provider]}){a.status === 'rate_limited' ? ' · sin cuota' : ''}
+                {a.name} ({accountKind(a)}){a.status === 'rate_limited' ? ' · sin cuota' : ''}
               </option>
             ))}
           </select>
@@ -406,10 +477,40 @@ export function SessionChat() {
           <datalist id="session-model-options">
             {modelOptions.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.label}
+                {[m.label !== m.id ? m.label : null, m.free ? 'gratis' : null, m.tools === false ? 'sin herramientas' : null]
+                  .filter(Boolean)
+                  .join(' · ')}
               </option>
             ))}
           </datalist>
+          {isEndpointAccount && !isPoolAccount && (
+            <label className="inline-flex items-center gap-1 text-zinc-400" title="Mostrar solo modelos sin costo por token">
+              <input type="checkbox" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} />
+              Solo gratis
+              {accountModels && <span className="text-zinc-500">({accountModels.filter((m) => m.free).length})</span>}
+            </label>
+          )}
+          {isEndpointAccount && !isPoolAccount && effectiveModel && (
+            <button
+              type="button"
+              disabled={inPool || poolBusy || unknownModel}
+              onClick={() => void addToPool()}
+              title="Suma este modelo a la cuenta Modelos gratis: si uno se queda sin cuota, el pool pasa al siguiente"
+              className="inline-flex items-center gap-1 rounded-md border border-emerald-700/60 px-2 py-0.5 text-emerald-300 hover:bg-emerald-900/30 disabled:cursor-default disabled:opacity-60"
+            >
+              <Gift className="h-3 w-3" />
+              {inPool ? 'En Modelos gratis' : 'Sumar a Modelos gratis'}
+            </button>
+          )}
+          {selectedModel?.tools === false && (
+            <span className="text-amber-300" title="El proveedor informa que este modelo no admite herramientas">
+              Este modelo no puede editar archivos ni correr comandos
+            </span>
+          )}
+          {unknownModel && (
+            <span className="text-amber-300">{effectiveModel} no está en la lista de esta cuenta: elegí otro modelo</span>
+          )}
+          {accountModelsError && <span className="text-rose-300">Modelos: {accountModelsError}</span>}
 
           <div className="ml-2 inline-flex rounded-md border border-zinc-700 p-0.5">
             {(['plan', 'auto', 'bypass'] as const).map((mode) => (

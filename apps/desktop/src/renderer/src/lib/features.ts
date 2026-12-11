@@ -1,14 +1,14 @@
 import type { AgentProfile } from '@legion/shared';
 
 /**
- * Foco actual: cuentas pagas vía CLI oficial (Claude Code / Antigravity).
- * Routers, Free Pool y modelos locales (/v1: Ollama, OpenRouter, etc.) quedan ocultos
- * hasta retomarlos. Poner en `true` para volver a mostrarlos (el backend sigue intacto).
+ * Conexiones a agregadores y APIs (/v1: OpenRouter, Kilo, Groq, Ollama…) y el pool "Modelos gratis".
+ * Corren con opencode por detrás. Poner en `false` para ocultarlos de la UI (el backend sigue igual).
  */
-export const SHOW_LOCAL_ROUTERS = false;
+export const SHOW_LOCAL_ROUTERS = true;
 
 /** ¿Debe mostrarse/seleccionarse esta cuenta en la UI? */
 export function isVisibleAgent(agent: AgentProfile): boolean {
+  if (agent.provider === 'mock') return false;
   if (SHOW_LOCAL_ROUTERS) return true;
   return agent.provider === 'claude' || agent.provider === 'antigravity' || agent.provider === 'codex';
 }

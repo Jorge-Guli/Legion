@@ -108,6 +108,7 @@ function migrateSchema(db: DatabaseSync): void {
       base_url TEXT NOT NULL,
       model TEXT NOT NULL,
       api_key_enc TEXT,
+      agent_id TEXT,
       enabled INTEGER NOT NULL DEFAULT 1,
       priority INTEGER NOT NULL DEFAULT 100,
       request_count INTEGER NOT NULL DEFAULT 0,
@@ -134,6 +135,7 @@ function migrateSchema(db: DatabaseSync): void {
   cleanRawCliReplies(db);
   addApprovalColumn(db);
   dropProviderCheck(db);
+  addPoolAgentColumn(db);
 }
 
 const LEGACY_TABLES = [
@@ -375,4 +377,15 @@ function dropProviderCheck(db: DatabaseSync): void {
   } finally {
     db.exec('PRAGMA foreign_keys = ON;');
   }
+}
+
+/** user_version 8: un modelo del pool puede venir de una conexión (cuenta) y usar su URL y su clave. */
+function addPoolAgentColumn(db: DatabaseSync): void {
+  const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  if (userVersion >= 8) return;
+  const cols = new Set((db.prepare('PRAGMA table_info(router_providers)').all() as Array<{ name: string }>).map((c) => String(c.name)));
+  if (!cols.has('agent_id')) db.exec('ALTER TABLE router_providers ADD COLUMN agent_id TEXT;');
+  // La cuenta del pool sembrada por versiones anteriores pasa a llamarse como en la UI.
+  db.prepare("UPDATE agents SET name = 'Modelos gratis' WHERE id = 'legion-free-pool' AND name = 'Free Pool (Auto Failover)'").run();
+  db.exec('PRAGMA user_version = 8;');
 }

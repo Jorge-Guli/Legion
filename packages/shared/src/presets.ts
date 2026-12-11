@@ -86,7 +86,7 @@ export const ENDPOINT_PRESETS: Record<EndpointPreset, EndpointPresetConfig> = {
     label: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
     requiresApiKey: true,
-    defaultModel: 'deepseek/deepseek-r1:free',
+    defaultModel: 'openrouter/free',
     description: 'Agregador multi-modelo OpenRouter (incluye modelos :free)',
   },
   huggingface: {
@@ -225,7 +225,7 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'legion-free-pool',
-    name: 'Free Pool (Auto Failover)',
+    name: 'Modelos gratis',
     provider: 'opencode',
     model: 'auto',
     defaultConfigDirSuffix: null,

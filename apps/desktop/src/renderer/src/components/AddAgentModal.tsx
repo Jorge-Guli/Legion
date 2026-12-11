@@ -3,6 +3,7 @@ import {
   ENDPOINT_PRESETS,
   type AgentProfile,
   type AgentProvider,
+  type CliModelOption,
   type EndpointPreset,
 } from '@legion/shared';
 import { KeyRound, Loader2, RefreshCw, Server, UserPlus, X } from 'lucide-react';
@@ -42,8 +43,8 @@ const PROVIDER_OPTIONS: Array<{
     ? [
         {
           id: 'opencode' as const,
-          label: 'LLM Local / Agregador (/v1)',
-          subtitle: 'Free Pool, Ollama, OpenRouter, Groq, DeepSeek — motor embebido',
+          label: 'Agregador o API (/v1)',
+          subtitle: 'OpenRouter, Kilo, Groq, Ollama… con tu clave (corre con opencode)',
         },
       ]
     : []),
@@ -92,6 +93,11 @@ const PRESET_BUTTON_LABEL: Record<EndpointPreset, string> = {
   custom: 'Custom /v1',
 };
 
+function pickDefaultModel(models: CliModelOption[]): string | null {
+  const ranked = models.find((m) => m.free && m.tools) ?? models.find((m) => m.free && m.tools !== false) ?? models[0];
+  return ranked?.id ?? null;
+}
+
 export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalProps) {
   const isEdit = agent !== null;
   const updateAgent = useLegionStore((s) => s.updateAgent);
@@ -110,6 +116,7 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
   const [baseUrl, setBaseUrl] = useState(ENDPOINT_PRESETS.legion_free_pool.baseUrl);
   const [apiKey, setApiKey] = useState('');
   const [discovering, setDiscovering] = useState(false);
+  const [discovered, setDiscovered] = useState<CliModelOption[]>([]);
   const [discoverFeedback, setDiscoverFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -170,11 +177,12 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
     try {
       const res = await discoverProviderModels(trimmedUrl, apiKey.trim() || undefined);
       if (res.models.length > 0) {
+        const details = res.details ?? [];
+        const free = details.filter((m) => m.free).length;
+        setDiscovered(details);
         setDiscoverFeedback({
           ok: true,
-          text: `${res.models.length} modelos detectados (${
-            res.source === 'ollama' ? 'Ollama /api/tags' : 'OpenAI /models'
-          }).`,
+          text: `${res.models.length} modelos detectados${free ? `, ${free} gratis` : ''}. Elegís el modelo en cada sesión.`,
         });
       } else {
         setDiscoverFeedback({
@@ -237,7 +245,10 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
         baseUrl: provider === 'opencode' ? baseUrl.trim() || null : null,
         apiKey: provider === 'opencode' ? apiKey.trim() || null : null,
         endpointPreset: provider === 'opencode' ? endpointPreset : null,
+        // Modelo por defecto de la conexión: el primero gratis que admite herramientas, si se consultó la lista.
+        ...(provider === 'opencode' && pickDefaultModel(discovered) ? { model: pickDefaultModel(discovered)! } : {}),
       });
+      setDiscovered([]);
       setName('');
       setConfigDir('');
       setApiKey('');

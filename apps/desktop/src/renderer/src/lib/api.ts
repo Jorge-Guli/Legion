@@ -75,7 +75,8 @@ export interface ChatResponse {
 
 export interface DiscoverModelsResponse {
   models: string[];
-  source?: 'openai' | 'ollama';
+  /** Cada modelo con su marca de gratis y si admite herramientas. */
+  details?: CliModelOption[];
   error?: string;
 }
 
@@ -102,6 +103,16 @@ export const api = {
       `/api/system/cli-models${query}`
     );
     return data.models;
+  },
+
+  /** Modelos que se pueden elegir en una sesión con esta cuenta (conexión, pool o CLI). */
+  getAccountModels(agentId: string, refresh = false): Promise<{ models: CliModelOption[]; error?: string }> {
+    return request(`/api/agents/${encodeURIComponent(agentId)}/models${refresh ? '?refresh=true' : ''}`);
+  },
+
+  /** Suma un modelo de una conexión al pool "Modelos gratis" (crea la cuenta del pool la primera vez). */
+  addPoolModel(agentId: string, model: string): Promise<{ provider: RouterProviderEntry; poolAccount: AgentProfile }> {
+    return request('/api/router/pool', { method: 'POST', body: JSON.stringify({ agentId, model }) });
   },
 
   discoverProviderModels(baseUrl: string, apiKey?: string): Promise<DiscoverModelsResponse> {

@@ -96,6 +96,12 @@ export const UpdateRouterProviderSchema = z.object({
   priority: z.number().int().min(0).max(10000).optional(),
 });
 
+/** Suma un modelo de una conexión al pool "Modelos gratis". */
+export const AddPoolModelSchema = z.object({
+  agentId: z.string().min(1),
+  model: z.string().min(1).max(200),
+});
+
 export const SetRouterStrategySchema = z.object({
   strategy: RouterStrategySchema,
 });

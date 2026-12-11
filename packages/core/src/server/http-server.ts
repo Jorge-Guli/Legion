@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import {
+  AddPoolModelSchema,
   ApprovalDecisionSchema,
   CreateAgentSchema,
   CreateRouterProviderSchema,
@@ -14,12 +15,14 @@ import {
   UpdateSessionSchema,
   UpdateWorkspaceSchema,
   defaultModelForProvider,
+  type CliModelOption,
   type WsEvent,
 } from '@legion/shared';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { WebSocket, WebSocketServer } from 'ws';
-import { detectInstalledClis, listAllCliModels } from '../adapters/discovery.js';
+import { detectInstalledClis, listAllCliModels, listCliModels } from '../adapters/discovery.js';
+import { listEndpointModels } from '../services/model-catalog.js';
 import type { LegionRepository } from '../db/repositories.js';
 import type { RouterRepository } from '../db/router-repository.js';
 import type { FreeRouterService } from '../services/free-router-service.js';
@@ -70,64 +73,8 @@ export function createLegionHttpApp(
 
   app.post('/api/providers/models', async (c) => {
     const body = DiscoverModelsSchema.parse(await c.req.json());
-    const base = body.baseUrl.replace(/\/+$/, '');
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (body.apiKey) {
-      headers.Authorization = `Bearer ${body.apiKey}`;
-    }
-
-    let lastError = 'No se pudo obtener la lista de modelos';
-    try {
-      const res = await fetch(`${base}/models`, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(5000),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as { data?: Array<{ id?: unknown }> };
-        if (Array.isArray(json.data)) {
-          const models = json.data
-            .map((item) => (typeof item?.id === 'string' ? item.id : null))
-            .filter((id): id is string => Boolean(id));
-          return c.json({ models, source: 'openai' as const });
-        }
-        lastError = 'Respuesta inesperada en /models';
-      } else {
-        lastError = `HTTP ${res.status} en ${base}/models`;
-      }
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
-    }
-
-    if (base.includes('11434') || /ollama/i.test(base)) {
-      const ollamaRoot = base.replace(/\/v1$/i, '');
-      try {
-        const tagRes = await fetch(`${ollamaRoot}/api/tags`, {
-          method: 'GET',
-          headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(5000),
-        });
-        if (tagRes.ok) {
-          const tagJson = (await tagRes.json()) as { models?: Array<{ name?: unknown }> };
-          if (Array.isArray(tagJson.models)) {
-            const models = tagJson.models
-              .map((item) => (typeof item?.name === 'string' ? item.name : null))
-              .filter((name): name is string => Boolean(name));
-            return c.json({ models, source: 'ollama' as const });
-          }
-        }
-        lastError = `HTTP ${tagRes.status} en ${ollamaRoot}/api/tags`;
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
-    }
-
-    if (/127\.0\.0\.1:3001|localhost:3001/i.test(base) && /fetch failed|ECONNREFUSED/i.test(lastError)) {
-      lastError =
-        'No hay un servidor FreeLLMAPI externo corriendo en el puerto 3001. Para usar el router integrado de Legion elegí "FreeLLMAPI Integrado (Legion)" (puerto 4780) o levantá tu FreeLLMAPI externo en :3001.';
-    }
-
-    return c.json({ models: [] as string[], error: lastError });
+    const result = await listEndpointModels({ baseUrl: body.baseUrl, apiKey: body.apiKey, refresh: true });
+    return c.json({ models: result.models.map((m) => m.id), details: result.models, error: result.error });
   });
 
   // --- Workspaces ---
@@ -163,6 +110,32 @@ export function createLegionHttpApp(
     return c.json({ info });
   });
 
+  // Modelos que se pueden elegir en una sesión con esta cuenta, marcando los gratis y los que admiten herramientas.
+  app.get('/api/agents/:id/models', async (c) => {
+    const agent = repo.getAgent(c.req.param('id'));
+    if (!agent) return c.json({ error: 'Agent not found' }, 404);
+    const refresh = c.req.query('refresh') === 'true';
+    if (agent.endpointPreset === 'legion_free_pool') {
+      const pool = (routerRepo?.listProviders() ?? []).filter((p) => p.enabled);
+      const models: CliModelOption[] = [
+        { id: 'auto', label: 'Automático: el pool elige y cambia si uno se queda sin cuota', free: true, tools: null },
+        ...pool.map((p) => ({ id: p.model, label: `${p.model} · ${p.name}`, free: true, tools: null })),
+      ];
+      return c.json({ models });
+    }
+    if (agent.baseUrl) {
+      const result = await listEndpointModels({
+        baseUrl: agent.baseUrl,
+        apiKey: repo.getAgentApiKey(agent.id),
+        preset: agent.endpointPreset,
+        refresh,
+      });
+      return c.json(result);
+    }
+    if (agent.provider === 'mock') return c.json({ models: [] });
+    return c.json({ models: (await listCliModels(agent.provider, { refresh })).models });
+  });
+
   app.get('/api/agents', (c) => {
     return c.json({ agents: repo.listAgents() });
   });
@@ -187,6 +160,7 @@ export function createLegionHttpApp(
   });
 
   app.delete('/api/agents/:id', (c) => {
+    routerRepo?.deleteProvidersForAgent(c.req.param('id'));
     const deleted = repo.deleteAgent(c.req.param('id'));
     return deleted ? c.json({ deleted: true }) : c.json({ error: 'Agent not found' }, 404);
   });
@@ -331,6 +305,39 @@ export function createLegionHttpApp(
     const { routerRepo: rRepo } = requireRouter();
     const deleted = rRepo.deleteProvider(c.req.param('id'));
     return deleted ? c.json({ deleted: true }) : c.json({ error: 'Router provider not found' }, 404);
+  });
+
+  // Suma un modelo de una conexión al pool. Crea la cuenta "Modelos gratis" la primera vez.
+  app.post('/api/router/pool', async (c) => {
+    const { routerRepo: rRepo } = requireRouter();
+    const body = AddPoolModelSchema.parse(await c.req.json());
+    const agent = repo.getAgent(body.agentId);
+    if (!agent) return c.json({ error: 'Agent not found' }, 404);
+    if (!agent.baseUrl || agent.endpointPreset === 'legion_free_pool') {
+      return c.json({ error: 'Solo se pueden sumar modelos de una conexión con endpoint (invalid)' }, 400);
+    }
+    const existing = rRepo.listProviders().find((p) => p.agentId === agent.id && p.model === body.model);
+    const provider =
+      existing ??
+      rRepo.createProvider({
+        name: agent.name,
+        preset: agent.endpointPreset ?? 'custom',
+        baseUrl: agent.baseUrl,
+        model: body.model,
+        agentId: agent.id,
+      });
+    let poolAccount = repo.listAgents().find((a) => a.endpointPreset === 'legion_free_pool');
+    if (!poolAccount) {
+      poolAccount = repo.createAgent({
+        name: 'Modelos gratis',
+        provider: 'opencode',
+        model: 'auto',
+        endpointPreset: 'legion_free_pool',
+        baseUrl: `${new URL(c.req.url).origin}/v1`,
+      });
+      sessions.emitWs({ type: 'agent:status', agent: poolAccount });
+    }
+    return c.json({ provider, poolAccount }, existing ? 200 : 201);
   });
 
   app.post('/api/router/strategy', async (c) => {

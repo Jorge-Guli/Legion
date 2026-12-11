@@ -252,7 +252,7 @@ export function FreePoolPanel() {
 
   const handleDelete = async (id: string) => {
     const target = providers.find((p) => p.id === id);
-    if (!window.confirm(`¿Eliminar "${target?.name ?? 'proveedor'}" del Free Pool?`)) return;
+    if (!window.confirm(`¿Sacar "${target?.name ?? 'modelo'}" de Modelos gratis?`)) return;
     setBusyId(id);
     try {
       await deleteRouterProvider(id);
@@ -270,7 +270,7 @@ export function FreePoolPanel() {
           <div className="flex items-center gap-1.5">
             <Zap className="h-3.5 w-3.5 text-emerald-400" />
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
-              Free Pool Router
+              Modelos gratis
             </h3>
           </div>
           <div className="flex items-center gap-1.5">
@@ -332,16 +332,16 @@ export function FreePoolPanel() {
             </button>
           </div>
           <p className="mt-1 text-[10px] text-zinc-500">
-            Listo para la cuenta <span className="text-zinc-300">Free Pool (Auto Failover)</span> (`model: auto`).
+            Lo usa la cuenta <span className="text-zinc-300">Modelos gratis</span> con el modelo <code>auto</code>.
           </p>
         </div>
 
         <div className="rounded-lg border border-indigo-500/20 bg-indigo-950/15 p-2.5 text-[10px] text-zinc-300">
-          <p className="font-semibold text-indigo-200">¿Cómo funciona Free Pool?</p>
+          <p className="font-semibold text-indigo-200">¿Cómo funciona?</p>
           <ol className="mt-1 list-inside list-decimal space-y-0.5 text-zinc-400">
-            <li>Agregá acá tus API keys gratuitas (Groq, Google AI Studio, OpenRouter, Ollama).</li>
-            <li>Legion las cifra (AES-256-GCM) y rota automático ante HTTP 429 en <code className="text-zinc-300">:4780/v1</code>.</li>
-            <li>Asigná la cuenta <strong className="text-zinc-200">Free Pool (Auto Failover)</strong> a una sesión.</li>
+            <li>Agregá una cuenta de tipo <strong className="text-zinc-200">Agregador o API</strong> (OpenRouter, Kilo, Groq, Ollama…) con tu clave.</li>
+            <li>En una sesión con esa cuenta, elegí un modelo gratis y tocá <strong className="text-zinc-200">Sumar a Modelos gratis</strong>.</li>
+            <li>Usá la cuenta <strong className="text-zinc-200">Modelos gratis</strong>: si un modelo se queda sin cuota o falla, pasa al siguiente.</li>
           </ol>
         </div>
 
@@ -523,7 +523,7 @@ export function FreePoolPanel() {
               ) : (
                 <Plus className="h-3.5 w-3.5" />
               )}
-              <span>{editingId ? 'Guardar cambios' : 'Agregar al Free Pool'}</span>
+              <span>{editingId ? 'Guardar cambios' : 'Sumar a Modelos gratis'}</span>
             </button>
             {editingId && (
               <button
@@ -548,8 +548,7 @@ export function FreePoolPanel() {
 
         {providers.length === 0 ? (
           <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 p-4 text-center text-xs text-zinc-500">
-            Agrega tus API keys gratuitas (Groq, Cerebras, OpenRouter, Google AI Studio,
-            GitHub Models, Ollama) para activar el failover automático ante errores 429.
+            Todavía no hay modelos. Sumalos desde una sesión con una cuenta de tipo Agregador o API, o con Agregar API.
           </div>
         ) : (
           <div className="space-y-2">
@@ -604,7 +603,7 @@ export function FreePoolPanel() {
                     {entry.model}
                   </p>
                   <p className="truncate font-mono text-[10px] text-zinc-500">
-                    {entry.baseUrl} · {entry.hasApiKey ? 'Key cifrada' : 'Sin key'}
+                    {entry.baseUrl} · {entry.agentId ? 'clave de la cuenta' : entry.hasApiKey ? 'Key cifrada' : 'Sin key'}
                   </p>
 
                   <div className="mt-2 flex items-center justify-between gap-2 border-t border-zinc-800/70 pt-2 text-[10px] text-zinc-400">

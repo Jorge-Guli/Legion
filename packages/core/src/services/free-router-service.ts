@@ -15,8 +15,25 @@ function parseRetryAfterMs(headers: Headers): number {
   return 60_000;
 }
 
+/** URL y clave actuales de una conexión (cuenta). null si ya no existe o no tiene endpoint. */
+export type AgentEndpointResolver = (agentId: string) => { baseUrl: string; apiKey: string | null } | null;
+
+/** El modelo no sirve para este pedido (por ejemplo, no admite herramientas): se prueba el siguiente sin castigarlo. */
+function isUnsupportedRequest(status: number, text: string): boolean {
+  if (status === 404) return true;
+  return status === 400 && /tool|function.?call/i.test(text);
+}
+
 export class FreeRouterService {
-  constructor(private readonly routerRepo: RouterRepository) {}
+  constructor(
+    private readonly routerRepo: RouterRepository,
+    private readonly resolveAgent?: AgentEndpointResolver
+  ) {}
+
+  private endpointFor(candidate: RouterProviderEntry): { baseUrl: string; apiKey: string | null } | null {
+    if (candidate.agentId) return this.resolveAgent?.(candidate.agentId) ?? null;
+    return { baseUrl: candidate.baseUrl, apiKey: this.routerRepo.getDecryptedApiKey(candidate.id) };
+  }
 
   getStatus(): RouterStatus {
     const strategy = this.routerRepo.getStrategy();
@@ -100,7 +117,6 @@ export class FreeRouterService {
 
   async proxyChatCompletions(body: Record<string, unknown>): Promise<Response> {
     const requestedModel = typeof body.model === 'string' ? body.model : 'auto';
-    const normalizedModel = requestedModel.replace(/^legion_endpoint\//, '');
     const candidates = this.selectCandidates(requestedModel);
 
     if (candidates.length === 0) {
@@ -118,13 +134,14 @@ export class FreeRouterService {
     const errors: string[] = [];
 
     for (const candidate of candidates) {
-      const targetUrl = `${candidate.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-      const forwardBody =
-        normalizedModel === 'auto' || !normalizedModel
-          ? { ...body, model: candidate.model }
-          : { ...body, model: candidate.model };
-
-      const apiKey = this.routerRepo.getDecryptedApiKey(candidate.id);
+      const endpoint = this.endpointFor(candidate);
+      if (!endpoint) {
+        errors.push(`${candidate.name}: la conexión ya no existe`);
+        continue;
+      }
+      const targetUrl = `${endpoint.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+      const forwardBody = { ...body, model: candidate.model };
+      const apiKey = endpoint.apiKey;
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
@@ -155,6 +172,10 @@ export class FreeRouterService {
         }
 
         const errText = (await res.text().catch(() => `HTTP ${res.status}`)).slice(0, 300);
+        if (isUnsupportedRequest(res.status, errText)) {
+          errors.push(`${candidate.name}: HTTP ${res.status}: ${errText}`);
+          continue;
+        }
         if (res.status === 429 || res.status >= 500 || res.status === 401 || res.status === 403) {
           const cooldownMs = res.status === 429 ? parseRetryAfterMs(res.headers) : 60_000;
           const summary = `HTTP ${res.status}: ${errText || 'Upstream error'}`;

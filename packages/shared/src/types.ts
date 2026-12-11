@@ -31,6 +31,8 @@ export interface RouterProviderEntry {
   baseUrl: string;
   model: string;
   hasApiKey: boolean;
+  /** Conexión (cuenta) de la que sale este modelo: usa su URL y su clave actuales. */
+  agentId: string | null;
   enabled: boolean;
   priority: number;
   requestCount: number;
@@ -160,6 +162,10 @@ export interface CliInfo {
 export interface CliModelOption {
   id: string;
   label: string;
+  /** Gratis: precio 0, modelo ":free", tier gratuito del proveedor o modelo local. */
+  free?: boolean;
+  /** Admite herramientas (editar, correr comandos). null = el proveedor no lo informa. */
+  tools?: boolean | null;
 }
 
 export type WsEvent =

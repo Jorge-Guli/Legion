@@ -15,6 +15,7 @@ function rowToProvider(row: Record<string, unknown>): RouterProviderEntry {
     baseUrl: String(row.base_url),
     model: String(row.model),
     hasApiKey: Boolean(row.api_key_enc),
+    agentId: row.agent_id === null || row.agent_id === undefined ? null : String(row.agent_id),
     enabled: Number(row.enabled) === 1,
     priority: Number(row.priority),
     requestCount: Number(row.request_count),
@@ -73,6 +74,7 @@ export class RouterRepository {
     baseUrl: string;
     model: string;
     apiKey?: string | null;
+    agentId?: string | null;
     enabled?: boolean;
     priority?: number;
   }): RouterProviderEntry {
@@ -82,9 +84,9 @@ export class RouterRepository {
     this.db
       .prepare(
         `INSERT INTO router_providers (
-          id, name, preset, base_url, model, api_key_enc, enabled, priority,
+          id, name, preset, base_url, model, api_key_enc, agent_id, enabled, priority,
           request_count, error_count, avg_latency_ms, cooldown_until, last_error, last_used_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, NULL, NULL, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, NULL, NULL, ?, ?)`
       )
       .run(
         id,
@@ -93,6 +95,7 @@ export class RouterRepository {
         input.baseUrl,
         input.model,
         encryptedKey,
+        input.agentId ?? null,
         input.enabled === false ? 0 : 1,
         input.priority ?? 100,
         now,
@@ -158,6 +161,10 @@ export class RouterRepository {
   deleteProvider(id: string): boolean {
     const res = this.db.prepare('DELETE FROM router_providers WHERE id = ?').run(id);
     return res.changes > 0;
+  }
+
+  deleteProvidersForAgent(agentId: string): number {
+    return Number(this.db.prepare('DELETE FROM router_providers WHERE agent_id = ?').run(agentId).changes);
   }
 
   getDecryptedApiKey(id: string): string | null {

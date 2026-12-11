@@ -94,6 +94,14 @@ export class SessionService extends EventEmitter {
     });
   }
 
+  /** El pool de Legion corre en este mismo daemon: su URL depende del puerto real. */
+  private endpointFor(account: AgentProfile): string | null {
+    if (account.endpointPreset === 'legion_free_pool' && this.opts.apiBaseUrl) {
+      return `${this.opts.apiBaseUrl.replace(/\/+$/, '')}/v1`;
+    }
+    return account.baseUrl;
+  }
+
   /** Proyectos con el modo (Git o carpeta) y la rama al día: pueden cambiar después de agregarlos (git init, checkout). */
   listWorkspaces(): Workspace[] {
     return this.repo.listWorkspaces().map((ws) => {
@@ -312,7 +320,7 @@ export class SessionService extends EventEmitter {
     let finalError: string | null = null;
     try {
       const res = await this.adapters.get(account.provider).run({
-        agent: { ...account, model },
+        agent: { ...account, model, baseUrl: this.endpointFor(account) },
         prompt: buildPrompt({ context, userMessage: text }),
         cwd: workspace.path,
         externalSessionId: cliSessionId,

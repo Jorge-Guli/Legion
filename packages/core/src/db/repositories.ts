@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { SecretBox } from '../security/crypto.js';
 import type {
   AgentProfile,
   AgentProvider,
@@ -26,6 +27,8 @@ function parseDirs(value: unknown): string[] {
     return [];
   }
 }
+
+const isSealed = (value: string) => /^v1:[^:]+:[^:]+:[^:]+$/.test(value);
 
 function rowToWorkspace(row: Record<string, unknown>): Workspace {
   return {
@@ -98,7 +101,34 @@ function parseApproval(value: unknown): ApprovalRequest | null {
 }
 
 export class LegionRepository {
-  constructor(public readonly db: DatabaseSync) {}
+  constructor(
+    public readonly db: DatabaseSync,
+    private readonly secretBox: SecretBox = new SecretBox()
+  ) {}
+
+  private sealKey(key: string | null | undefined): string | null {
+    return key ? this.secretBox.encrypt(key) : null;
+  }
+
+  /** Cifra las claves que versiones anteriores guardaron en texto plano. */
+  encryptPlainApiKeys(): number {
+    const rows = this.db.prepare("SELECT id, api_key FROM agents WHERE api_key IS NOT NULL AND api_key != ''").all() as Array<{
+      id: string;
+      api_key: string;
+    }>;
+    const plain = rows.filter((r) => !isSealed(String(r.api_key)));
+    if (plain.length === 0) return 0;
+    const update = this.db.prepare('UPDATE agents SET api_key = ? WHERE id = ?');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const r of plain) update.run(this.secretBox.encrypt(String(r.api_key)), r.id);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    return plain.length;
+  }
 
   // --- Workspaces ---
   listWorkspaces(): Workspace[] {
@@ -164,7 +194,13 @@ export class LegionRepository {
     if (!row || row.api_key === null || row.api_key === undefined || row.api_key === '') {
       return null;
     }
-    return String(row.api_key);
+    const stored = String(row.api_key);
+    if (!isSealed(stored)) return stored;
+    try {
+      return this.secretBox.decrypt(stored);
+    } catch {
+      return null;
+    }
   }
 
   createAgent(input: {
@@ -191,7 +227,7 @@ export class LegionRepository {
         input.model,
         input.configDir ?? null,
         input.baseUrl ?? null,
-        input.apiKey || null,
+        this.sealKey(input.apiKey),
         input.endpointPreset ?? null,
         'idle',
         input.status ?? 'ready',
@@ -239,7 +275,7 @@ export class LegionRepository {
     }
     if (patch.apiKey !== undefined) {
       fields.push('api_key = ?');
-      values.push(patch.apiKey || null);
+      values.push(this.sealKey(patch.apiKey));
     }
     if (patch.endpointPreset !== undefined) {
       fields.push('endpoint_preset = ?');

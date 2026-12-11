@@ -190,7 +190,7 @@ describe('HTTP API Server', () => {
         body: JSON.stringify({ baseUrl: `${mockProviderUrl}/v1`, apiKey: 'test-key-99' }),
       });
       expect(seenAuth).toBe('Bearer test-key-99');
-      expect(openaiModels).toEqual({ models: ['deepseek-chat', 'qwen2.5-coder:14b'], source: 'openai' });
+      expect(openaiModels).toMatchObject({ models: ['deepseek-chat', 'qwen2.5-coder:14b'] });
 
       // Discover Ollama /api/tags fallback
       const ollamaModels = await fetchJson<{ models: string[]; source: string }>(`${base}/api/providers/models`, {
@@ -198,7 +198,7 @@ describe('HTTP API Server', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ baseUrl: `${mockProviderUrl}/ollama/v1` }),
       });
-      expect(ollamaModels).toEqual({ models: ['llama3.2:latest', 'qwen2.5-coder:7b'], source: 'ollama' });
+      expect(ollamaModels).toMatchObject({ models: ['llama3.2:latest', 'qwen2.5-coder:7b'] });
 
       // GET /api/system/cli-models returns structured provider model lists
       const cliModelsRes = await fetchJson<{
