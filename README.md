@@ -84,6 +84,7 @@ Reglas de ingeniería en [AGENTS.md](AGENTS.md).
 - [FreeLLMAPI integrado](docs/freellmapi.md) y [Agregadores y Modelos gratis](docs/modelos-gratis.md).
 - [Instalador de Windows](docs/instalador.md).
 - [Permisos en vivo](docs/permisos-en-vivo.md).
+- [CLI candidatos para las cuentas de API](docs/cli-candidatos.md): requisitos y evaluaciones (DeepSeek Harness).
 - [Grafo del código (graphify)](docs/graphify.md).
 
 ### Solución de problemas

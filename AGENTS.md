@@ -138,4 +138,5 @@ Root scripts in `package.json`:
 - `QWEN_SETTINGS` (written to `QWEN_HOME/settings.json`) keeps requests small and quiet: user-level skills off, auto-memory/dream off, follow-up suggestions, auto-update and usage statistics off. Do not turn them back on without measuring the request size.
 - Modes: plan → `plan`, auto → `auto-edit` (Legion asks for commands live), bypass → `yolo`. Never use Qwen's `auto` mode: its classifier makes extra model calls.
 - Pass `cwd` in native form (`path.resolve`): Qwen only resumes a session with the exact cwd it was saved with.
+- Before replacing Qwen with another CLI, check it against the requirements in `docs/cli-candidatos.md` and record the evaluation there (DeepSeek Harness 0.2.2-rc.5 was rejected: no Electron Node, native addons, ~1.1 GB).
 

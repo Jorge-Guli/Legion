@@ -74,3 +74,5 @@ Por eso al CLI no se le pasa la URL del servicio. Las cuentas con endpoint, incl
 - **Qwen Code real con Ollama local** (`gemma4:12b`): crea archivos sin preguntar en "Puede editar", pide permiso por Legion para los comandos y retoma la conversación en el turno siguiente. Ante un 400 del proxy hace un solo pedido y corta.
 
 No se probó con claves reales de Kilo ni Groq.
+
+Otros CLI evaluados para reemplazar a Qwen, y cuándo revisarlos: [CLI candidatos](cli-candidatos.md).
