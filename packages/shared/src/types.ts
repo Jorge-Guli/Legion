@@ -5,7 +5,6 @@ export type AgentProvider = 'antigravity' | 'claude' | 'opencode' | 'codex' | 'm
 export type AgentStatus = 'ready' | 'working' | 'rate_limited' | 'error';
 
 export type EndpointPreset =
-  | 'legion_free_pool'
   | 'freellmapi'
   | 'ollama'
   | 'ollama_cloud'
@@ -21,29 +20,6 @@ export type EndpointPreset =
   | 'nvidia_nim'
   | 'mistral'
   | 'custom';
-
-export type RouterStrategy = 'priority' | 'fastest' | 'balanced';
-
-export interface RouterProviderEntry {
-  id: string;
-  name: string;
-  preset: EndpointPreset;
-  baseUrl: string;
-  model: string;
-  hasApiKey: boolean;
-  /** Conexión (cuenta) de la que sale este modelo: usa su URL y su clave actuales. */
-  agentId: string | null;
-  enabled: boolean;
-  priority: number;
-  requestCount: number;
-  errorCount: number;
-  avgLatencyMs: number | null;
-  cooldownUntil: string | null;
-  lastError: string | null;
-  lastUsedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
 
 /** Cuenta de Legion cuya clave (o endpoint propio) alimenta al FreeLLMAPI integrado. */
 export interface FreeLlmApiKeySource {
@@ -62,13 +38,11 @@ export interface FreeLlmApiStatus {
   version: string | null;
   commit: string | null;
   keys: FreeLlmApiKeySource[];
-}
-
-export interface RouterStatus {
-  strategy: RouterStrategy;
-  providers: RouterProviderEntry[];
-  activeCount: number;
-  coolingDownCount: number;
+  /**
+   * Proveedores que no piden clave (AI Horde, OVH, Kilo…): ven los prompts, así que el usuario decide si
+   * los suma. `active`: los que FreeLLMAPI tiene prendidos ahora.
+   */
+  keyless: { enabled: boolean; active: string[] };
 }
 
 /**

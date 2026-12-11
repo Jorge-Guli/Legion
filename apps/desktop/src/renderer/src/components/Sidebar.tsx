@@ -50,7 +50,6 @@ const PROVIDER_LABEL: Record<AgentProvider, string> = {
 };
 
 const ENDPOINT_PRESET_LABEL: Record<EndpointPreset, string> = {
-  legion_free_pool: 'Free Pool',
   freellmapi: 'FreeLLMAPI',
   ollama: 'Ollama',
   ollama_cloud: 'Ollama Cloud',

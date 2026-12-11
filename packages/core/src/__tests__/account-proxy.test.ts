@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentProfile, CliModelOption, RouterProviderEntry } from '@legion/shared';
+import type { AgentProfile, CliModelOption } from '@legion/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MockAdapter } from '../adapters/mock.js';
 import { AdapterRegistry } from '../adapters/registry.js';
@@ -71,8 +71,8 @@ describe('Claves de las cuentas', () => {
   });
 });
 
-describe('Pool "Modelos gratis"', () => {
-  it('suma modelos de una conexión, cambia al siguiente si uno falla y usa la clave actual de la conexión', async () => {
+describe('Modelos de una conexión', () => {
+  it('lista los modelos del servicio con marca de gratis y de herramientas', async () => {
     const seen: Array<{ model: string; auth: string }> = [];
     const upstream = createServer(async (req, res) => {
       if (req.url === '/v1/models') {
@@ -134,46 +134,6 @@ describe('Pool "Modelos gratis"', () => {
         ['pago/grande', false, true],
       ]);
 
-      let poolAccount: AgentProfile | undefined;
-      for (const model of ['a/sin-cuota:free', 'b/sin-tools:free', 'c/anda:free']) {
-        const res = await json<{ provider: RouterProviderEntry; poolAccount: AgentProfile }>(`${base}/api/router/pool`, {
-          method: 'POST',
-          body: JSON.stringify({ agentId: conn.id, model }),
-        });
-        expect(res.provider).toMatchObject({ agentId: conn.id, model, hasApiKey: false });
-        poolAccount = res.poolAccount;
-      }
-      expect(poolAccount).toMatchObject({ name: 'Modelos gratis', provider: 'opencode', endpointPreset: 'legion_free_pool', model: 'auto' });
-      // Sumar dos veces el mismo modelo no lo duplica, ni crea otra cuenta.
-      await json(`${base}/api/router/pool`, { method: 'POST', body: JSON.stringify({ agentId: conn.id, model: 'c/anda:free' }) });
-      const agents = await json<{ agents: AgentProfile[] }>(`${base}/api/agents`);
-      expect(agents.agents.filter((a) => a.endpointPreset === 'legion_free_pool')).toHaveLength(1);
-
-      const poolModels = await json<{ models: CliModelOption[] }>(`${base}/api/agents/${poolAccount!.id}/models`);
-      expect(poolModels.models.map((m) => m.id)).toEqual(['auto', 'a/sin-cuota:free', 'b/sin-tools:free', 'c/anda:free']);
-
-      const chat = await json<{ choices: Array<{ message: { content: string } }> }>(`${base}/v1/chat/completions`, {
-        method: 'POST',
-        body: JSON.stringify({ model: 'auto', messages: [{ role: 'user', content: 'hola' }], tools: [] }),
-      });
-      expect(chat.choices[0].message.content).toBe('hola desde c/anda:free');
-      expect(seen.map((s) => s.model)).toEqual(['a/sin-cuota:free', 'b/sin-tools:free', 'c/anda:free']);
-      expect(seen.every((s) => s.auth === 'Bearer sk-1')).toBe(true);
-
-      const status = await json<{ providers: RouterProviderEntry[] }>(`${base}/api/router`);
-      const byModel = Object.fromEntries(status.providers.map((p) => [p.model, p]));
-      expect(byModel['a/sin-cuota:free'].cooldownUntil).not.toBeNull(); // sin cuota: descansa
-      expect(byModel['b/sin-tools:free'].cooldownUntil).toBeNull(); // no sirve para este pedido, pero no se castiga
-
-      // Cambiar la clave de la conexión cambia la que usa el pool.
-      await json(`${base}/api/agents/${conn.id}`, { method: 'PATCH', body: JSON.stringify({ apiKey: 'sk-2' }) });
-      seen.length = 0;
-      await json(`${base}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ model: 'c/anda:free', messages: [] }) });
-      expect(seen).toEqual([{ model: 'c/anda:free', auth: 'Bearer sk-2' }]);
-
-      // Borrar la conexión saca sus modelos del pool.
-      await fetch(`${base}/api/agents/${conn.id}`, { method: 'DELETE' });
-      expect((await json<{ providers: RouterProviderEntry[] }>(`${base}/api/router`)).providers).toEqual([]);
     } finally {
       await core.close();
       upstream.close();
@@ -253,8 +213,8 @@ describe('Proxy de cuentas de agregador', () => {
         expect(error.message).not.toMatch(/rate limit|too many requests|overloaded/i);
       }
       // El último corte queda guardado para mostrarlo en el chat si el CLI termina sin contar por qué.
-      expect(core.freeRouter.takeError(conn.id, 0)).toContain('roto');
-      expect(core.freeRouter.takeError(conn.id, 0)).toBeNull();
+      expect(core.accountProxy.takeError(conn.id, 0)).toContain('roto');
+      expect(core.accountProxy.takeError(conn.id, 0)).toBeNull();
     } finally {
       await core.close();
       upstream.close();

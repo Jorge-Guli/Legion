@@ -24,6 +24,7 @@ This file defines non-negotiable engineering constraints for AI coding agents an
   allowBuilds:
     esbuild: true
     electron: true
+    electron-winstaller: false  # Squirrel, pulled by electron-builder; the installer is NSIS
   ```
 - Do **not** add packages that require native compilation or unapproved install scripts.
 - Workspace packages are strictly `packages/*` and `apps/*`.
@@ -57,13 +58,13 @@ Respect strict dependency direction: `@legion/shared` <- `@legion/core` and `@le
   - Zero Node-only (`node:*`), Electron, or DOM dependencies.
   - Must build cleanly before `@legion/core` and `@legion/desktop`.
 - **`packages/core` (`@legion/core`)**
-  - Local daemon (`src/cli.ts`, `src/index.ts`), Hono HTTP + `ws` server (`src/server/http-server.ts`), `node:sqlite` persistence (`src/db/database.ts`, `src/db/repositories.ts`, `src/db/router-repository.ts`), local `AES-256-GCM` encryption (`src/security/crypto.ts`), official CLI adapters (`src/adapters/`), and services (`src/services/`: `session-service.ts`, `prompt-builder.ts`, `free-router-service.ts`, `account-info-service.ts`, `skills-service.ts`).
+  - Local daemon (`src/cli.ts`, `src/index.ts`), Hono HTTP + `ws` server (`src/server/http-server.ts`), `node:sqlite` persistence (`src/db/database.ts`, `src/db/repositories.ts`), local `AES-256-GCM` encryption (`src/security/crypto.ts`), official CLI adapters (`src/adapters/`), and services (`src/services/`: `session-service.ts`, `prompt-builder.ts`, `account-proxy.ts`, `freellmapi-service.ts`, `account-info-service.ts`, `skills-service.ts`).
   - Depends on `@legion/shared` (`workspace:*`). Must **never** import `@legion/desktop` or Electron APIs.
 
 - **`apps/desktop` (`@legion/desktop`)**
   - Electron + `electron-vite` + React + Zustand + Tailwind CSS UI: projects, accounts and per-session chat (`SessionChat.tsx`).
   - Depends only on `@legion/shared` (`workspace:*`).
-  - Communicates with `@legion/core` exclusively via HTTP (`http://127.0.0.1:4780/api/*`) and WebSocket (`ws://127.0.0.1:4780/ws`). Spawns `packages/core/dist/cli.js` via system `node` when `/api/health` is unreachable. Never import `@legion/core` source modules directly into Electron main or renderer.
+  - Communicates with `@legion/core` exclusively via HTTP (`http://127.0.0.1:4780/api/*`) and WebSocket (`ws://127.0.0.1:4780/ws`). When `/api/health` is unreachable it spawns the daemon with Electron's own Node (`resources/core/cli.mjs` when packaged, `packages/core/dist/cli.js` in dev; see §8). Never import `@legion/core` source modules directly into Electron main or renderer.
 
 ---
 
@@ -72,7 +73,7 @@ Respect strict dependency direction: `@legion/shared` <- `@legion/core` and `@le
 - **NEVER** implement OAuth proxy spoofing, credential harvesting, or undocumented API clients.
 - All LLM execution must go through official CLI adapters (`AntigravityAdapter`, `ClaudeAdapter`, `OpenCodeAdapter`) or `MockAdapter` in tests.
 - Multi-account Claude profiles are isolated exclusively via the `CLAUDE_CONFIG_DIR` environment variable (`ClaudeAdapter.buildCommand`).
-- OpenCode local/aggregator endpoints (`legion_free_pool`, `freellmapi`, `ollama`, `ollama_cloud`, `openrouter`, `huggingface`, `kilocode`, `opencode_zen`, `deepseek`, `groq`, `cerebras`, `google_ai_studio`, `github_models`, `nvidia_nim`, `mistral`, `custom`) must be injected ephemerally via `OPENCODE_CONFIG_CONTENT` (`OpenCodeAdapter.buildCommand`), never by mutating `~/.config/opencode/`. Never expose raw `agents.api_key` or `router_providers.api_key_enc` in `AgentProfile` / `RouterProviderEntry` REST responses (`hasApiKey` boolean only). Router keys must remain encrypted with `SecretBox` (`AES-256-GCM` + `<dataDir>/.legion.key`).
+- OpenCode local/aggregator endpoints (`freellmapi`, `ollama`, `ollama_cloud`, `openrouter`, `huggingface`, `kilocode`, `opencode_zen`, `deepseek`, `groq`, `cerebras`, `google_ai_studio`, `github_models`, `nvidia_nim`, `mistral`, `custom`) must be injected ephemerally via `OPENCODE_CONFIG_CONTENT` (`OpenCodeAdapter.buildCommand`), never by mutating `~/.config/opencode/`. Never expose raw `agents.api_key` in `AgentProfile` REST responses (`hasApiKey` boolean only). Account keys must remain encrypted with `SecretBox` (`AES-256-GCM` + `<dataDir>/.legion.key`).
 
 ---
 
@@ -82,11 +83,24 @@ Respect strict dependency direction: `@legion/shared` <- `@legion/core` and `@le
 - The build script forces FreeLLMAPI's existing `node:sqlite` adapter (rule §1) and leaves `sharp` external. If the patch target moves upstream, the script must fail loudly, never ship a bundle that loads `better-sqlite3`.
 - `FreeLlmApiService` runs it as a child of the daemon on `127.0.0.1` only, with its data under `<dataDir>/freellmapi`. Keys reach it only through `FREEAPI_CONFIG_JSON` built from Legion accounts. Its secrets (encryption key, panel password, pushed keys) stay sealed with `SecretBox`.
 - Aggregator accounts (and the FreeLLMAPI account) reach opencode through the account proxy `/v1/accounts/:id`, guarded by the per-boot `proxyToken`. Upstream 429/5xx/401/403 must become a non-retryable 400 (`finalError`) so opencode does not retry forever.
+- It replaced the old "Modelos gratis" pool (migration v9 turns the pool account into the FreeLLMAPI account and drops `router_*` tables). The FreeLLMAPI account is identified by `endpointPreset === 'freellmapi'`, not by id.
+- Keyless providers (AI Horde, OVH, Kilo…) see prompts: they stay **off** unless the user opts in (`<dataDir>/freellmapi/settings.json`). Legion toggles them only through FreeLLMAPI's own panel API (`/api/auth/login` + `/api/keys`), before accepting turns, never by writing its database.
 - Tests run with `LEGION_FREELLMAPI=0` (`vitest.config.ts`); `freellmapi.test.ts` uses a fake server, never the network.
 
 ---
 
-## 8. Code Map (graphify)
+## 8. Windows Installer
+
+- `pnpm dist` builds `apps/desktop/release/Legion-Setup-<version>.exe` (electron-builder, NSIS, `apps/desktop/electron-builder.yml`); see `docs/instalador.md`.
+- The packaged app runs the daemon (`resources/core/cli.mjs`, built by `scripts/build-core.mjs`) and FreeLLMAPI (`resources/freellmapi/`) with Electron's own Node (`process.execPath` + `ELECTRON_RUN_AS_NODE=1`). Do not reintroduce a dependency on system `node`.
+- `cli.ts` deletes `ELECTRON_RUN_AS_NODE` so official CLIs never inherit it; only the FreeLLMAPI child gets it back.
+- Renderer packages live in `devDependencies` of `apps/desktop` (everything is bundled by electron-vite); the installer ships no `node_modules`.
+- On Windows, stopping the daemon must kill its whole tree (`taskkill /T`), or FreeLLMAPI is orphaned.
+- To test without touching the real install, run with `LEGION_PORT=4781` and `LEGION_DATA_DIR=<temp>` (main, preload and daemon all honor them).
+
+---
+
+## 9. Code Map (graphify)
 
 - `graphify-out/` holds a knowledge graph of this repo (`GRAPH_REPORT.md`, `graph.json`, `graph.html`); see `docs/graphify.md`.
 - Before broad searches across many files ("what calls X", "how does a turn reach the CLI"), query it first: `graphify query "<question>"`, `graphify path "A" "B"`, `graphify explain "X"`.
@@ -94,7 +108,7 @@ Respect strict dependency direction: `@legion/shared` <- `@legion/core` and `@le
 
 ---
 
-## 9. Verification Commands
+## 10. Verification Commands
 
 Run from `C:\desarrollo\legion` (PowerShell 5.1):
 
@@ -109,4 +123,5 @@ Root scripts in `package.json`:
 - `pnpm dev:core`: `pnpm --filter @legion/core dev`
 - `pnpm build`: `pnpm --filter @legion/shared build && pnpm --filter @legion/core build && pnpm --filter @legion/desktop build`
 - `pnpm typecheck`: `pnpm -r typecheck`
+- `pnpm dist`: builds shared + core, bundles the daemon (`scripts/build-core.mjs`) and runs `electron-builder --win`
 - `pnpm test`: `pnpm --filter @legion/core test`

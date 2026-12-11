@@ -10,10 +10,7 @@ import type {
   EndpointPreset,
   Message,
   PermissionMode,
-  RouterProviderEntry,
-  RouterStatus,
   FreeLlmApiStatus,
-  RouterStrategy,
   Workspace,
   WorkspaceMode,
 } from '@legion/shared';
@@ -112,10 +109,6 @@ export const api = {
   },
 
   /** Suma un modelo de una conexión al pool "Modelos gratis" (crea la cuenta del pool la primera vez). */
-  addPoolModel(agentId: string, model: string): Promise<{ provider: RouterProviderEntry; poolAccount: AgentProfile }> {
-    return request('/api/router/pool', { method: 'POST', body: JSON.stringify({ agentId, model }) });
-  },
-
   discoverProviderModels(baseUrl: string, apiKey?: string): Promise<DiscoverModelsResponse> {
     return request<DiscoverModelsResponse>('/api/providers/models', {
       method: 'POST',
@@ -303,72 +296,12 @@ export const api = {
     return data.status;
   },
 
-  // --- Free Pool Router (v0.3) ---
-
-  getRouterStatus(): Promise<RouterStatus> {
-    return request<RouterStatus>('/api/router');
-  },
-
-  async addRouterProvider(input: {
-    name: string;
-    preset: EndpointPreset;
-    baseUrl: string;
-    model: string;
-    apiKey?: string | null;
-    enabled?: boolean;
-    priority?: number;
-  }): Promise<RouterProviderEntry> {
-    const data = await request<{ provider: RouterProviderEntry }>('/api/router/providers', {
+  /** Sumar o sacar los proveedores que no piden clave (ven los prompts). */
+  async setFreeLlmApiKeyless(enabled: boolean): Promise<FreeLlmApiStatus> {
+    const data = await request<{ status: FreeLlmApiStatus }>('/api/freellmapi/keyless', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({ enabled }),
     });
-    return data.provider;
-  },
-
-  async updateRouterProvider(
-    id: string,
-    patch: {
-      name?: string;
-      preset?: EndpointPreset;
-      baseUrl?: string;
-      model?: string;
-      apiKey?: string | null;
-      enabled?: boolean;
-      priority?: number;
-    }
-  ): Promise<RouterProviderEntry> {
-    const data = await request<{ provider: RouterProviderEntry }>(
-      `/api/router/providers/${encodeURIComponent(id)}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      }
-    );
-    return data.provider;
-  },
-
-  deleteRouterProvider(id: string): Promise<{ deleted: boolean }> {
-    return request<{ deleted: boolean }>(`/api/router/providers/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
-  },
-
-  async setRouterStrategy(strategy: RouterStrategy): Promise<RouterStatus> {
-    const data = await request<{ strategy: RouterStrategy; status: RouterStatus }>(
-      '/api/router/strategy',
-      {
-        method: 'POST',
-        body: JSON.stringify({ strategy }),
-      }
-    );
     return data.status;
-  },
-
-  async resetRouterCooldown(id: string): Promise<RouterProviderEntry> {
-    const data = await request<{ provider: RouterProviderEntry }>(
-      `/api/router/providers/${encodeURIComponent(id)}/reset-cooldown`,
-      { method: 'POST' }
-    );
-    return data.provider;
   },
 };

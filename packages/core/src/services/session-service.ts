@@ -18,7 +18,6 @@ import type { LivePermissionDecision, LivePermissionRequest } from '../adapters/
 import type { LegionRepository } from '../db/repositories.js';
 import { buildPrompt, buildSessionContext } from './prompt-builder.js';
 import { listCliCommands } from './cli-commands.js';
-import { POOL_ERROR_KEY } from './free-router-service.js';
 
 export const PERMISSION_LABELS: Record<PermissionMode, string> = {
   plan: 'Solo lectura',
@@ -74,7 +73,6 @@ export class SessionService extends EventEmitter {
     const existing = this.repo.listAgents();
     if (existing.length > 0) return existing;
     const homeDir = process.env.USERPROFILE || process.env.HOME || '.';
-    const freePoolBaseUrl = this.opts.apiBaseUrl ? `${this.opts.apiBaseUrl.replace(/\/+$/, '')}/v1` : null;
     return DEFAULT_AGENT_PRESETS.map((preset) =>
       this.repo.createAgent({
         id: preset.id,
@@ -82,10 +80,7 @@ export class SessionService extends EventEmitter {
         provider: preset.provider,
         model: preset.model,
         configDir: preset.defaultConfigDirSuffix ? join(homeDir, preset.defaultConfigDirSuffix) : null,
-        baseUrl:
-          preset.id === 'legion-free-pool'
-            ? (freePoolBaseUrl ?? preset.defaultBaseUrl ?? null)
-            : (preset.defaultBaseUrl ?? null),
+        baseUrl: preset.defaultBaseUrl ?? null,
         endpointPreset: preset.endpointPreset ?? null,
       })
     );
@@ -107,12 +102,11 @@ export class SessionService extends EventEmitter {
   }
 
   /**
-   * URL y clave que recibe el CLI. El pool corre en este mismo daemon (su URL depende del puerto real);
-   * las demás cuentas con endpoint pasan por el proxy de cuentas, que conoce la clave real.
+   * URL y clave que recibe el CLI. Las cuentas con endpoint (también la de FreeLLMAPI, cuyo puerto cambia)
+   * pasan por el proxy de cuentas del daemon, que conoce la URL y la clave reales.
    */
   private endpointFor(account: AgentProfile): { baseUrl: string | null; apiKey: string | null } {
     const api = this.opts.apiBaseUrl?.replace(/\/+$/, '');
-    if (account.endpointPreset === 'legion_free_pool' && api) return { baseUrl: `${api}/v1`, apiKey: null };
     if (account.baseUrl && api && this.opts.proxyToken) {
       return { baseUrl: `${api}/v1/accounts/${encodeURIComponent(account.id)}`, apiKey: this.opts.proxyToken };
     }
@@ -403,10 +397,7 @@ export class SessionService extends EventEmitter {
       } else {
         const denied = res.deniedActions ?? [];
         const endpointError = account.baseUrl
-          ? (this.opts.takeEndpointError?.(
-              account.endpointPreset === 'legion_free_pool' ? POOL_ERROR_KEY : account.id,
-              startedAt
-            ) ?? null)
+          ? (this.opts.takeEndpointError?.(account.id, startedAt) ?? null)
           : null;
         if (res.text.trim()) {
           replyMessage = this.repo.createMessage({

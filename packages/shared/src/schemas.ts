@@ -4,7 +4,6 @@ export const WorkspaceModeSchema = z.enum(['git', 'folder']);
 export const AgentProviderSchema = z.enum(['antigravity', 'claude', 'opencode', 'codex', 'mock']);
 export const AgentStatusSchema = z.enum(['ready', 'working', 'rate_limited', 'error']);
 export const EndpointPresetSchema = z.enum([
-  'legion_free_pool',
   'freellmapi',
   'ollama',
   'ollama_cloud',
@@ -21,7 +20,6 @@ export const EndpointPresetSchema = z.enum([
   'mistral',
   'custom',
 ]);
-export const RouterStrategySchema = z.enum(['priority', 'fastest', 'balanced']);
 export const PermissionModeSchema = z.enum(['plan', 'auto', 'bypass']);
 
 export const CreateWorkspaceSchema = z.object({
@@ -72,38 +70,6 @@ export const SendMessageSchema = z.object({
   accountId: z.string().min(1).optional(),
   model: z.string().min(1).max(200).nullable().optional(),
   permissionMode: PermissionModeSchema.optional(),
-});
-
-// --- Free Pool Router (v0.3) ---
-
-export const CreateRouterProviderSchema = z.object({
-  name: z.string().min(1).max(120),
-  preset: EndpointPresetSchema,
-  baseUrl: z.string().url(),
-  model: z.string().min(1).max(200),
-  apiKey: z.string().nullable().optional(),
-  enabled: z.boolean().optional(),
-  priority: z.number().int().min(0).max(10000).optional(),
-});
-
-export const UpdateRouterProviderSchema = z.object({
-  name: z.string().min(1).max(120).optional(),
-  preset: EndpointPresetSchema.optional(),
-  baseUrl: z.string().url().optional(),
-  model: z.string().min(1).max(200).optional(),
-  apiKey: z.string().nullable().optional(),
-  enabled: z.boolean().optional(),
-  priority: z.number().int().min(0).max(10000).optional(),
-});
-
-/** Suma un modelo de una conexión al pool "Modelos gratis". */
-export const AddPoolModelSchema = z.object({
-  agentId: z.string().min(1),
-  model: z.string().min(1).max(200),
-});
-
-export const SetRouterStrategySchema = z.object({
-  strategy: RouterStrategySchema,
 });
 
 export const UpdateWorkspaceSchema = z.object({

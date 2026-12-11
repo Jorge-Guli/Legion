@@ -9,8 +9,13 @@ import type { AgentProfile, EndpointPreset, FreeLlmApiKeySource, FreeLlmApiStatu
 import type { LegionRepository } from '../db/repositories.js';
 import type { SecretBox } from '../security/crypto.js';
 
-/** Cuenta que Legion crea para usar su FreeLLMAPI. */
+/** Id de la cuenta que Legion crea para usar su FreeLLMAPI (la que vino del pool viejo conserva su id). */
 export const FREELLMAPI_ACCOUNT_ID = 'legion-freellmapi';
+
+/** La cuenta que usa el FreeLLMAPI integrado se reconoce por su preset. */
+export function isFreeLlmApiAccount(agent: Pick<AgentProfile, 'endpointPreset'>): boolean {
+  return agent.endpointPreset === 'freellmapi';
+}
 
 /**
  * Plataforma de FreeLLMAPI que corresponde a cada preset de Legion. Las cuentas con estos presets
@@ -43,8 +48,14 @@ interface DeclarativeConfig {
   customProviders: Array<{ baseUrl: string; label: string; apiKey?: string }>;
 }
 
+/** Cuenta del panel de FreeLLMAPI que usa Legion (FreeLLMAPI exige un email válido). */
+const ADMIN_EMAIL = 'legion@legion.local';
+
 const here = dirname(fileURLToPath(import.meta.url));
-/** El bundle vive en packages/core/vendor (se arma con scripts/build-freellmapi.mjs). */
+/**
+ * El bundle vive en packages/core/vendor (se arma con scripts/build-freellmapi.mjs). En el instalador viene aparte
+ * y la app lo indica con LEGION_FREELLMAPI_PATH.
+ */
 export const DEFAULT_SERVER_PATH = resolve(here, '..', '..', 'vendor', 'freellmapi', 'server.mjs');
 
 function freePort(): Promise<number> {
@@ -77,6 +88,10 @@ export class FreeLlmApiService {
   private syncTimer: NodeJS.Timeout | null = null;
   private starting: Promise<void> | null = null;
   private stopped = false;
+  private secrets: Secrets | null = null;
+  private adminToken: string | null = null;
+  private keylessActive: string[] = [];
+  private keylessTimer: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly repo: LegionRepository,
@@ -89,7 +104,7 @@ export class FreeLlmApiService {
   }
 
   private get serverPath(): string {
-    return this.opts.serverPath ?? DEFAULT_SERVER_PATH;
+    return this.opts.serverPath ?? process.env.LEGION_FREELLMAPI_PATH ?? DEFAULT_SERVER_PATH;
   }
 
   get available(): boolean {
@@ -111,6 +126,7 @@ export class FreeLlmApiService {
       version: version?.version ?? null,
       commit: version?.commit ?? null,
       keys: this.keySources(),
+      keyless: { enabled: this.keylessEnabled(), active: this.keylessActive },
     };
   }
 
@@ -133,9 +149,16 @@ export class FreeLlmApiService {
     }, delayMs);
   }
 
+  /** Prende o apaga los proveedores sin clave. Se guarda y se aplica en el momento, sin reiniciar. */
+  async setKeyless(enabled: boolean): Promise<void> {
+    this.saveSettings({ ...this.loadSettings(), keyless: enabled });
+    if (this.state === 'running') await this.applyKeyless();
+  }
+
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.syncTimer) clearTimeout(this.syncTimer);
+    if (this.keylessTimer) clearTimeout(this.keylessTimer);
     await this.killChild();
     this.state = 'off';
   }
@@ -157,6 +180,8 @@ export class FreeLlmApiService {
     this.log = [];
     const port = await freePort();
     const secrets = this.loadSecrets();
+    this.secrets = secrets;
+    this.adminToken = null;
     const dbPath = join(this.dir, 'freeapi.db');
 
     const child = spawn(this.opts.nodePath ?? process.execPath, [this.serverPath], {
@@ -164,6 +189,8 @@ export class FreeLlmApiService {
       env: {
         ...process.env,
         NODE_ENV: 'production',
+        // Con el Node de Electron (instalador) el mismo ejecutable tiene que correr como Node.
+        ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
         HOST: '127.0.0.1',
         PORT: String(port),
         FREEAPI_DB_PATH: dbPath,
@@ -200,7 +227,7 @@ export class FreeLlmApiService {
     const deadline = Date.now() + (this.opts.startTimeoutMs ?? 45_000);
     while (Date.now() < deadline) {
       if (this.child !== child) break;
-      const key = this.readUnifiedKey(dbPath);
+      const key = this.readSetting('unified_api_key');
       if (key) {
         try {
           const res = await fetch(`http://127.0.0.1:${port}/v1/models`, {
@@ -209,6 +236,9 @@ export class FreeLlmApiService {
           });
           if (res.ok) {
             this.unifiedKey = key;
+            // Antes de aceptar turnos: que los proveedores sin clave queden como eligió el usuario.
+            await this.applyKeyless();
+            if (this.child !== child) break;
             this.state = 'running';
             this.ensureAccount();
             return;
@@ -227,6 +257,8 @@ export class FreeLlmApiService {
   }
 
   private async killChild(): Promise<void> {
+    if (this.keylessTimer) clearTimeout(this.keylessTimer);
+    this.keylessTimer = null;
     const child = this.child;
     if (!child) return;
     this.child = null;
@@ -285,7 +317,7 @@ export class FreeLlmApiService {
       if (!current.has(`${old.platform}\n${old.key}`)) keys.push({ ...old, label: 'legion:quitada', enabled: false });
     }
     this.savePushed(keys.filter((k) => k.enabled).map(({ platform, key }) => ({ platform, key })));
-    return { admin: { email: 'legion@legion.local', password: secrets.adminPassword }, keys, customProviders };
+    return { admin: { email: ADMIN_EMAIL, password: secrets.adminPassword }, keys, customProviders };
   }
 
   /** Claves que Legion ya le pasó a FreeLLMAPI (cifradas), para apagarlas cuando dejan de estar. */
@@ -306,7 +338,7 @@ export class FreeLlmApiService {
   private feedingAccounts(): AgentProfile[] {
     return this.repo
       .listAgents()
-      .filter((a) => a.id !== FREELLMAPI_ACCOUNT_ID && a.endpointPreset && a.endpointPreset !== 'legion_free_pool');
+      .filter((a) => a.endpointPreset && !isFreeLlmApiAccount(a));
   }
 
   private keySources(): FreeLlmApiKeySource[] {
@@ -321,16 +353,96 @@ export class FreeLlmApiService {
     return out;
   }
 
+  // --- proveedores sin clave ---
+
+  /** Preferencias de Legion sobre su FreeLLMAPI (no son secretas). */
+  private loadSettings(): { keyless?: boolean } {
+    try {
+      return JSON.parse(readFileSync(join(this.dir, 'settings.json'), 'utf8')) as { keyless?: boolean };
+    } catch {
+      return {};
+    }
+  }
+
+  private saveSettings(settings: { keyless?: boolean }): void {
+    mkdirSync(this.dir, { recursive: true });
+    writeFileSync(join(this.dir, 'settings.json'), JSON.stringify(settings, null, 2));
+  }
+
+  /** Apagados salvo que el usuario los sume: esos proveedores (AI Horde, OVH, Kilo…) ven los prompts. */
+  keylessEnabled(): boolean {
+    return this.loadSettings().keyless === true;
+  }
+
   /**
-   * La clave única que FreeLLMAPI genera al crear su base. No la expone sin iniciar sesión en su panel,
-   * así que se lee de su tabla `settings` (detalle interno: revisar al actualizar el bundle).
+   * Deja los proveedores sin clave como eligió el usuario, por la API del panel de FreeLLMAPI (sin tocar su base).
+   * En una instalación nueva FreeLLMAPI los suma solo tras su primera sincronización de catálogo: mientras eso
+   * esté pendiente se vuelve a aplicar cada pocos segundos.
    */
-  private readUnifiedKey(dbPath: string): string | null {
+  private async applyKeyless(attempt = 0): Promise<void> {
+    if (this.keylessTimer) clearTimeout(this.keylessTimer);
+    this.keylessTimer = null;
+    if (!this.child || !this.port) return;
+    const on = this.keylessEnabled();
+    try {
+      if (on) await this.admin('POST', '/api/keys/keyless-available/enable');
+      const keys = await this.admin<Array<{ id: number; platform: string; keyless?: boolean; enabled: boolean }>>('GET', '/api/keys');
+      const anonymous = keys.filter((k) => k.keyless);
+      for (const k of anonymous) {
+        if (k.enabled !== on) await this.admin('PATCH', `/api/keys/${k.id}`, { enabled: on });
+      }
+      this.keylessActive = on ? [...new Set(anonymous.map((k) => k.platform))].sort() : [];
+    } catch (err) {
+      this.log.push(`[legion] no se pudieron ${on ? 'prender' : 'apagar'} los proveedores sin clave: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (this.readSetting('keyless_defaults') === 'pending' && attempt < 120 && !this.stopped) {
+      this.keylessTimer = setTimeout(() => void this.applyKeyless(attempt + 1), 5000);
+    }
+  }
+
+  /** Pedido a la API del panel de FreeLLMAPI con la cuenta de administración que Legion le configuró. */
+  private async admin<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+    const base = `http://127.0.0.1:${this.port}`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!this.adminToken) {
+        const login = await fetch(`${base}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: ADMIN_EMAIL, password: this.secrets?.adminPassword }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!login.ok) throw new Error(`login HTTP ${login.status}`);
+        this.adminToken = ((await login.json()) as { token?: string }).token ?? null;
+        if (!this.adminToken) throw new Error('login sin token');
+      }
+      const res = await fetch(`${base}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${this.adminToken}`, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.status === 401) {
+        this.adminToken = null;
+        continue;
+      }
+      if (!res.ok) throw new Error(`${method} ${path}: HTTP ${res.status}`);
+      return (await res.json()) as T;
+    }
+    throw new Error(`${method} ${path}: sin autorización`);
+  }
+
+  /**
+   * Un valor de la tabla `settings` de FreeLLMAPI: la clave única que genera al crear su base (no la expone sin
+   * iniciar sesión en su panel) y si su alta de proveedores sin clave sigue pendiente. Detalle interno: revisar al
+   * actualizar el bundle.
+   */
+  private readSetting(key: string): string | null {
+    const dbPath = join(this.dir, 'freeapi.db');
     if (!existsSync(dbPath)) return null;
     try {
       const db = new DatabaseSync(dbPath, { readOnly: true });
       try {
-        const row = db.prepare("SELECT value FROM settings WHERE key = 'unified_api_key'").get() as { value?: string } | undefined;
+        const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value?: string } | undefined;
         return row?.value || null;
       } finally {
         db.close();
@@ -350,7 +462,7 @@ export class FreeLlmApiService {
 
   /** La cuenta "Gratis (FreeLLMAPI)" aparece sola la primera vez que el servidor arranca. */
   private ensureAccount(): void {
-    if (this.repo.getAgent(FREELLMAPI_ACCOUNT_ID)) return;
+    if (this.repo.listAgents().some(isFreeLlmApiAccount)) return;
     this.repo.createAgent({
       id: FREELLMAPI_ACCOUNT_ID,
       name: 'Gratis (FreeLLMAPI)',

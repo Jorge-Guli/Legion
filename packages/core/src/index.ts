@@ -1,6 +1,5 @@
 export * from './db/database.js';
 export * from './db/repositories.js';
-export * from './db/router-repository.js';
 export * from './security/crypto.js';
 export * from './adapters/types.js';
 export * from './adapters/discovery.js';
@@ -12,7 +11,8 @@ export * from './adapters/registry.js';
 export * from './services/prompt-builder.js';
 export * from './services/cli-commands.js';
 export * from './services/session-service.js';
-export * from './services/free-router-service.js';
+export * from './services/account-proxy.js';
+export * from './services/freellmapi-service.js';
 export * from './server/http-server.js';
 
 import { randomBytes } from 'node:crypto';
@@ -20,11 +20,10 @@ import { dirname } from 'node:path';
 import { AdapterRegistry } from './adapters/registry.js';
 import { openDatabase, resolveDefaultDbPath } from './db/database.js';
 import { LegionRepository } from './db/repositories.js';
-import { RouterRepository } from './db/router-repository.js';
 import { SecretBox } from './security/crypto.js';
 import { createLegionHttpApp } from './server/http-server.js';
-import { FreeRouterService, type AgentEndpointResolver } from './services/free-router-service.js';
-import { FREELLMAPI_ACCOUNT_ID, FreeLlmApiService } from './services/freellmapi-service.js';
+import { AccountProxy, type AgentEndpointResolver } from './services/account-proxy.js';
+import { FreeLlmApiService, isFreeLlmApiAccount } from './services/freellmapi-service.js';
 import { SessionService, type SessionServiceOptions } from './services/session-service.js';
 
 export interface StartLegionCoreOptions {
@@ -53,30 +52,29 @@ export async function startLegionCore(options: StartLegionCoreOptions = {}) {
   const secretBox = SecretBox.fromDataDir(dataDir, dbPath === ':memory:');
   const repo = new LegionRepository(db, secretBox);
   repo.encryptPlainApiKeys();
-  const routerRepo = new RouterRepository(db, secretBox);
   const useFreeLlmApi = options.freellmapi ?? process.env.LEGION_FREELLMAPI !== '0';
   const freellmapi = new FreeLlmApiService(repo, secretBox, { dataDir, serverPath: options.freellmapiServerPath });
   /**
    * URL y clave actuales de una cuenta con endpoint. La de FreeLLMAPI depende del puerto en que arrancó;
-   * las demás son las guardadas. Lo usan el proxy de cuentas, el pool y la lista de modelos.
+   * las demás son las guardadas. Lo usan el proxy de cuentas y la lista de modelos.
    */
   const resolveEndpoint: AgentEndpointResolver = (agentId) => {
     const agent = repo.getAgent(agentId);
     if (!agent?.baseUrl) return null;
-    if (agent.id === FREELLMAPI_ACCOUNT_ID) return freellmapi.endpoint();
+    if (isFreeLlmApiAccount(agent)) return freellmapi.endpoint();
     return { baseUrl: agent.baseUrl, apiKey: repo.getAgentApiKey(agentId) };
   };
-  const freeRouter = new FreeRouterService(routerRepo, resolveEndpoint);
+  const accountProxy = new AccountProxy(resolveEndpoint);
   const adapters = options.adapters ?? new AdapterRegistry();
   // Clave efímera para el proxy de cuentas: solo la conocen este daemon y los CLIs que lanza.
   const proxyToken = randomBytes(24).toString('hex');
   const serviceOpts: SessionServiceOptions = {
     proxyToken,
-    takeEndpointError: (key, since) => freeRouter.takeError(key, since),
+    takeEndpointError: (key, since) => accountProxy.takeError(key, since),
   };
   const sessions = new SessionService(repo, adapters, serviceOpts);
 
-  const httpApp = createLegionHttpApp(repo, sessions, freeRouter, routerRepo, {
+  const httpApp = createLegionHttpApp(repo, sessions, accountProxy, {
     proxyToken,
     resolveEndpoint,
     freellmapi: useFreeLlmApi ? freellmapi : undefined,
@@ -94,8 +92,7 @@ export async function startLegionCore(options: StartLegionCoreOptions = {}) {
     db,
     secretBox,
     repo,
-    routerRepo,
-    freeRouter,
+    accountProxy,
     adapters,
     sessions,
     app: httpApp.app,

@@ -9,14 +9,11 @@ import {
   type CliModelOption,
   type EndpointPreset,
   type Message,
-  type RouterStatus,
-  type RouterStrategy,
   type Workspace,
   type WsEvent,
 } from '@legion/shared';
 import { create } from 'zustand';
 import { api, type DiscoverModelsResponse, getWsUrl, type SessionPatch } from '../lib/api';
-
 export interface LegionState {
   workspaces: Workspace[];
   activeWorkspaceId: string | null;
@@ -35,7 +32,7 @@ export interface LegionState {
   loading: boolean;
   error: string | null;
   wsConnected: boolean;
-  routerStatus: RouterStatus | null;
+
   accountInfo: Record<string, AccountInfo>;
   accountInfoLoading: Record<string, boolean>;
   accountInfoError: Record<string, string | null>;
@@ -74,31 +71,6 @@ export interface LegionState {
   discoverProviderModels: (baseUrl: string, apiKey?: string) => Promise<DiscoverModelsResponse>;
   refreshCliModels: () => Promise<void>;
   loadAccountInfo: (agentId: string, refresh?: boolean) => Promise<void>;
-  loadRouterStatus: () => Promise<void>;
-  addRouterProvider: (input: {
-    name: string;
-    preset: EndpointPreset;
-    baseUrl: string;
-    model: string;
-    apiKey?: string | null;
-    enabled?: boolean;
-    priority?: number;
-  }) => Promise<void>;
-  updateRouterProvider: (
-    id: string,
-    patch: {
-      name?: string;
-      preset?: EndpointPreset;
-      baseUrl?: string;
-      model?: string;
-      apiKey?: string | null;
-      enabled?: boolean;
-      priority?: number;
-    }
-  ) => Promise<void>;
-  deleteRouterProvider: (id: string) => Promise<void>;
-  setRouterStrategy: (strategy: RouterStrategy) => Promise<void>;
-  resetRouterCooldown: (id: string) => Promise<void>;
 }
 
 type SetState = (partial: Partial<LegionState> | ((state: LegionState) => Partial<LegionState>)) => void;
@@ -249,7 +221,6 @@ export const useLegionStore = create<LegionState>((set, get) => ({
   loading: false,
   error: null,
   wsConnected: false,
-  routerStatus: null,
   accountInfo: {},
   accountInfoLoading: {},
   accountInfoError: {},
@@ -260,18 +231,16 @@ export const useLegionStore = create<LegionState>((set, get) => ({
     set({ loading: true, error: null });
     connectWebSocket(set, get);
     try {
-      const [workspaces, agents, clis, routerStatus, busyList] = await Promise.all([
+      const [workspaces, agents, clis, busyList] = await Promise.all([
         api.getWorkspaces(),
         api.getAgents(),
         api.getClis(),
-        api.getRouterStatus().catch(() => null),
         api.getBusySessions().catch(() => []),
       ]);
       set({
         workspaces,
         agents,
         clis,
-        routerStatus,
         busy: Object.fromEntries(busyList.map((b) => [b.sessionId, b.workspaceId])),
       });
       void api
@@ -471,74 +440,6 @@ export const useLegionStore = create<LegionState>((set, get) => ({
       set((s) => ({ accountInfoError: { ...s.accountInfoError, [agentId]: errorText(err) } }));
     } finally {
       set((s) => ({ accountInfoLoading: { ...s.accountInfoLoading, [agentId]: false } }));
-    }
-  },
-
-  loadRouterStatus: async () => {
-    try {
-      const routerStatus = await api.getRouterStatus();
-      set({ routerStatus });
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
-    }
-  },
-
-  addRouterProvider: async (input) => {
-    set({ error: null });
-    try {
-      await api.addRouterProvider(input);
-      const routerStatus = await api.getRouterStatus();
-      set({ routerStatus });
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
-      throw err;
-    }
-  },
-
-  updateRouterProvider: async (id, patch) => {
-    set({ error: null });
-    try {
-      await api.updateRouterProvider(id, patch);
-      const routerStatus = await api.getRouterStatus();
-      set({ routerStatus });
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
-      throw err;
-    }
-  },
-
-  deleteRouterProvider: async (id) => {
-    set({ error: null });
-    try {
-      await api.deleteRouterProvider(id);
-      const routerStatus = await api.getRouterStatus();
-      set({ routerStatus });
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
-      throw err;
-    }
-  },
-
-  setRouterStrategy: async (strategy) => {
-    set({ error: null });
-    try {
-      const routerStatus = await api.setRouterStrategy(strategy);
-      set({ routerStatus });
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
-      throw err;
-    }
-  },
-
-  resetRouterCooldown: async (id) => {
-    set({ error: null });
-    try {
-      await api.resetRouterCooldown(id);
-      const routerStatus = await api.getRouterStatus();
-      set({ routerStatus });
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
-      throw err;
     }
   },
 }));

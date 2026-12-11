@@ -94,32 +94,6 @@ function migrateSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at);
-
-    CREATE TABLE IF NOT EXISTS router_settings (
-      id TEXT PRIMARY KEY CHECK (id = 'default'),
-      strategy TEXT NOT NULL CHECK (strategy IN ('priority', 'fastest', 'balanced')) DEFAULT 'priority',
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS router_providers (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      preset TEXT NOT NULL,
-      base_url TEXT NOT NULL,
-      model TEXT NOT NULL,
-      api_key_enc TEXT,
-      agent_id TEXT,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      priority INTEGER NOT NULL DEFAULT 100,
-      request_count INTEGER NOT NULL DEFAULT 0,
-      error_count INTEGER NOT NULL DEFAULT 0,
-      avg_latency_ms REAL,
-      cooldown_until TEXT,
-      last_error TEXT,
-      last_used_at TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
   `);
 
   // Columnas agregadas en versiones anteriores a `agents`.
@@ -136,6 +110,7 @@ function migrateSchema(db: DatabaseSync): void {
   addApprovalColumn(db);
   dropProviderCheck(db);
   addPoolAgentColumn(db);
+  replacePoolWithFreeLlmApi(db);
 }
 
 const LEGACY_TABLES = [
@@ -383,9 +358,49 @@ function dropProviderCheck(db: DatabaseSync): void {
 function addPoolAgentColumn(db: DatabaseSync): void {
   const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
   if (userVersion >= 8) return;
-  const cols = new Set((db.prepare('PRAGMA table_info(router_providers)').all() as Array<{ name: string }>).map((c) => String(c.name)));
-  if (!cols.has('agent_id')) db.exec('ALTER TABLE router_providers ADD COLUMN agent_id TEXT;');
+  if (tableExists(db, 'router_providers') && !columnsOf(db, 'router_providers').has('agent_id')) {
+    db.exec('ALTER TABLE router_providers ADD COLUMN agent_id TEXT;');
+  }
   // La cuenta del pool sembrada por versiones anteriores pasa a llamarse como en la UI.
   db.prepare("UPDATE agents SET name = 'Modelos gratis' WHERE id = 'legion-free-pool' AND name = 'Free Pool (Auto Failover)'").run();
   db.exec('PRAGMA user_version = 8;');
+}
+
+/**
+ * user_version 9: el FreeLLMAPI integrado reemplaza al pool "Modelos gratis". La cuenta del pool pasa a ser la de
+ * FreeLLMAPI (sus sesiones siguen andando, ahora con el modelo auto) y las tablas del pool se borran: sus modelos
+ * salían de cuentas de agregador, cuyas claves ya le llegan solas a FreeLLMAPI.
+ */
+function replacePoolWithFreeLlmApi(db: DatabaseSync): void {
+  const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  if (userVersion >= 9) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const pools = db.prepare("SELECT id FROM agents WHERE endpoint_preset = 'legion_free_pool' ORDER BY created_at").all() as Array<{
+      id: string;
+    }>;
+    const existing = db.prepare("SELECT id FROM agents WHERE endpoint_preset = 'freellmapi' ORDER BY created_at LIMIT 1").get() as
+      | { id: string }
+      | undefined;
+    // La cuenta que queda: la de FreeLLMAPI si ya había una; si no, la primera del pool, convertida.
+    const target = existing?.id ?? pools[0]?.id;
+    for (const pool of pools) {
+      db.prepare("UPDATE chat_sessions SET model = 'auto' WHERE account_id = ?").run(pool.id);
+      if (pool.id === target) {
+        db.prepare(
+          "UPDATE agents SET name = 'Gratis (FreeLLMAPI)', endpoint_preset = 'freellmapi', model = 'auto', base_url = 'http://127.0.0.1/v1', api_key = NULL, updated_at = ? WHERE id = ?"
+        ).run(new Date().toISOString(), pool.id);
+      } else {
+        db.prepare('UPDATE chat_sessions SET account_id = ? WHERE account_id = ?').run(target!, pool.id);
+        db.prepare('DELETE FROM agents WHERE id = ?').run(pool.id);
+      }
+    }
+    db.exec('DROP TABLE IF EXISTS router_providers;');
+    db.exec('DROP TABLE IF EXISTS router_settings;');
+    db.exec('PRAGMA user_version = 9;');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }

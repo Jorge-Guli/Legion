@@ -1,11 +1,10 @@
 import type { CliModelOption, EndpointPreset } from '@legion/shared';
 
 /**
- * Proveedores cuyos modelos se usan sin pagar por token: locales, el pool de Legion y APIs con tier gratuito
+ * Proveedores cuyos modelos se usan sin pagar por token: locales, FreeLLMAPI y APIs con tier gratuito
  * (con límites de uso). En los agregadores (OpenRouter, Kilo, HuggingFace) se decide modelo por modelo.
  */
 const FREE_TIER_PRESETS = new Set<EndpointPreset>([
-  'legion_free_pool',
   'freellmapi',
   'ollama',
   'ollama_cloud',

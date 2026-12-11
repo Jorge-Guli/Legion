@@ -35,7 +35,33 @@ const db = new DatabaseSync(process.env.FREEAPI_DB_PATH);
 db.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)");
 db.exec("INSERT OR IGNORE INTO settings VALUES ('unified_api_key', 'freellmapi-unified-123')");
 appendFileSync(process.env.FREEAPI_DB_PATH + '.configs', process.env.FREEAPI_CONFIG_JSON + '\\n');
-createServer((req, res) => {
+const admin = JSON.parse(process.env.FREEAPI_CONFIG_JSON).admin;
+// Proveedores sin clave ya prendidos (como una instalación que los sumó sola).
+const keys = [
+  { id: 1, platform: 'aihorde', keyless: true, enabled: true },
+  { id: 2, platform: 'ovh', keyless: true, enabled: true },
+  { id: 3, platform: 'groq', keyless: false, enabled: true },
+];
+const send = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
+const readJson = (req) => new Promise((r) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => r(b ? JSON.parse(b) : {})); });
+createServer(async (req, res) => {
+  if (req.url === '/__keys') return send(res, 200, keys);
+  if (req.url === '/api/auth/login') {
+    const body = await readJson(req);
+    return body.email === admin.email && body.password === admin.password ? send(res, 200, { token: 'tok' }) : send(res, 401, {});
+  }
+  if (req.url.startsWith('/api/')) {
+    if (req.headers.authorization !== 'Bearer tok') return send(res, 401, {});
+    if (req.method === 'GET' && req.url === '/api/keys') return send(res, 200, keys);
+    if (req.method === 'POST' && req.url === '/api/keys/keyless-available/enable') return send(res, 200, { enabled: [] });
+    const id = Number(req.url.slice('/api/keys/'.length));
+    if (req.method === 'PATCH' && id) {
+      const key = keys.find((k) => k.id === id);
+      key.enabled = (await readJson(req)).enabled;
+      return send(res, 200, { success: true });
+    }
+    return send(res, 404, {});
+  }
   if (req.headers.authorization !== 'Bearer freellmapi-unified-123') { res.writeHead(401); return res.end(); }
   if (req.url === '/v1/models') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -84,11 +110,23 @@ describe('FreeLLMAPI integrado', () => {
     try {
       await core.freellmapi.start();
       let { status } = await json<{ status: FreeLlmApiStatus }>(`${base}/api/freellmapi`);
+      expect(status.error).toBeNull();
       expect(status.state).toBe('running');
       expect(configs()[0].admin.email).toBe('legion@legion.local'); // cierra la ventana de alta sin código
 
+      // Los proveedores sin clave ven los prompts: apagados hasta que el usuario los sume (por la API del panel).
+      const fakeKeys = async () =>
+        json<Array<{ platform: string; enabled: boolean }>>(`http://127.0.0.1:${status.port}/__keys`);
+      expect(status.keyless).toEqual({ enabled: false, active: [] });
+      expect((await fakeKeys()).map((k) => [k.platform, k.enabled])).toEqual([['aihorde', false], ['ovh', false], ['groq', true]]);
+      status = (await json<{ status: FreeLlmApiStatus }>(`${base}/api/freellmapi/keyless`, { method: 'POST', body: JSON.stringify({ enabled: true }) })).status;
+      expect(status.keyless).toEqual({ enabled: true, active: ['aihorde', 'ovh'] });
+      expect((await fakeKeys()).every((k) => k.enabled)).toBe(true);
+      await json(`${base}/api/freellmapi/keyless`, { method: 'POST', body: JSON.stringify({ enabled: false }) });
+      expect((await fakeKeys()).map((k) => k.enabled)).toEqual([false, false, true]);
+
       // La cuenta aparece sola y lista solo los modelos que algún proveedor sirve ahora.
-      const account = (await json<{ agents: AgentProfile[] }>(`${base}/api/agents`)).agents.find((a) => a.id === FREELLMAPI_ACCOUNT_ID);
+      const account = (await json<{ agents: AgentProfile[] }>(`${base}/api/agents`)).agents.find((a) => a.endpointPreset === 'freellmapi');
       expect(account).toMatchObject({ name: 'Gratis (FreeLLMAPI)', provider: 'opencode', model: 'auto', endpointPreset: 'freellmapi' });
       const models = await json<{ models: CliModelOption[] }>(`${base}/api/agents/${FREELLMAPI_ACCOUNT_ID}/models`);
       expect(models.models.map((m) => m.id)).toEqual(['auto', 'pausado']);

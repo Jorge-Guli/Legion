@@ -1,0 +1,32 @@
+# Instalador de Legion para Windows (NSIS). Lo arma `pnpm dist` desde la raíz; ver docs/instalador.md.
+appId: app.legion.desktop
+productName: Legion
+copyright: Legion
+directories:
+  output: release
+  buildResources: build
+# La interfaz ya viene empaquetada por electron-vite: no hacen falta node_modules.
+files:
+  - out/**/*
+  - package.json
+# Fuera del asar: se ejecutan como archivos comunes con el Node de Electron.
+extraResources:
+  - from: resources/core
+    to: core
+  - from: ../../packages/core/vendor/freellmapi
+    to: freellmapi
+npmRebuild: false
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: Legion-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Legion
+  # Las cuentas, sesiones y claves (%APPDATA%\Legion) quedan si se desinstala.
+  deleteAppDataOnUninstall: false

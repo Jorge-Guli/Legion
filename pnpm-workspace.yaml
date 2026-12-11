@@ -5,6 +5,8 @@ packages:
 allowBuilds:
   esbuild: true
   electron: true
+  # Squirrel (lo arrastra electron-builder): el instalador es NSIS y no lo necesita.
+  electron-winstaller: false
 
 minimumReleaseAgeExclude:
   - lucide-react@1.88.0

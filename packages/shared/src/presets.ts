@@ -49,21 +49,14 @@ export interface EndpointPresetConfig {
 }
 
 export const ENDPOINT_PRESETS: Record<EndpointPreset, EndpointPresetConfig> = {
-  legion_free_pool: {
-    id: 'legion_free_pool',
-    label: 'FreeLLMAPI Integrado (Legion)',
-    baseUrl: 'http://127.0.0.1:4780/v1',
-    requiresApiKey: false,
-    defaultModel: 'auto',
-    description: 'Router local integrado en Legion (puerto 4780) con rotación y failover automático entre providers gratuitos',
-  },
   freellmapi: {
     id: 'freellmapi',
     label: 'FreeLLMAPI',
-    baseUrl: 'http://localhost:3001/v1',
+    // El real corre dentro de Legion en un puerto libre: el daemon resuelve la URL en cada pedido.
+    baseUrl: 'http://127.0.0.1/v1',
     requiresApiKey: false,
     defaultModel: 'auto',
-    description: 'FreeLLMAPI junta las capas gratis de muchos servicios. Legion trae uno integrado (cuenta "Gratis (FreeLLMAPI)"); esta opción es para uno externo en el puerto 3001.',
+    description: 'El FreeLLMAPI que viene dentro de Legion: junta las capas gratis de tus cuentas de agregador en un solo modelo auto (cuenta "Gratis (FreeLLMAPI)").',
   },
   ollama: {
     id: 'ollama',
@@ -222,16 +215,6 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     model: 'opencode/deepseek-v4-pro',
     defaultConfigDirSuffix: null,
     description: 'DeepSeek vía OpenCode',
-  },
-  {
-    id: 'legion-free-pool',
-    name: 'Modelos gratis',
-    provider: 'opencode',
-    model: 'auto',
-    defaultConfigDirSuffix: null,
-    endpointPreset: 'legion_free_pool',
-    defaultBaseUrl: 'http://127.0.0.1:4780/v1',
-    description: 'Pool gratuito integrado de Legion (/v1) con failover automático',
   },
 ];
 

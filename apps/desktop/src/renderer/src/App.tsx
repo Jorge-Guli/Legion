@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AgentProfile } from '@legion/shared';
 import { AlertTriangle, X } from 'lucide-react';
 import { AddAgentModal } from './components/AddAgentModal';
-import { FreePoolPanel } from './components/FreePoolPanel';
+import { FreeLlmApiCard } from './components/FreeLlmApiCard';
 import { SessionChat } from './components/SessionChat';
 import { Sidebar } from './components/Sidebar';
 import { SHOW_LOCAL_ROUTERS } from './lib/features';
@@ -61,7 +61,7 @@ export function App() {
 
         {SHOW_LOCAL_ROUTERS && poolOpen && (
           <aside className="flex w-80 shrink-0 flex-col border-l border-zinc-800/80 bg-zinc-900/40 xl:w-[420px]">
-            <FreePoolPanel />
+            <FreeLlmApiCard />
           </aside>
         )}
       </div>

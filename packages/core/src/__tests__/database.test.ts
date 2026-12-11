@@ -97,6 +97,35 @@ describe('Database & LegionRepository', () => {
     db2.close();
   });
 
+  it('v9: la cuenta del pool pasa a ser la de FreeLLMAPI y las tablas del pool se borran', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo9', mode: 'git', defaultBranch: 'main' });
+    const pool = repo.createAgent({ name: 'Modelos gratis', provider: 'opencode', model: 'auto', baseUrl: 'http://127.0.0.1:4780/v1' });
+    const extra = repo.createAgent({ name: 'Otro pool', provider: 'opencode', model: 'auto', baseUrl: 'http://127.0.0.1:4780/v1' });
+    const s1 = repo.createSession({ workspaceId: ws.id, accountId: pool.id, model: 'google/gemma:free' });
+    const s2 = repo.createSession({ workspaceId: ws.id, accountId: extra.id });
+    // Simula una base v8: cuentas del pool y sus tablas.
+    db.exec(`UPDATE agents SET endpoint_preset = 'legion_free_pool';
+      CREATE TABLE router_settings (id TEXT PRIMARY KEY);
+      CREATE TABLE router_providers (id TEXT PRIMARY KEY, agent_id TEXT);
+      INSERT INTO router_providers VALUES ('p1', '${pool.id}');
+      PRAGMA user_version = 8;`);
+    db.close();
+
+    const db2 = openDatabase(file);
+    const repo2 = new LegionRepository(db2);
+    expect(repo2.getAgent(pool.id)).toMatchObject({ name: 'Gratis (FreeLLMAPI)', endpointPreset: 'freellmapi', model: 'auto' });
+    expect(repo2.getAgent(extra.id)).toBeNull();
+    expect(repo2.getSession(s1.id)).toMatchObject({ accountId: pool.id, model: 'auto' });
+    expect(repo2.getSession(s2.id)?.accountId).toBe(pool.id);
+    const tables = db2.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'router_%'").all();
+    expect(tables).toEqual([]);
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(9);
+    db2.close();
+  });
+
   it('limpia respuestas guardadas como JSON crudo del CLI', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
     const db = openDatabase(file);

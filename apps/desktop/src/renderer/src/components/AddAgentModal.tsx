@@ -52,8 +52,8 @@ const PROVIDER_OPTIONS: Array<{
 
 const ENDPOINT_GROUPS: Array<{ title: string; presets: EndpointPreset[] }> = [
   {
-    title: 'Pool integrado y Locales',
-    presets: ['legion_free_pool', 'ollama', 'freellmapi'],
+    title: 'Locales',
+    presets: ['ollama'],
   },
   {
     title: 'Agregadores Cloud',
@@ -75,9 +75,8 @@ const ENDPOINT_GROUPS: Array<{ title: string; presets: EndpointPreset[] }> = [
 ];
 
 const PRESET_BUTTON_LABEL: Record<EndpointPreset, string> = {
-  legion_free_pool: 'FreeLLMAPI Integrado (Legion)',
   ollama: 'Ollama Local',
-  freellmapi: 'FreeLLMAPI Externo (:3001)',
+  freellmapi: 'FreeLLMAPI (integrado)',
   openrouter: 'OpenRouter',
   ollama_cloud: 'Ollama Cloud',
   kilocode: 'Kilo Code',
@@ -112,8 +111,8 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
   const [oauthLaunched, setOauthLaunched] = useState(false);
 
   const [endpointPreset, setEndpointPreset] =
-    useState<EndpointPreset>('legion_free_pool');
-  const [baseUrl, setBaseUrl] = useState(ENDPOINT_PRESETS.legion_free_pool.baseUrl);
+    useState<EndpointPreset>('openrouter');
+  const [baseUrl, setBaseUrl] = useState(ENDPOINT_PRESETS.openrouter.baseUrl);
   const [apiKey, setApiKey] = useState('');
   const [discovering, setDiscovering] = useState(false);
   const [discovered, setDiscovered] = useState<CliModelOption[]>([]);

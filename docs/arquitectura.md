@@ -7,8 +7,9 @@ Principio: Legion expone todo lo que ofrece el CLI elegido (comandos, permisos, 
 Documentos relacionados:
 
 - [permisos-en-vivo.md](permisos-en-vivo.md): cómo cada CLI pide permiso y cómo Legion lo muestra.
-- [modelos-gratis.md](modelos-gratis.md): agregadores, catálogo de modelos gratis, pool y proxy de cuentas.
-- [freellmapi.md](freellmapi.md): el FreeLLMAPI que Legion trae adentro.
+- [modelos-gratis.md](modelos-gratis.md): agregadores, catálogo de modelos gratis y proxy de cuentas.
+- [freellmapi.md](freellmapi.md): el FreeLLMAPI que Legion trae adentro ("Modelos gratis").
+- [instalador.md](instalador.md): cómo se arma el instalador de Windows.
 - [`AGENTS.md`](../AGENTS.md): reglas de ingeniería que no se negocian.
 
 ## 1. Piezas
@@ -17,7 +18,7 @@ Documentos relacionados:
 flowchart LR
   subgraph Desktop["apps/desktop (Electron)"]
     Main["main/index.ts<br/>arranca el daemon si /api/health no responde"]
-    UI["renderer (React + Zustand)<br/>SessionChat · Sidebar · AddAgentModal<br/>FreePoolPanel · FreeLlmApiCard"]
+    UI["renderer (React + Zustand)<br/>SessionChat · Sidebar · AddAgentModal<br/>FreeLlmApiCard (panel Modelos gratis)"]
   end
 
   subgraph Core["packages/core (daemon Node, 127.0.0.1:4780)"]
@@ -25,7 +26,7 @@ flowchart LR
     Sessions["services/session-service.ts<br/>cola por sesión, handoff de contexto"]
     Prompt["services/prompt-builder.ts<br/>contexto en texto plano, igual para todos los CLIs"]
     Adapters["adapters/<br/>claude · antigravity · codex · opencode · mock"]
-    Router["services/free-router-service.ts<br/>pool /v1 + proxy de cuentas /v1/accounts/:id"]
+    Router["services/account-proxy.ts<br/>proxy de cuentas /v1/accounts/:id"]
     Catalog["services/model-catalog.ts<br/>gratis / herramientas / disponibles"]
     FLA["services/freellmapi-service.ts<br/>proceso hijo FreeLLMAPI"]
     DB[("SQLite (node:sqlite)<br/>legion.db")]
@@ -42,7 +43,7 @@ flowchart LR
   Vendor["vendor/freellmapi/server.mjs<br/>FreeLLMAPI empaquetado"]
   Providers["Servicios de modelos<br/>OpenRouter · Groq · Google · Kilo · OVH…"]
 
-  Main -- "spawn node dist/cli.js" --> Core
+  Main -- "spawn Legion.exe core/cli.mjs<br/>(ELECTRON_RUN_AS_NODE)" --> Core
   UI -- "HTTP /api/*" --> HTTP
   HTTP -- "WS: message:*, session:*, agent:*" --> UI
   HTTP --> Sessions --> Prompt
@@ -53,7 +54,7 @@ flowchart LR
   Router -- "clave única" --> Vendor
   FLA -- "spawn, FREEAPI_CONFIG_JSON" --> Vendor
   Vendor --> Providers
-  Sessions & Router & FLA --> DB
+  Sessions & FLA --> DB
   DB --- Box
 ```
 
@@ -75,7 +76,6 @@ erDiagram
   chat_sessions ||--o{ chat_messages : "tiene"
   chat_sessions ||--o{ cli_sessions : "id del CLI por cuenta"
   agents ||--o{ cli_sessions : ""
-  agents |o--o{ router_providers : "modelos del pool (agent_id)"
 
   workspaces {
     text id PK
@@ -112,16 +112,9 @@ erDiagram
     text role "user | assistant | system"
     text approval "JSON: pedido de permiso, plan o pregunta"
   }
-  router_providers {
-    text id PK
-    text agent_id "cuenta de la que sale"
-    text model
-    int priority
-    text cooldown_until
-  }
 ```
 
-`agents` es la tabla de **cuentas**; el nombre viene de una versión anterior. La versión de esquema está en `PRAGMA user_version` (hoy 8). Las migraciones que mueven datos corren dentro de `BEGIN IMMEDIATE … COMMIT` (AGENTS.md §1).
+`agents` es la tabla de **cuentas**; el nombre viene de una versión anterior. La versión de esquema está en `PRAGMA user_version` (hoy 9). Las migraciones que mueven datos corren dentro de `BEGIN IMMEDIATE … COMMIT` (AGENTS.md §1).
 
 FreeLLMAPI tiene su propia base, aparte: `<dataDir>/freellmapi/freeapi.db`.
 
@@ -170,7 +163,7 @@ sequenceDiagram
 
 Las diferencias entre CLIs viven solo en `src/adapters/`. `prompt-builder.ts` no sabe qué CLI corre (AGENTS.md §3).
 
-## 5. Cuentas de agregador, pool y FreeLLMAPI
+## 5. Cuentas de agregador y FreeLLMAPI
 
 Una cuenta "Agregador o API" (OpenRouter, Groq, Kilo, Ollama…) corre con **opencode** por debajo. opencode no recibe la URL del servicio sino la del **proxy de cuentas** de Legion, junto con una clave efímera generada al arrancar el daemon. La clave real nunca sale del daemon.
 
@@ -179,7 +172,6 @@ flowchart TB
   OC["opencode acp<br/>(baseURL = 127.0.0.1:4780/v1/accounts/:id,<br/>apiKey = clave efímera)"]
   subgraph Daemon["daemon de Legion"]
     PX["Proxy de cuentas<br/>proxyAccountChat()"]
-    POOL["Pool 'Modelos gratis'<br/>/v1/chat/completions"]
     RES["resolveEndpoint(cuenta)"]
     ERR["finalError(): 400 que opencode no reintenta<br/>+ takeError() para el chat"]
   end
@@ -187,23 +179,19 @@ flowchart TB
   SVC["Servicio de la cuenta<br/>(OpenRouter, Groq…)"]
 
   OC --> PX
-  OC -- "cuenta Modelos gratis" --> POOL
   PX --> RES
   RES -- "cuenta Gratis (FreeLLMAPI)" --> FLA
   RES -- "otras cuentas" --> SVC
-  POOL -- "por prioridad, con pausa" --> SVC
   PX -- "429 / 5xx / 401 / 403 / red" --> ERR
-  POOL -- "ninguno respondió / todos en pausa" --> ERR
 ```
 
 - **Por qué el proxy:** opencode reintenta para siempre un 429/5xx y cualquier texto con "rate limit", "too many requests" u "overloaded". Sin el proxy, un modelo gratis saturado colgaba el turno sin aviso. Ahora el turno corta en unos segundos y el chat explica el motivo.
-- **Modelos gratis (pool):** reparte entre modelos elegidos a mano, pone en pausa los que fallan y pasa al siguiente. Ver [modelos-gratis.md](modelos-gratis.md).
-- **FreeLLMAPI:** junta las capas gratis de las cuentas y de proveedores sin clave en un solo `auto`, y lleva la cuenta del uso de cada clave. Ver [freellmapi.md](freellmapi.md).
+- **FreeLLMAPI ("Modelos gratis"):** junta las capas gratis de las cuentas en un solo `auto` y lleva la cuenta del uso de cada clave. Los proveedores sin clave (ven los prompts) son opcionales y vienen apagados. Reemplazó al pool de versiones anteriores (migración v9). Ver [freellmapi.md](freellmapi.md).
 
 ## 6. Seguridad
 
 - El daemon y FreeLLMAPI escuchan solo en `127.0.0.1`.
-- **Claves de cuentas y del pool:** cifradas con `SecretBox` (AES-256-GCM, `<dataDir>/.legion.key`). La API devuelve solo `hasApiKey`.
+- **Claves de las cuentas:** cifradas con `SecretBox` (AES-256-GCM, `<dataDir>/.legion.key`). La API devuelve solo `hasApiKey`.
 - **Secretos de FreeLLMAPI** (su clave de cifrado, la contraseña de su panel, las claves que ya se le pasaron): cifrados con la misma `SecretBox`, en `<dataDir>/freellmapi/*.enc`.
 - **Proxy de cuentas:** exige la clave efímera del daemon. Un navegador no puede mandar `Authorization` (CORS lo bloquea), así que una página web no puede usar las claves.
 - **Sin OAuth falso ni clientes no documentados:** todo pasa por los CLIs oficiales (AGENTS.md §6).
@@ -217,12 +205,13 @@ sequenceDiagram
   participant F as FreeLLMAPI
   E->>D: GET /api/health
   alt no responde
-    E->>D: spawn node packages/core/dist/cli.js (LEGION_PORT=4780)
+    E->>D: spawn Legion.exe resources/core/cli.mjs (ELECTRON_RUN_AS_NODE=1)<br/>en desarrollo: packages/core/dist/cli.js
   end
   D->>D: openDatabase (migraciones), SecretBox, encryptPlainApiKeys
   D->>D: HTTP + WS en 127.0.0.1:4780, siembra cuentas si no hay
-  D->>F: spawn vendor/freellmapi/server.mjs (en segundo plano)
+  D->>F: spawn freellmapi/server.mjs con el mismo Node (en segundo plano)
   F-->>D: base creada, clave única en settings, /v1/models responde
+  D->>F: proveedores sin clave según el usuario (API del panel)
   D->>D: crea la cuenta "Gratis (FreeLLMAPI)" si falta
 ```
 
@@ -233,6 +222,7 @@ Variables útiles:
 | `LEGION_PORT`, `LEGION_HOST` | Puerto y host del daemon. Para probar sin tocar el Legion real: `LEGION_PORT=4781`. |
 | `LEGION_DATA_DIR` | Carpeta de datos (por defecto `%APPDATA%\Legion`). |
 | `LEGION_FREELLMAPI=0` | No arrancar FreeLLMAPI (los tests lo usan). |
+| `LEGION_FREELLMAPI_PATH` | Dónde está `server.mjs` (la app instalada lo pone en `resources/freellmapi`). |
 
 ## 8. Mapa del código
 

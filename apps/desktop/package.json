@@ -7,25 +7,26 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@legion/shared": "workspace:*",
-    "lucide-react": "^1.88.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "zustand": "^5.1.0"
+    "typecheck": "tsc --noEmit",
+    "dist": "electron-vite build && electron-builder --win --publish never"
   },
   "devDependencies": {
+    "@legion/shared": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.13.10",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^6.0.0",
     "electron": "^45.6.1",
+    "electron-builder": "26.18.0",
     "electron-vite": "^6.0.0",
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.8.2",
-    "vite": "^8.4.1"
-  }
+    "vite": "^8.4.1",
+    "zustand": "^5.1.0"
+  },
+  "description": "Legion: cambiá de cuenta entre CLIs de IA sin perder la conversación"
 }
