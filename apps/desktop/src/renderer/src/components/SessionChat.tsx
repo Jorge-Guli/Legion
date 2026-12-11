@@ -180,7 +180,7 @@ function accountKind(a: AgentProfile): string {
   return PROVIDER_LABEL[a.provider];
 }
 
-export function SessionChat({ poolOpen = false, onTogglePool }: { poolOpen?: boolean; onTogglePool?: () => void } = {}) {
+export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => void } = {}) {
   const workspaces = useLegionStore((s) => s.workspaces);
   const activeWorkspaceId = useLegionStore((s) => s.activeWorkspaceId);
   const agents = useLegionStore((s) => s.agents);
@@ -358,14 +358,12 @@ export function SessionChat({ poolOpen = false, onTogglePool }: { poolOpen?: boo
             {wsConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
             {wsConnected ? 'En vivo' : 'Desconectado'}
           </span>
-          {onTogglePool && (
+          {onOpenFreeModels && (
             <button
               type="button"
-              onClick={onTogglePool}
+              onClick={onOpenFreeModels}
               title="Modelos gratis: el FreeLLMAPI integrado junta las capas gratis de tus cuentas"
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] ${
-                poolOpen ? 'border-emerald-500/50 bg-emerald-900/30 text-emerald-200' : 'border-zinc-700 text-zinc-300 hover:text-zinc-100'
-              }`}
+              className="inline-flex items-center gap-1 rounded-full border border-zinc-700 px-2.5 py-0.5 text-[11px] text-zinc-300 hover:text-zinc-100"
             >
               <Gift className="h-3 w-3" /> Modelos gratis
             </button>

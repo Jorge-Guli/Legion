@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AgentProfile } from '@legion/shared';
 import { AlertTriangle, X } from 'lucide-react';
 import { AddAgentModal } from './components/AddAgentModal';
-import { FreeLlmApiCard } from './components/FreeLlmApiCard';
+import { FreeLlmApiModal } from './components/FreeLlmApiModal';
 import { SessionChat } from './components/SessionChat';
 import { Sidebar } from './components/Sidebar';
 import { SHOW_LOCAL_ROUTERS } from './lib/features';
@@ -15,7 +15,8 @@ export function App() {
 
   const [isAddAgentOpen, setIsAddAgentOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentProfile | null>(null);
-  const [poolOpen, setPoolOpen] = useState(false);
+  const [freeModelsOpen, setFreeModelsOpen] = useState(false);
+  const openFreeModels = SHOW_LOCAL_ROUTERS ? () => setFreeModelsOpen(true) : undefined;
 
   useEffect(() => {
     void init();
@@ -53,18 +54,13 @@ export function App() {
             setEditingAgent(a);
             setIsAddAgentOpen(true);
           }}
-          onOpenFreeModels={SHOW_LOCAL_ROUTERS ? () => setPoolOpen(true) : undefined}
+          onOpenFreeModels={openFreeModels}
         />
 
         <main className="flex min-w-0 flex-1 flex-col bg-zinc-950">
-          <SessionChat poolOpen={poolOpen} onTogglePool={SHOW_LOCAL_ROUTERS ? () => setPoolOpen((v) => !v) : undefined} />
+          <SessionChat onOpenFreeModels={openFreeModels} />
         </main>
 
-        {SHOW_LOCAL_ROUTERS && poolOpen && (
-          <aside className="flex w-80 shrink-0 flex-col border-l border-zinc-800/80 bg-zinc-900/40 xl:w-[420px]">
-            <FreeLlmApiCard />
-          </aside>
-        )}
       </div>
 
       <AddAgentModal
@@ -75,6 +71,7 @@ export function App() {
           setEditingAgent(null);
         }}
       />
+      <FreeLlmApiModal isOpen={freeModelsOpen} onClose={() => setFreeModelsOpen(false)} />
     </div>
   );
 }

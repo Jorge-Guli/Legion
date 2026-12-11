@@ -1,5 +1,7 @@
 /** URL y clave actuales de una conexión (cuenta). null si ya no existe o no tiene endpoint. */
-export type AgentEndpointResolver = (agentId: string) => { baseUrl: string; apiKey: string | null } | null;
+export type AgentEndpointResolver = (
+  agentId: string
+) => { baseUrl: string; apiKey: string | null; /** Es el FreeLLMAPI integrado (ya probó todos sus proveedores). */ freeLlmApi?: boolean } | null;
 
 /**
  * Error que corta el turno. opencode reintenta para siempre un 429/5xx y cualquier texto con
@@ -39,6 +41,26 @@ function freeLlmApiPause(text: string): string | null {
   );
 }
 
+/** Mensaje de error que trae el cuerpo de un servicio compatible con OpenAI (`error.message`), recortado. */
+function upstreamMessage(text: string): string | null {
+  try {
+    const parsed = JSON.parse(text) as { error?: { message?: unknown } | string; message?: unknown };
+    const raw =
+      typeof parsed.error === 'string'
+        ? parsed.error
+        : typeof parsed.error?.message === 'string'
+          ? parsed.error.message
+          : typeof parsed.message === 'string'
+            ? parsed.message
+            : null;
+    if (!raw) return null;
+    const oneLine = raw.replace(/\s+/g, ' ').trim();
+    return oneLine.length > 200 ? `${oneLine.slice(0, 200)}…` : oneLine;
+  } catch {
+    return null;
+  }
+}
+
 function passThrough(res: Response): Response {
   const headers = new Headers();
   const contentType = res.headers.get('content-type');
@@ -76,7 +98,7 @@ export class AccountProxy {
    */
   async proxyAccountChat(agentId: string, label: string, body: Record<string, unknown>): Promise<Response> {
     const endpoint = this.resolveAgent(agentId);
-    if (!endpoint) return this.fail(agentId, `${label} no está disponible ahora: la cuenta no tiene URL o, si es la de FreeLLMAPI, todavía está arrancando o falló (mirá el panel Gratis).`);
+    if (!endpoint) return this.fail(agentId, `${label} no está disponible ahora: la cuenta no tiene URL o, si es la de FreeLLMAPI, todavía está arrancando o falló (abrí la cuenta Gratis con el lápiz).`);
     const model = typeof body.model === 'string' ? body.model : '?';
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
@@ -95,9 +117,19 @@ export class AccountProxy {
     if (res.ok) return passThrough(res);
     const status = res.status;
     if (status === 429 || status >= 500 || status === 401 || status === 403) {
-      const detail = status === 429 ? freeLlmApiPause(await res.text().catch(() => '')) : null;
-      if (detail === null) await res.body?.cancel().catch(() => {});
+      const text = await res.text().catch(() => '');
+      const detail = status === 429 ? freeLlmApiPause(text) : null;
       if (detail) return this.fail(agentId, `${label}: ${detail}`);
+      if (endpoint.freeLlmApi && status >= 500) {
+        // FreeLLMAPI ya probó todos sus proveedores: reintentar no sirve de mucho.
+        const why = upstreamMessage(text);
+        return this.fail(
+          agentId,
+          `${label}: ningún proveedor gratis pudo responder (HTTP ${status}${why ? `: ${why}` : ''}). ` +
+            'Los proveedores sin clave suelen estar saturados o ser lentos con los pedidos largos de los CLIs. ' +
+            'Sumá una cuenta con clave gratis (Groq, Google AI Studio, OpenRouter, Cerebras…): le llega sola a FreeLLMAPI.'
+        );
+      }
       const hint =
         status === 429
           ? ' Elegí otro modelo, esperá un rato o usá la cuenta "Gratis (FreeLLMAPI)", que pasa sola a otro proveedor.'

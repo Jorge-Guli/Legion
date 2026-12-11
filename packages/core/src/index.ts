@@ -61,7 +61,10 @@ export async function startLegionCore(options: StartLegionCoreOptions = {}) {
   const resolveEndpoint: AgentEndpointResolver = (agentId) => {
     const agent = repo.getAgent(agentId);
     if (!agent?.baseUrl) return null;
-    if (isFreeLlmApiAccount(agent)) return freellmapi.endpoint();
+    if (isFreeLlmApiAccount(agent)) {
+      const endpoint = freellmapi.endpoint();
+      return endpoint ? { ...endpoint, freeLlmApi: true } : null;
+    }
     return { baseUrl: agent.baseUrl, apiKey: repo.getAgentApiKey(agentId) };
   };
   const accountProxy = new AccountProxy(resolveEndpoint);

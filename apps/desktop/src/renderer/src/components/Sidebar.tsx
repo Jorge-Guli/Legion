@@ -11,7 +11,6 @@ import {
   GitBranch,
   Loader2,
   Pencil,
-  Settings2,
   RefreshCw,
   Shield,
   Terminal,
@@ -26,7 +25,7 @@ import { SHOW_LOCAL_ROUTERS, isVisibleAgent } from '../lib/features';
 interface SidebarProps {
   onOpenAddAgent: () => void;
   onOpenEditAgent: (agent: AgentProfile) => void;
-  /** Abre el panel Modelos gratis (la cuenta de FreeLLMAPI se configura ahí). */
+  /** Abre el modal de la cuenta Gratis (FreeLLMAPI), que no se edita con el modal de cuentas. */
   onOpenFreeModels?: () => void;
 }
 
@@ -435,10 +434,11 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenFreeModels }: S
                             <button
                               type="button"
                               onClick={onOpenFreeModels}
-                              title="Configurar en el panel Modelos gratis"
+                              title="Configurar la cuenta Gratis"
+                              aria-label="Configurar la cuenta Gratis"
                               className="rounded border border-zinc-700/80 bg-zinc-950 p-1 text-zinc-300 transition hover:bg-zinc-800"
                             >
-                              <Settings2 className="h-3 w-3" />
+                              <Pencil className="h-3 w-3" />
                             </button>
                           )}
                         </>

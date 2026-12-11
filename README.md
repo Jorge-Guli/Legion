@@ -38,7 +38,7 @@ Legion los detecta solo (en el `PATH` y en las rutas estándar de Windows).
 2. **Agregá una cuenta**: un perfil de Claude Code o Codex, Antigravity, o una cuenta de API con su clave.
 3. **Abrí una sesión**, elegí cuenta, modelo y permisos, y escribí.
 
-Para modelos gratis no hay nada que configurar adentro de FreeLLMAPI: sumá cuentas de agregador con su clave (le llegan solas) y usá la cuenta **Gratis (FreeLLMAPI)** con `auto`. Los proveedores que no piden clave (AI Horde, OVH, Kilo…) son opcionales y vienen apagados, porque ven tus prompts; se prenden desde el panel **Modelos gratis**.
+Para modelos gratis no hay nada que configurar adentro de FreeLLMAPI: sumá cuentas de agregador con su clave (le llegan solas) y usá la cuenta **Gratis (FreeLLMAPI)** con `auto`. Los proveedores que no piden clave (AI Horde, OVH, Kilo…) son opcionales y vienen apagados, porque ven tus prompts; se prenden con el lápiz de la cuenta Gratis (o el botón **Modelos gratis** del chat).
 
 ---
 

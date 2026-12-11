@@ -18,7 +18,7 @@ Documentos relacionados:
 flowchart LR
   subgraph Desktop["apps/desktop (Electron)"]
     Main["main/index.ts<br/>arranca el daemon si /api/health no responde"]
-    UI["renderer (React + Zustand)<br/>SessionChat · Sidebar · AddAgentModal<br/>FreeLlmApiCard (panel Modelos gratis)"]
+    UI["renderer (React + Zustand)<br/>SessionChat · Sidebar · AddAgentModal<br/>FreeLlmApiModal (cuenta Gratis)"]
   end
 
   subgraph Core["packages/core (daemon Node, 127.0.0.1:4780)"]
