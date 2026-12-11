@@ -20,7 +20,7 @@ import { detectInstalledClis, listAllCliModels, listCliModels } from '../adapter
 import { listEndpointModels } from '../services/model-catalog.js';
 import type { LegionRepository } from '../db/repositories.js';
 import type { AccountProxy, AgentEndpointResolver } from '../services/account-proxy.js';
-import type { FreeLlmApiService } from '../services/freellmapi-service.js';
+import { isFreeLlmApiAccount, type FreeLlmApiService } from '../services/freellmapi-service.js';
 import { AccountInfoService } from '../services/account-info-service.js';
 import { SkillsService } from '../services/skills-service.js';
 import type { SessionService } from '../services/session-service.js';
@@ -156,8 +156,24 @@ export function createLegionHttpApp(
     return c.json({ agent }, 201);
   });
 
+  // La cuenta de FreeLLMAPI viene con Legion: se le puede cambiar el modelo, pero no borrarla, renombrarla ni
+  // apuntarla a otro lado (su URL y su clave las pone el daemon).
+  const BUILT_IN_ACCOUNT = 'La cuenta Gratis (FreeLLMAPI) viene con Legion: no se puede borrar ni renombrar.';
+
   app.patch('/api/agents/:id', async (c) => {
     const body = UpdateAgentSchema.parse(await c.req.json());
+    const existing = repo.getAgent(c.req.param('id'));
+    if (
+      existing &&
+      isFreeLlmApiAccount(existing) &&
+      ((body.name !== undefined && body.name !== existing.name) ||
+        (body.endpointPreset !== undefined && body.endpointPreset !== existing.endpointPreset) ||
+        (body.baseUrl !== undefined && body.baseUrl !== existing.baseUrl) ||
+        Boolean(body.apiKey) ||
+        (body.configDir !== undefined && body.configDir !== existing.configDir))
+    ) {
+      return c.json({ error: BUILT_IN_ACCOUNT }, 400);
+    }
     const agent = repo.updateAgent(c.req.param('id'), body);
     if (!agent) return c.json({ error: 'Agent not found' }, 404);
     accountInfo.invalidate(agent.id);
@@ -169,7 +185,9 @@ export function createLegionHttpApp(
   });
 
   app.delete('/api/agents/:id', (c) => {
-    const hadEndpoint = Boolean(repo.getAgent(c.req.param('id'))?.endpointPreset);
+    const existing = repo.getAgent(c.req.param('id'));
+    if (existing && isFreeLlmApiAccount(existing)) return c.json({ error: BUILT_IN_ACCOUNT }, 400);
+    const hadEndpoint = Boolean(existing?.endpointPreset);
     const deleted = repo.deleteAgent(c.req.param('id'));
     if (deleted && hadEndpoint) freellmapi?.scheduleSync();
     return deleted ? c.json({ deleted: true }) : c.json({ error: 'Agent not found' }, 404);

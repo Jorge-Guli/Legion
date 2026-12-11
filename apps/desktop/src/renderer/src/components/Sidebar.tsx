@@ -11,6 +11,7 @@ import {
   GitBranch,
   Loader2,
   Pencil,
+  Settings2,
   RefreshCw,
   Shield,
   Terminal,
@@ -25,6 +26,8 @@ import { SHOW_LOCAL_ROUTERS, isVisibleAgent } from '../lib/features';
 interface SidebarProps {
   onOpenAddAgent: () => void;
   onOpenEditAgent: (agent: AgentProfile) => void;
+  /** Abre el panel Modelos gratis (la cuenta de FreeLLMAPI se configura ahí). */
+  onOpenFreeModels?: () => void;
 }
 
 const STATUS_DOT_CLASS: Record<AgentStatus, string> = {
@@ -73,7 +76,7 @@ function formatAgentProvider(agent: AgentProfile): string {
   return PROVIDER_LABEL[agent.provider];
 }
 
-export function Sidebar({ onOpenAddAgent, onOpenEditAgent }: SidebarProps) {
+export function Sidebar({ onOpenAddAgent, onOpenEditAgent, onOpenFreeModels }: SidebarProps) {
   const workspaces = useLegionStore((s) => s.workspaces);
   const activeWorkspaceId = useLegionStore((s) => s.activeWorkspaceId);
   const allAgents = useLegionStore((s) => s.agents);
@@ -173,7 +176,7 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent }: SidebarProps) {
   return (
     <aside className="flex w-72 shrink-0 flex-col border-r border-zinc-800/80 bg-zinc-950 lg:w-80">
       {/* Brand Header */}
-      <div className="flex shrink-0 items-center justify-between border-b border-zinc-800/80 px-4 py-3">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-zinc-800/80 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <div className="flex h-7 w-7 items-center justify-center rounded-md border border-indigo-500/40 bg-indigo-500/15 text-indigo-300">
             <Shield className="h-4 w-4" />
@@ -184,7 +187,8 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent }: SidebarProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5" title="CLIs locales detectados">
+        {/* CLIs detectados: bajan de línea si no entran (pueden ser varios). */}
+        <div className="flex flex-wrap items-center gap-1.5" title="CLIs locales detectados">
           {clis.filter((cli) => SHOW_LOCAL_ROUTERS || cli.provider !== 'opencode').map((cli) => (
             <span
               key={cli.provider}
@@ -398,6 +402,8 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent }: SidebarProps) {
           <div className="space-y-2">
             {agents.map((agent) => {
               const isBusy = busyId === agent.id;
+              // La cuenta de FreeLLMAPI viene con Legion: no se borra ni se renombra, se configura en Modelos gratis.
+              const builtIn = agent.endpointPreset === 'freellmapi';
 
               return (
                 <div
@@ -417,7 +423,26 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent }: SidebarProps) {
 
                     <div className="flex shrink-0 items-center gap-1">
                       {/* Renombrar / eliminar la cuenta (el login se gestiona en la consola del CLI) */}
-                      {(
+                      {builtIn ? (
+                        <>
+                          <span
+                            title="Viene con Legion: no se puede borrar ni renombrar"
+                            className="rounded-full border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-medium text-violet-300"
+                          >
+                            Integrada
+                          </span>
+                          {onOpenFreeModels && (
+                            <button
+                              type="button"
+                              onClick={onOpenFreeModels}
+                              title="Configurar en el panel Modelos gratis"
+                              className="rounded border border-zinc-700/80 bg-zinc-950 p-1 text-zinc-300 transition hover:bg-zinc-800"
+                            >
+                              <Settings2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </>
+                      ) : (
                         <>
                           <button
                             type="button"
@@ -449,7 +474,14 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent }: SidebarProps) {
                     <span className="text-zinc-500">{STATUS_LABEL[agent.status]}</span>
                   </div>
 
-                  <AccountInfoBlock agent={agent} />
+                  {builtIn ? (
+                    <p className="mt-1.5 text-[10px] leading-relaxed text-zinc-500">
+                      Junta las capas gratis de tus cuentas de agregador. No hay que configurarla: sumá cuentas con
+                      clave (OpenRouter, Groq…) y usala con el modelo <code className="text-zinc-400">auto</code>.
+                    </p>
+                  ) : (
+                    <AccountInfoBlock agent={agent} />
+                  )}
 
                   {agent.configDir && (
                     <p
@@ -460,7 +492,7 @@ export function Sidebar({ onOpenAddAgent, onOpenEditAgent }: SidebarProps) {
                     </p>
                   )}
 
-                  {agent.baseUrl && (
+                  {agent.baseUrl && !builtIn && (
                     <p
                       title={agent.baseUrl}
                       className="mt-1 truncate font-mono text-[10px] text-zinc-500"

@@ -53,6 +53,7 @@ export function App() {
             setEditingAgent(a);
             setIsAddAgentOpen(true);
           }}
+          onOpenFreeModels={SHOW_LOCAL_ROUTERS ? () => setPoolOpen(true) : undefined}
         />
 
         <main className="flex min-w-0 flex-1 flex-col bg-zinc-950">

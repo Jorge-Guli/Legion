@@ -81,6 +81,62 @@ describe('HTTP API Server', () => {
     }
   });
 
+  it('does not let the built-in FreeLLMAPI account be deleted or renamed', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'legion-api-data-'));
+    tempDirs.push(dataDir);
+    const mock = new MockAdapter();
+    const core = await startLegionCore({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: ':memory:',
+      dataDir,
+      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
+    });
+    try {
+      const base = `http://127.0.0.1:${core.port}`;
+      const json = { 'Content-Type': 'application/json' };
+      const created = await fetchJson<{ agent: AgentProfile }>(`${base}/api/agents`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({
+          name: 'Gratis (FreeLLMAPI)',
+          provider: 'opencode',
+          endpointPreset: 'freellmapi',
+          baseUrl: 'http://127.0.0.1/v1',
+          model: 'auto',
+        }),
+      });
+      const id = created.agent.id;
+
+      const del = await fetch(`${base}/api/agents/${id}`, { method: 'DELETE' });
+      expect(del.status).toBe(400);
+      const rename = await fetch(`${base}/api/agents/${id}`, {
+        method: 'PATCH',
+        headers: json,
+        body: JSON.stringify({ name: 'Otra' }),
+      });
+      expect(rename.status).toBe(400);
+      const repoint = await fetch(`${base}/api/agents/${id}`, {
+        method: 'PATCH',
+        headers: json,
+        body: JSON.stringify({ endpointPreset: 'openrouter' }),
+      });
+      expect(repoint.status).toBe(400);
+
+      // Cambiar el modelo (o guardar el mismo nombre) sí se puede.
+      const model = await fetch(`${base}/api/agents/${id}`, {
+        method: 'PATCH',
+        headers: json,
+        body: JSON.stringify({ name: 'Gratis (FreeLLMAPI)', model: 'auto' }),
+      });
+      expect(model.status).toBe(200);
+      const agents = await fetchJson<{ agents: AgentProfile[] }>(`${base}/api/agents`);
+      expect(agents.agents.find((a) => a.id === id)?.name).toBe('Gratis (FreeLLMAPI)');
+    } finally {
+      await core.close();
+    }
+  });
+
   it('migrates legacy v0.1 agents table idempotently, hides raw apiKey, and discovers models via POST /api/providers/models', async () => {
     const dbDir = mkdtempSync(join(tmpdir(), 'legion-mig-db-'));
     const dataDir = mkdtempSync(join(tmpdir(), 'legion-mig-data-'));
