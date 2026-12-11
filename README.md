@@ -19,7 +19,7 @@ Legion no reemplaza a los CLIs: los agentes, tools, subagentes y comandos los po
 
 ## Instalar
 
-Bajá `Legion-Setup-<versión>.exe` de [Releases](https://github.com/Jorge-Guli/Legion/releases/latest) y ejecutalo. Todavía no está firmado: Windows SmartScreen avisa (*Más información → Ejecutar de todas formas*). Trae la interfaz, el daemon local y FreeLLMAPI; no hace falta Node instalado. Los datos quedan en `%APPDATA%\Legion` y se conservan al desinstalar.
+Bajá `Legion-Setup-<versión>.exe` de [Releases](https://github.com/Jorge-Guli/Legion/releases) y ejecutalo. Todavía no está firmado: Windows SmartScreen avisa (*Más información → Ejecutar de todas formas*). Trae la interfaz, el daemon local y FreeLLMAPI; no hace falta Node instalado. Los datos quedan en `%APPDATA%\Legion` y se conservan al desinstalar.
 
 Necesitás al menos uno de los CLIs oficiales, instalado y con sesión iniciada:
 
