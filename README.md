@@ -1,130 +1,94 @@
 # Legion
 
-**Legion** guarda tus cuentas de IA conectadas (Claude Code, Antigravity, OpenCode y lo que venga) y tus conversaciones por proyecto. En cada sesión elegís la cuenta y el modelo, y los podés cambiar cuando quieras: la cuenta nueva recibe lo que no vio de la conversación y sigue donde quedó, sin copiar y pegar resúmenes. Los agentes, tools y subagentes los maneja cada CLI; Legion no los reemplaza.
+**Legion** es una app de escritorio para Windows que junta tus cuentas de IA (Claude Code, Codex, Antigravity, OpenCode) y tus conversaciones por proyecto. En cada sesión elegís la cuenta y el modelo, y los cambiás cuando quieras: si una cuenta se queda sin cupo, pasás a otra y la conversación sigue donde quedó, sin copiar y pegar resúmenes.
+
+Legion no reemplaza a los CLIs: los agentes, tools, subagentes y comandos los pone cada CLI oficial, y Legion los expone tal cual.
 
 ---
 
-## Filosofía ToS-Safe
+## Qué hace
 
-Legion **no** utiliza proxies OAuth no oficiales, extracción de tokens ni ingeniería inversa de APIs privadas.
-
-- Envuelve únicamente los **CLIs oficiales** instalados localmente (`agy`, `claude`, `opencode`) mediante `child_process.spawn`.
-- Para múltiples cuentas de Claude Code, aísla cada perfil usando exclusivamente la variable de entorno oficial `CLAUDE_CONFIG_DIR` (por ejemplo, `~/.claude`, `~/.claude-cuenta2`).
-- Para LLMs locales y agregadores OpenAI-compatibles, utiliza **OpenCode embebido** como motor invisible: inyecta la configuración por proceso en memoria vía `OPENCODE_CONFIG_CONTENT` (sin modificar `~/.config/opencode/`) y nunca expone claves privadas en las respuestas del API (`AgentProfile` solo expone `hasApiKey: boolean`).
-- Las claves de las cuentas se almacenan cifradas localmente con **AES-256-GCM** (`SecretBox` en `packages/core/src/security/crypto.ts`).
-- Cada turno corre en el CLI oficial como proceso nativo, con visibilidad de estado, errores y límites de cuota (`rate_limited`).
-
----
-
-## Requisitos
-
-- **Node.js `>= 22.5.0`**: requerido por el módulo nativo `node:sqlite` (`DatabaseSync`), eliminando la necesidad de compilar addons C++ como `better-sqlite3` o usar `node-gyp`.
-- **pnpm `>= 9.0.0`**: gestor de paquetes del monorepo (`pnpm-workspace.yaml`).
-- **CLIs oficiales instalados** (al menos uno, detectados automáticamente en `PATH` o rutas estándar de Windows):
-  - `agy` — Antigravity CLI (`%LOCALAPPDATA%\agy\bin\agy.exe` como respaldo en Windows).
-  - `claude` — Claude Code CLI (`%USERPROFILE%\.local\bin\claude.exe` como respaldo en Windows).
-  - `opencode` — OpenCode CLI (`opencode.exe` / `opencode.cmd` / `opencode.ps1`).
+- **Proyectos y sesiones.** Cada proyecto es una carpeta; cada sesión, una conversación con su historial. Un proyecto puede tener varias sesiones, y sesiones distintas corren en paralelo.
+- **Cambio de cuenta sin perder el hilo.** La cuenta que entra recibe lo que no vio de la conversación (en texto plano, igual para cualquier CLI). Cada cuenta retoma su propia sesión del CLI cuando vuelve.
+- **Varias cuentas del mismo CLI.** Perfiles aislados de Claude Code (`CLAUDE_CONFIG_DIR`) y de Codex (`CODEX_HOME`), con el login y el consumo de cada una a la vista.
+- **Permisos por sesión.** Solo lectura, Puede editar o Sin preguntar, y aprobación en vivo cuando el CLI pide permiso.
+- **Modelos gratis.** Trae [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) adentro: la cuenta **Gratis (FreeLLMAPI)** con el modelo `auto` junta las capas gratis de tus cuentas de agregador (OpenRouter, Groq, Cerebras, Google AI Studio…) y cambia de proveedor antes del límite.
+- **APIs y agregadores.** Cualquier endpoint compatible con OpenAI (OpenRouter, Groq, DeepSeek, Mistral, Ollama local o cloud, `/v1` propio…) corre a través de OpenCode.
 
 ---
 
-## Quickstart
+## Instalar
 
-Ejecutá los siguientes comandos desde la raíz del repositorio (`C:\desarrollo\legion`):
+Ejecutá `Legion-Setup-<versión>.exe` (todavía no hay release publicado: se arma con `pnpm dist`, ver [Desarrollo](#desarrollo)). Trae la interfaz, el daemon local y FreeLLMAPI; no hace falta Node instalado. Los datos quedan en `%APPDATA%\Legion` y se conservan al desinstalar.
 
-> **Nota para Windows PowerShell 5.1:** usá `;` para encadenar comandos en lugar de `&&`.
+Necesitás al menos uno de los CLIs oficiales, instalado y con sesión iniciada:
+
+| CLI | Para qué |
+| --- | --- |
+| `claude` | Claude Code (suscripción de Anthropic) |
+| `codex` | Codex (suscripción de OpenAI) |
+| `agy` | Antigravity (Google) |
+| `opencode` | APIs, agregadores, modelos locales y la cuenta Gratis |
+
+Legion los detecta solo (en el `PATH` y en las rutas estándar de Windows).
+
+### Primeros pasos
+
+1. **Agregá un proyecto** (una carpeta).
+2. **Agregá una cuenta**: un perfil de Claude Code o Codex, Antigravity, o una cuenta de API con su clave.
+3. **Abrí una sesión**, elegí cuenta, modelo y permisos, y escribí.
+
+Para modelos gratis no hay nada que configurar adentro de FreeLLMAPI: sumá cuentas de agregador con su clave (le llegan solas) y usá la cuenta **Gratis (FreeLLMAPI)** con `auto`. Los proveedores que no piden clave (AI Horde, OVH, Kilo…) son opcionales y vienen apagados, porque ven tus prompts; se prenden desde el panel **Modelos gratis**.
+
+---
+
+## Seguridad y términos de uso
+
+- Solo se usan los **CLIs oficiales**, como procesos locales. Nada de proxies OAuth, extracción de tokens ni APIs privadas.
+- Los perfiles se aíslan con las variables oficiales de cada CLI (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
+- La configuración de OpenCode se inyecta por proceso (`OPENCODE_CONFIG_CONTENT`), sin tocar `~/.config/opencode/`.
+- Las claves se guardan cifradas con AES-256-GCM y nunca salen por la API local (solo `hasApiKey`). OpenCode tampoco las ve: pasa por un proxy local con una clave efímera.
+- Todo escucha solo en `127.0.0.1`.
+
+---
+
+## Desarrollo
+
+Requisitos: **Node.js `>= 22.5.0`** (por `node:sqlite`; no se usan addons nativos) y **pnpm `>= 9`**.
+
+> En Windows PowerShell 5.1 encadená comandos con `;`, no con `&&`.
 
 ```powershell
-# 1. Instalar dependencias del monorepo
 pnpm install
-
-# 2. Ejecutar la suite de tests (Vitest en @legion/core)
-pnpm test
-
-# 3. Compilar todos los paquetes (@legion/shared -> @legion/core -> @legion/desktop)
-pnpm build
-
-# 4. Iniciar la aplicación de escritorio Electron (Mission Control)
-pnpm dev
+pnpm test        # Vitest en @legion/core
+pnpm typecheck
+pnpm build       # shared -> core -> desktop
+pnpm dev         # app de escritorio (levanta el daemon si no corre)
+pnpm dev:core    # solo el daemon: HTTP + WebSocket en http://127.0.0.1:4780
+pnpm dist        # instalador: apps/desktop/release/Legion-Setup-<versión>.exe
 ```
 
-Si querés iniciar únicamente el daemon local de `@legion/core` (HTTP + WebSocket en `http://127.0.0.1:4780`):
+Variables del daemon y la app: `LEGION_PORT` (4780), `LEGION_HOST` (127.0.0.1), `LEGION_DATA_DIR` (`%APPDATA%\Legion`). Para probar sin tocar tu instalación: `LEGION_PORT=4781` y `LEGION_DATA_DIR=<carpeta temporal>`.
 
-```powershell
-pnpm dev:core
-```
+### Estructura
 
-Variables de entorno opcionales para el daemon:
-- `LEGION_PORT` (por defecto `4780`)
-- `LEGION_HOST` (por defecto `127.0.0.1`)
-- `LEGION_DATA_DIR` (por defecto `%APPDATA%\Legion` en Windows o `~/.legion` en POSIX; almacena `legion.db`)
+- [`packages/shared`](packages/shared): tipos, esquemas Zod y presets de cuentas y endpoints.
+- [`packages/core`](packages/core): daemon local (Hono + `ws`), SQLite con `node:sqlite`, cifrado, adaptadores de los CLIs (`adapters/`), sesiones y traspaso de contexto (`services/`), proxy de cuentas y FreeLLMAPI integrado.
+- [`apps/desktop`](apps/desktop): Electron + React + Zustand + Tailwind. Habla con el daemon solo por HTTP y WebSocket.
 
----
+Reglas de ingeniería en [AGENTS.md](AGENTS.md).
 
-## Cuentas y sesiones
+### Documentación
 
-- **Cuenta** (`agents`): una conexión a un CLI oficial. Claude Code aísla perfiles con `CLAUDE_CONFIG_DIR`; Antigravity usa `agy`; OpenCode cubre endpoints `/v1` y agregadores. El modelo de la cuenta es solo el valor por defecto.
-- **Proyecto** (`workspaces`): un directorio. El CLI corre ahí.
-- **Sesión** (`chat_sessions`): una conversación del proyecto, con su historial (`chat_messages`) y la cuenta, el modelo y los permisos (`Solo lectura` = `plan`, `Puede editar` = `acceptEdits`) elegidos ahora. Un proyecto puede tener varias sesiones.
-- **Sesión de CLI por cuenta** (`cli_sessions`): dentro de una sesión, cada cuenta que pasó por ella guarda el id de su sesión del CLI (`--resume`, `--conversation`, `-s`). Al volver a esa cuenta, retoma su sesión y recibe solo lo nuevo.
-- **Cambio de cuenta**: la cuenta que entra por primera vez recibe el historial como texto plano (`buildSessionContext` en `prompt-builder.ts`): la última respuesta completa, el objetivo inicial aunque el historial no entre entero, y hasta ~40.000 caracteres. Funciona igual con cualquier CLI o modelo.
-- **Concurrencia**: sesiones distintas (y proyectos distintos) corren en paralelo; dentro de una sesión los turnos van en cola. No se puede borrar una sesión con un turno en curso.
+- [Arquitectura](docs/arquitectura.md): piezas, modelo de datos, un turno, adaptadores, seguridad y arranque.
+- [FreeLLMAPI integrado](docs/freellmapi.md) y [Agregadores y Modelos gratis](docs/modelos-gratis.md).
+- [Instalador de Windows](docs/instalador.md).
+- [Permisos en vivo](docs/permisos-en-vivo.md).
+- [Grafo del código (graphify)](docs/graphify.md).
 
-API principal: `GET/POST /api/workspaces/:id/sessions`, `PATCH/DELETE /api/sessions/:id`, `GET/POST /api/sessions/:id/messages` (el POST acepta `accountId`, `model` y `permissionMode` para cambiar la sesión en el mismo envío), `GET /api/sessions/busy`.
+### Solución de problemas
 
----
-
-## Documentación
-
-- [Arquitectura](docs/arquitectura.md): piezas, modelo de datos, un turno, adaptadores, seguridad y arranque, con diagramas.
-- [FreeLLMAPI integrado](docs/freellmapi.md): capas gratis de muchos servicios en un solo `auto`, manejado por Legion.
-- [Agregadores y Modelos gratis](docs/modelos-gratis.md): catálogo y proxy de cuentas.
-- [Instalador de Windows](docs/instalador.md): `pnpm dist`, qué trae y cómo probarlo.
-- [Permisos en vivo](docs/permisos-en-vivo.md): cómo cada CLI pide permiso.
-- [Grafo del código (graphify)](docs/graphify.md): mapa navegable del código en `graphify-out/`.
-
----
-
-## Instalador
-
-```powershell
-pnpm dist
-```
-
-Arma `apps/desktop/release/Legion-Setup-<versión>.exe` (NSIS, ~117 MB). Trae la interfaz, el daemon y FreeLLMAPI, y los corre con el Node de Electron: no hace falta Node instalado. Los CLIs (claude, agy, codex, opencode) los instala cada usuario. Ver [docs/instalador.md](docs/instalador.md).
-
----
-
-## Agregadores, APIs y Modelos gratis
-
-Además de las suscripciones con OAuth nativo (`agy`, `claude`, `codex`), Legion usa **OpenCode** como motor invisible para agregadores y APIs compatibles con OpenAI. **Modelos gratis** es el [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) que viene adentro:
-
-- **Cuenta "Gratis (FreeLLMAPI)"** con el modelo `auto`: junta las capas gratis de todas tus cuentas de agregador (sus claves le llegan solas) y cambia de proveedor antes del límite.
-- **Proveedores sin clave** (AI Horde, OVH, Kilo…): opcionales y apagados por defecto, porque ven los prompts.
-- **Proxy de cuentas** (`/v1/accounts/:id`): opencode nunca ve la clave real, y un 429/5xx corta el turno con un aviso en vez de dejarlo reintentando para siempre.
-
-Detalle en [docs/freellmapi.md](docs/freellmapi.md) y [docs/modelos-gratis.md](docs/modelos-gratis.md).
-
-### 15 Presets Universales (`ENDPOINT_PRESETS`)
-- **Integrado y locales**: **FreeLLMAPI (`freellmapi`)**, que corre dentro de Legion en un puerto libre, **Ollama Local (`ollama`)** `http://localhost:11434/v1`, **Custom `/v1` (`custom`)** `http://localhost:1234/v1`.
-- **Cloud y agregadores**: **Ollama Cloud (`ollama_cloud`)** `https://ollama.com/v1`, **OpenRouter (`openrouter`)** `https://openrouter.ai/api/v1`, **HuggingFace Router (`huggingface`)** `https://router.huggingface.co/v1`, **Kilo Code Gateway (`kilocode`)** `https://ai-gateway.kilo.ai/api/v1`, **OpenCode Zen (`opencode_zen`)** `https://opencode.ai/zen/v1`, **DeepSeek API (`deepseek`)** `https://api.deepseek.com/v1`, **Groq (`groq`)** `https://api.groq.com/openai/v1`, **Cerebras (`cerebras`)** `https://api.cerebras.ai/v1`, **Google AI Studio (`google_ai_studio`)** `https://generativelanguage.googleapis.com/v1beta/openai`, **GitHub Models (`github_models`)** `https://models.inference.ai.azure.com`, **NVIDIA NIM (`nvidia_nim`)** `https://integrate.api.nvidia.com/v1`, **Mistral AI (`mistral`)** `https://api.mistral.ai/v1`.
-
-### Inyección Efímera y Autodetección
-- **Inyección por proceso (`OPENCODE_CONFIG_CONTENT`)**: `OpenCodeAdapter.buildCommand()` genera en memoria el proveedor `@ai-sdk/openai-compatible` (`provider.legion_endpoint`), y el modelo `legion_endpoint/<model>`, sin tocar `~/.config/opencode/`.
-- **Autodetección de modelos desde la UI**: `POST /api/providers/models` consulta `${baseUrl}/models` (con `Authorization: Bearer <apiKey>` si aplica, timeout 5 s) y en URLs de Ollama incluye respaldo automático a `/api/tags`.
-
----
-
-## Estructura del Monorepo
-
-- [`packages/shared`](packages/shared): tipos (`types.ts`), esquemas Zod (`schemas.ts`) y presets de cuentas y endpoints (`presets.ts`).
-- [`packages/core`](packages/core): daemon local (Hono + `ws`), SQLite con `node:sqlite` (`db/database.ts`, `db/repositories.ts`), cifrado `AES-256-GCM` (`security/crypto.ts`), adaptadores de CLIs oficiales (`adapters/`), sesiones (`services/session-service.ts`), traspaso de contexto (`services/prompt-builder.ts`) , proxy de cuentas `/v1/accounts/:id` (`services/account-proxy.ts`) y FreeLLMAPI integrado (`services/freellmapi-service.ts`).
-- [`apps/desktop`](apps/desktop): aplicación Electron con React, Zustand y Tailwind CSS: proyectos, cuentas y el chat por sesión (`SessionChat.tsx`), en tiempo real vía `/ws`.
-
-Para reglas de ingeniería detalladas consultá [AGENTS.md](AGENTS.md).
-
-## Solución de problemas
-
-- **`Error: Electron uninstall` al ejecutar `pnpm dev`:** Si `pnpm` omitió el script postinstall de Electron y falta `dist/electron.exe`, ejecutá manualmente desde la raíz:
+- **`Error: Electron uninstall` al correr `pnpm dev`:** pnpm salteó el postinstall de Electron. Corré:
 
 ```powershell
 node apps/desktop/node_modules/electron/install.js
