@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { listCodexModels } from './codex.js';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
@@ -26,7 +27,9 @@ function findInPath(names: string[]): string | null {
   return null;
 }
 
-export function resolveExecutable(provider: 'antigravity' | 'claude' | 'opencode'): string | null {
+export type CliProvider = 'antigravity' | 'claude' | 'opencode' | 'codex';
+
+export function resolveExecutable(provider: CliProvider): string | null {
   if (provider === 'antigravity') {
     const found = findInPath(['agy.exe', 'agy']);
     if (found) return found;
@@ -45,6 +48,11 @@ export function resolveExecutable(provider: 'antigravity' | 'claude' | 'opencode
       if (existsSync(fallback)) return fallback;
     }
     return null;
+  }
+
+  if (provider === 'codex') {
+    // npm instala codex.cmd (wrapper de node); con shell:true lo maneja spawnInteractive/spawnCommand.
+    return findInPath(process.platform === 'win32' ? ['codex.cmd', 'codex.exe', 'codex'] : ['codex']);
   }
 
   // opencode: on Windows, npm installs opencode.ps1/opencode.cmd wrapper + native opencode.exe inside node_modules
@@ -80,7 +88,7 @@ function getVersion(executablePath: string): string | null {
 }
 
 export function detectInstalledClis(): CliInfo[] {
-  const providers: Array<'antigravity' | 'claude' | 'opencode'> = ['antigravity', 'claude', 'opencode'];
+  const providers: CliProvider[] = ['antigravity', 'claude', 'opencode', 'codex'];
   return providers.map((provider) => {
     const executablePath = resolveExecutable(provider);
     if (!executablePath) {
@@ -132,9 +140,11 @@ export function parseOpenCodeModelsOutput(stdout: string): CliModelOption[] {
 const CLI_MODELS_CACHE_TTL_MS = 5 * 60_000;
 let agyModelsCache: { models: CliModelOption[]; live: boolean; expiresAt: number } | null = null;
 let opencodeModelsCache: { models: CliModelOption[]; live: boolean; expiresAt: number } | null = null;
+let codexModelsCache: { models: CliModelOption[]; live: boolean; expiresAt: number } | null = null;
+const CODEX_FALLBACK_MODELS: CliModelOption[] = [{ id: 'default', label: 'Predeterminado de la cuenta' }];
 
 export async function listCliModels(
-  provider: 'antigravity' | 'claude' | 'opencode',
+  provider: CliProvider,
   opts?: { refresh?: boolean }
 ): Promise<{ models: CliModelOption[]; live: boolean }> {
   if (provider === 'claude') {
@@ -142,6 +152,16 @@ export async function listCliModels(
   }
 
   const now = Date.now();
+  if (provider === 'codex') {
+    if (!opts?.refresh && codexModelsCache && codexModelsCache.expiresAt > now) {
+      return { models: codexModelsCache.models, live: codexModelsCache.live };
+    }
+    const exe = resolveExecutable('codex');
+    const models = exe ? await listCodexModels(exe).catch(() => CODEX_FALLBACK_MODELS) : CODEX_FALLBACK_MODELS;
+    const live = models.length > 1;
+    codexModelsCache = { models, live, expiresAt: now + (live ? CLI_MODELS_CACHE_TTL_MS : 30_000) };
+    return { models, live };
+  }
   if (provider === 'opencode') {
     if (!opts?.refresh && opencodeModelsCache && opencodeModelsCache.expiresAt > now) {
       return { models: opencodeModelsCache.models, live: opencodeModelsCache.live };
@@ -213,16 +233,19 @@ export async function listAllCliModels(refresh = false): Promise<{
   antigravity: CliModelOption[];
   claude: CliModelOption[];
   opencode: CliModelOption[];
+  codex: CliModelOption[];
 }> {
-  const [antigravity, claude, opencode] = await Promise.all([
+  const [antigravity, claude, opencode, codex] = await Promise.all([
     listCliModels('antigravity', { refresh }),
     listCliModels('claude', { refresh }),
     listCliModels('opencode', { refresh }),
+    listCliModels('codex', { refresh }),
   ]);
   return {
     antigravity: antigravity.models,
     claude: claude.models,
     opencode: opencode.models,
+    codex: codex.models,
   };
 }
 
@@ -230,6 +253,81 @@ export interface ProcessOutput {
   stdout: string;
   stderr: string;
   exitCode: number;
+}
+
+export interface InteractiveProcess {
+  /** Escribe una línea en stdin del CLI. */
+  writeLine(line: string): void;
+  /** Cierra stdin (el CLI termina cuando no espera más entrada). */
+  end(): void;
+  /** Termina el proceso (CLIs que siguen vivos después del turno, como los servidores ACP). */
+  kill(): void;
+  /** Se resuelve cuando el proceso termina, con toda la salida acumulada. */
+  done: Promise<ProcessOutput>;
+}
+
+/**
+ * Como spawnCommand, pero con stdin abierto y la salida línea por línea: para CLIs que dialogan
+ * durante el turno (p. ej. pedidos de permiso por stdio).
+ */
+export function spawnInteractive(
+  command: string,
+  args: string[],
+  opts: { cwd: string; env?: Record<string, string | undefined>; signal?: AbortSignal },
+  onLine: (line: string) => void
+): InteractiveProcess {
+  const isWinCmd = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
+  const child = spawn(command, args, {
+    cwd: opts.cwd,
+    env: { ...process.env, ...opts.env },
+    shell: isWinCmd,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    signal: opts.signal,
+  });
+
+  let stdout = '';
+  let stderr = '';
+  let buffer = '';
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => {
+    stdout += chunk;
+    buffer += chunk;
+    let nl: number;
+    while ((nl = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (line) onLine(line);
+    }
+  });
+  child.stderr.on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  // Si el CLI ya cerró stdin, escribir no debe tumbar el daemon.
+  child.stdin.on('error', () => undefined);
+
+  const done = new Promise<ProcessOutput>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (code) => {
+      const rest = buffer.trim();
+      if (rest) onLine(rest);
+      resolve({ stdout, stderr, exitCode: code ?? 1 });
+    });
+  });
+
+  return {
+    writeLine: (line) => {
+      if (!child.stdin.destroyed && child.stdin.writable) child.stdin.write(`${line}\n`);
+    },
+    end: () => {
+      if (!child.stdin.destroyed) child.stdin.end();
+    },
+    kill: () => {
+      if (child.exitCode === null && !child.killed) child.kill();
+    },
+    done,
+  };
 }
 
 export function spawnCommand(

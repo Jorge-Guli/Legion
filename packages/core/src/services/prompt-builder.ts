@@ -1,77 +1,94 @@
-import type { AgentProfile, Specialist, Workspace } from '@legion/shared';
+import type { Message } from '@legion/shared';
 
-export interface BuildSpecialistPromptInput {
-  specialist: Specialist;
-  account: AgentProfile;
-  workspace: Workspace;
-  allSpecialists: Specialist[];
-  accounts: AgentProfile[];
-  userMessage: string;
-  handoffBriefing?: string | null;
-  fromLabel?: string | null;
-  worktreePath?: string | null;
-  branchName?: string | null;
+/** Presupuesto total del contexto (~10k tokens). */
+const CONTEXT_MAX_CHARS = 40_000;
+/** Tope por mensaje intermedio. El último mensaje y el objetivo inicial no se recortan salvo que excedan el total. */
+const CONTEXT_MESSAGE_MAX_CHARS = 6_000;
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}… [recortado]` : text;
 }
 
 /**
- * 3-Tier Hermes-style prompt builder:
- * - Tier 1: Specialist identity + systemPrompt
- * - Tier 2: Dynamic enabled specialists catalog + delegation MCP tool instructions
- * - Tier 3: Workspace context, optional [RELEVO DE CUENTA] briefing, and incoming task/message
+ * Historial de la sesión para la cuenta que va a responder: lo que esa cuenta no vio.
+ * - Si la cuenta ya tiene su sesión de CLI en esta conversación: lo posterior a su última respuesta.
+ * - Si no (primera vez que esta cuenta entra a la conversación): el historial desde el final hacia atrás.
+ * Sin sesión conserva el primer mensaje del usuario (el objetivo) aunque el historial no entre completo.
+ * El último mensaje va completo (suele ser la respuesta larga con la que se sigue trabajando).
+ * Es texto plano en el prompt: funciona igual con cualquier CLI o modelo.
  */
-export function buildSpecialistPrompt(input: BuildSpecialistPromptInput): string {
-  const { specialist, account, workspace, allSpecialists, accounts, userMessage, handoffBriefing } = input;
-  const accountMap = new Map(accounts.map((a) => [a.id, a]));
-
-  // Tier 1: Identity & Role Prompt
-  const tier1 = [
-    `<legion_specialist slug="${specialist.slug}" name="${specialist.name}" permission_mode="${specialist.permissionMode}">`,
-    specialist.systemPrompt,
-    '</legion_specialist>',
-  ].join('\n');
-
-  // Tier 2: Dynamic Catalog & Delegation Tools
-  const peerSpecialists = allSpecialists.filter((s) => s.enabled && s.slug !== specialist.slug);
-  const catalogLines = peerSpecialists.map((s) => {
-    const bound = accountMap.get(s.accountId);
-    const boundDesc = bound
-      ? `${bound.name} (${bound.provider}/${s.modelOverride ?? bound.model})`
-      : s.accountId;
-    return `- @${s.slug} (${s.name}): ${s.description} [Cuenta: ${boundDesc}, modo: ${s.permissionMode}, worktree: ${s.useWorktree ? 'sí' : 'no'}]`;
-  });
-
-  const canDelegate = specialist.isPrimary || specialist.slug === 'arquitecto';
-  const tier2Parts = [
-    `<legion_team_catalog account="${account.name}" provider="${account.provider}" model="${specialist.modelOverride ?? account.model}">`,
-    catalogLines.length > 0 ? catalogLines.join('\n') : '(No hay otros especialistas habilitados actualmente)',
-  ];
-
-  if (canDelegate) {
-    tier2Parts.push(
-      '',
-      'Herramientas MCP de delegación:',
-      '- `delegate_task({ specialistSlug, prompt, taskTitle? })`: delegá trabajo a cualquier @slug del catálogo con su sesión aislada y worktree propio si aplica.',
-      '- `list_specialists()`: consultá el catálogo vivo de especialistas habilitados y sus cuentas asignadas.',
-      '- `team_review_diff({ agentId? })`: inspeccioná cambios Git en los worktrees activos.',
-      '- `file_lock` / `file_unlock`: coordiná bloqueos en workspaces tipo carpeta o compartidos.'
-    );
+export function buildSessionContext(input: {
+  messages: Message[];
+  accountId: string;
+  hasSession: boolean;
+  labelOf: (message: Message) => string;
+}): string {
+  const chat = input.messages.filter((m) => m.role !== 'system');
+  let unseen: Message[];
+  if (input.hasSession) {
+    let lastOwn = -1;
+    chat.forEach((m, i) => {
+      if (m.role === 'assistant' && m.accountId === input.accountId) lastOwn = i;
+    });
+    unseen = chat.slice(lastOwn + 1);
+  } else {
+    unseen = chat;
   }
-  tier2Parts.push('</legion_team_catalog>');
-  const tier2 = tier2Parts.join('\n');
+  if (unseen.length === 0) return '';
 
-  // Tier 3: Workspace + Relevo + Incoming Message
-  const tier3Parts: string[] = [
-    `[WORKSPACE] "${workspace.name}" (${workspace.mode}) | path=${input.worktreePath ?? workspace.path}${input.branchName ? ` | branch=${input.branchName}` : ''}`,
-  ];
+  const line = (m: Message, max: number) => `[${input.labelOf(m)}] ${clip(m.content, max)}`;
 
-  if (handoffBriefing) {
-    tier3Parts.push(`[RELEVO DE CUENTA]\n${handoffBriefing}`);
+  // Sin sesión: reservar el objetivo (primer mensaje del usuario) por si el hilo no entra completo.
+  // Con sesión el agente ya lo tiene en su propia sesión del CLI.
+  const opening = input.hasSession ? undefined : unseen.find((m) => m.role === 'user');
+  const goal = opening && opening !== unseen[unseen.length - 1] ? line(opening, CONTEXT_MESSAGE_MAX_CHARS) : null;
+  const rest = goal ? unseen.filter((m) => m !== opening) : unseen;
+  let budget = CONTEXT_MAX_CHARS - (goal ? goal.length + 1 : 0);
+
+  // Del más reciente al más viejo; el último va completo (hasta el presupuesto).
+  const kept: Message[] = [];
+  const keptLines: string[] = [];
+  for (let i = rest.length - 1; i >= 0; i--) {
+    const isLast = i === rest.length - 1;
+    const text = line(rest[i], isLast ? budget : CONTEXT_MESSAGE_MAX_CHARS);
+    if (text.length + 1 > budget && !isLast) break;
+    kept.unshift(rest[i]);
+    keptLines.unshift(text);
+    budget -= text.length + 1;
   }
+  const omitted = rest.length - kept.length;
 
-  const incomingHeader = input.fromLabel
-    ? `[MENSAJE DE ${input.fromLabel.toUpperCase()}]`
-    : '[MENSAJE DEL USUARIO]';
-  tier3Parts.push(`${incomingHeader}\n${userMessage}`);
+  const header = input.hasSession
+    ? '[CONTEXTO: lo ocurrido en esta conversación desde tu último turno, con otras cuentas]'
+    : '[CONTEXTO: conversación previa con otras cuentas/modelos en este proyecto; retomala desde acá]';
+  const parts = [header];
+  if (goal && omitted > 0) {
+    parts.push(`[objetivo inicial de la conversación]\n${goal}`);
+    parts.push(`[… ${omitted} mensajes anteriores omitidos …]`);
+  } else if (goal) {
+    // Entró todo: el objetivo va en su lugar natural dentro del hilo.
+    keptLines.splice(unseen.indexOf(opening!), 0, goal);
+  } else if (omitted > 0) {
+    parts.push(`[… ${omitted} mensajes anteriores omitidos …]`);
+  }
+  parts.push(keptLines.join('\n'));
+  return parts.join('\n');
+}
 
-  return [tier1, tier2, tier3Parts.join('\n\n')].join('\n\n');
+/** Prompt que recibe el CLI: el contexto que no vio (si hay) y el mensaje. Nada más. */
+/**
+ * Arma el prompt final. Si el mensaje empieza con `/` (comando, skill o workflow del CLI, p. ej. `/swarm`),
+ * va primero y sin tocar: los CLI solo reconocen el comando al inicio del prompt. El contexto va detrás,
+ * como parte de los argumentos del comando. Legion no interpreta ningún comando: decide el CLI elegido.
+ */
+export function buildPrompt(input: { context: string; userMessage: string }): string {
+  if (!input.context) return input.userMessage;
+  if (isSlashCommand(input.userMessage)) {
+    return `${input.userMessage.trimStart()}\n\n${input.context}`;
+  }
+  return `${input.context}\n\n[MENSAJE]\n${input.userMessage}`;
+}
+
+export function isSlashCommand(text: string): boolean {
+  return /^\/[\w:.-]+/.test(text.trimStart());
 }

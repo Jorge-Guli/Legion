@@ -1,17 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { SecretBox } from '../security/crypto.js';
 import type {
   AgentProfile,
   AgentProvider,
-  AgentRole,
   AgentStatus,
+  ChatSession,
   EndpointPreset,
-  FileLock,
   Message,
-  MessageType,
-  Session,
-  Task,
-  TaskStatus,
+  MessageRole,
+  PermissionMode,
+  ApprovalRequest,
   Workspace,
   WorkspaceMode,
 } from '@legion/shared';
@@ -20,6 +19,17 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+function parseDirs(value: unknown): string[] {
+  try {
+    const parsed = JSON.parse(String(value ?? '[]'));
+    return Array.isArray(parsed) ? parsed.filter((d): d is string => typeof d === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+const isSealed = (value: string) => /^v1:[^:]+:[^:]+:[^:]+$/.test(value);
+
 function rowToWorkspace(row: Record<string, unknown>): Workspace {
   return {
     id: String(row.id),
@@ -27,6 +37,7 @@ function rowToWorkspace(row: Record<string, unknown>): Workspace {
     path: String(row.path),
     mode: row.mode as WorkspaceMode,
     defaultBranch: String(row.default_branch),
+    extraDirs: parseDirs(row.extra_dirs),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -45,7 +56,6 @@ function rowToAgent(row: Record<string, unknown>): AgentProfile {
       row.endpoint_preset === null || row.endpoint_preset === undefined
         ? null
         : (String(row.endpoint_preset) as EndpointPreset),
-    role: row.role as AgentRole,
     status: row.status as AgentStatus,
     lastError: row.last_error === null ? null : String(row.last_error),
     createdAt: String(row.created_at),
@@ -53,14 +63,15 @@ function rowToAgent(row: Record<string, unknown>): AgentProfile {
   };
 }
 
-function rowToSession(row: Record<string, unknown>): Session {
+function rowToChatSession(row: Record<string, unknown>, busy: boolean): ChatSession {
   return {
     id: String(row.id),
     workspaceId: String(row.workspace_id),
-    agentId: String(row.agent_id),
-    externalSessionId: row.external_session_id === null ? null : String(row.external_session_id),
-    worktreePath: row.worktree_path === null ? null : String(row.worktree_path),
-    branchName: row.branch_name === null ? null : String(row.branch_name),
+    title: String(row.title),
+    accountId: row.account_id === null ? null : String(row.account_id),
+    model: row.model === null ? null : String(row.model),
+    permissionMode: row.permission_mode as PermissionMode,
+    busy,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -69,43 +80,55 @@ function rowToSession(row: Record<string, unknown>): Session {
 function rowToMessage(row: Record<string, unknown>): Message {
   return {
     id: String(row.id),
+    sessionId: String(row.session_id),
     workspaceId: String(row.workspace_id),
-    fromId: String(row.from_id),
-    toId: String(row.to_id),
-    type: row.type as MessageType,
+    role: row.role as MessageRole,
+    accountId: row.account_id === null || row.account_id === undefined ? null : String(row.account_id),
+    model: row.model === null || row.model === undefined ? null : String(row.model),
     content: String(row.content),
-    metadataJson: row.metadata_json === null ? null : String(row.metadata_json),
+    approval: parseApproval(row.approval),
     createdAt: String(row.created_at),
   };
 }
 
-function rowToTask(row: Record<string, unknown>): Task {
-  return {
-    id: String(row.id),
-    workspaceId: String(row.workspace_id),
-    title: String(row.title),
-    description: String(row.description),
-    assignedAgentId: row.assigned_agent_id === null ? null : String(row.assigned_agent_id),
-    status: row.status as TaskStatus,
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-  };
-}
-
-function rowToLock(row: Record<string, unknown>): FileLock {
-  return {
-    id: String(row.id),
-    workspaceId: String(row.workspace_id),
-    filePath: String(row.file_path),
-    agentId: String(row.agent_id),
-    reason: String(row.reason),
-    expiresAt: String(row.expires_at),
-    createdAt: String(row.created_at),
-  };
+function parseApproval(value: unknown): ApprovalRequest | null {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    return JSON.parse(value) as ApprovalRequest;
+  } catch {
+    return null;
+  }
 }
 
 export class LegionRepository {
-  constructor(public readonly db: DatabaseSync) {}
+  constructor(
+    public readonly db: DatabaseSync,
+    private readonly secretBox: SecretBox = new SecretBox()
+  ) {}
+
+  private sealKey(key: string | null | undefined): string | null {
+    return key ? this.secretBox.encrypt(key) : null;
+  }
+
+  /** Cifra las claves que versiones anteriores guardaron en texto plano. */
+  encryptPlainApiKeys(): number {
+    const rows = this.db.prepare("SELECT id, api_key FROM agents WHERE api_key IS NOT NULL AND api_key != ''").all() as Array<{
+      id: string;
+      api_key: string;
+    }>;
+    const plain = rows.filter((r) => !isSealed(String(r.api_key)));
+    if (plain.length === 0) return 0;
+    const update = this.db.prepare('UPDATE agents SET api_key = ? WHERE id = ?');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const r of plain) update.run(this.secretBox.encrypt(String(r.api_key)), r.id);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    return plain.length;
+  }
 
   // --- Workspaces ---
   listWorkspaces(): Workspace[] {
@@ -135,6 +158,19 @@ export class LegionRepository {
     return this.getWorkspace(id)!;
   }
 
+  setWorkspaceGit(id: string, mode: WorkspaceMode, defaultBranch: string): Workspace | null {
+    this.db
+      .prepare('UPDATE workspaces SET mode = ?, default_branch = ?, updated_at = ? WHERE id = ?')
+      .run(mode, defaultBranch, nowIso(), id);
+    return this.getWorkspace(id);
+  }
+
+  setWorkspaceExtraDirs(id: string, dirs: string[]): Workspace | null {
+    const unique = [...new Set(dirs.map((d) => d.trim()).filter(Boolean))];
+    this.db.prepare('UPDATE workspaces SET extra_dirs = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(unique), nowIso(), id);
+    return this.getWorkspace(id);
+  }
+
   deleteWorkspace(id: string): boolean {
     const res = this.db.prepare('DELETE FROM workspaces WHERE id = ?').run(id);
     return res.changes > 0;
@@ -158,14 +194,13 @@ export class LegionRepository {
     if (!row || row.api_key === null || row.api_key === undefined || row.api_key === '') {
       return null;
     }
-    return String(row.api_key);
-  }
-
-  getActiveArchitect(): AgentProfile | null {
-    const row = this.db
-      .prepare("SELECT * FROM agents WHERE role = 'architect' ORDER BY updated_at DESC LIMIT 1")
-      .get() as Record<string, unknown> | undefined;
-    return row ? rowToAgent(row) : null;
+    const stored = String(row.api_key);
+    if (!isSealed(stored)) return stored;
+    try {
+      return this.secretBox.decrypt(stored);
+    } catch {
+      return null;
+    }
   }
 
   createAgent(input: {
@@ -177,16 +212,10 @@ export class LegionRepository {
     baseUrl?: string | null;
     apiKey?: string | null;
     endpointPreset?: EndpointPreset | null;
-    role?: AgentRole;
     status?: AgentStatus;
   }): AgentProfile {
     const now = nowIso();
     const id = input.id ?? randomUUID();
-    const role = input.role ?? 'dev';
-    if (role === 'architect') {
-      // Ensure single active architect invariant
-      this.db.prepare("UPDATE agents SET role = 'idle', updated_at = ? WHERE role = 'architect'").run(now);
-    }
     this.db
       .prepare(
         'INSERT INTO agents (id, name, provider, model, config_dir, base_url, api_key, endpoint_preset, role, status, last_error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)'
@@ -198,9 +227,9 @@ export class LegionRepository {
         input.model,
         input.configDir ?? null,
         input.baseUrl ?? null,
-        input.apiKey || null,
+        this.sealKey(input.apiKey),
         input.endpointPreset ?? null,
-        role,
+        'idle',
         input.status ?? 'ready',
         now,
         now
@@ -217,7 +246,6 @@ export class LegionRepository {
       baseUrl: string | null;
       apiKey: string | null;
       endpointPreset: EndpointPreset | null;
-      role: AgentRole;
       status: AgentStatus;
       lastError: string | null;
     }>
@@ -226,9 +254,6 @@ export class LegionRepository {
     if (!existing) return null;
 
     const now = nowIso();
-    if (patch.role === 'architect') {
-      this.db.prepare("UPDATE agents SET role = 'idle', updated_at = ? WHERE role = 'architect' AND id != ?").run(now, id);
-    }
 
     const fields: string[] = [];
     const values: SQLInputValue[] = [];
@@ -250,15 +275,11 @@ export class LegionRepository {
     }
     if (patch.apiKey !== undefined) {
       fields.push('api_key = ?');
-      values.push(patch.apiKey || null);
+      values.push(this.sealKey(patch.apiKey));
     }
     if (patch.endpointPreset !== undefined) {
       fields.push('endpoint_preset = ?');
       values.push(patch.endpointPreset);
-    }
-    if (patch.role !== undefined) {
-      fields.push('role = ?');
-      values.push(patch.role);
     }
     if (patch.status !== undefined) {
       fields.push('status = ?');
@@ -282,227 +303,159 @@ export class LegionRepository {
     return res.changes > 0;
   }
 
-  // --- Sessions ---
-  getSession(workspaceId: string, agentId: string): Session | null {
-    const row = this.db
-      .prepare('SELECT * FROM sessions WHERE workspace_id = ? AND agent_id = ?')
-      .get(workspaceId, agentId) as Record<string, unknown> | undefined;
-    return row ? rowToSession(row) : null;
+  // --- Sesiones (conversaciones de un proyecto) ---
+  /** Sesiones con un turno en curso; lo mantiene el servicio de sesiones. */
+  readonly busySessions = new Set<string>();
+
+  private toSession(row: Record<string, unknown>): ChatSession {
+    return rowToChatSession(row, this.busySessions.has(String(row.id)));
   }
 
-  listSessionsByWorkspace(workspaceId: string): Session[] {
+  listSessions(workspaceId: string): ChatSession[] {
     const rows = this.db
-      .prepare('SELECT * FROM sessions WHERE workspace_id = ? ORDER BY created_at ASC')
+      .prepare('SELECT * FROM chat_sessions WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC')
       .all(workspaceId) as Record<string, unknown>[];
-    return rows.map(rowToSession);
+    return rows.map((r) => this.toSession(r));
   }
 
-  upsertSession(input: {
+  getSession(id: string): ChatSession | null {
+    const row = this.db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    return row ? this.toSession(row) : null;
+  }
+
+  createSession(input: {
     workspaceId: string;
-    agentId: string;
-    externalSessionId?: string | null;
-    worktreePath?: string | null;
-    branchName?: string | null;
-  }): Session {
-    const existing = this.getSession(input.workspaceId, input.agentId);
-    const now = nowIso();
-    if (!existing) {
-      const id = randomUUID();
-      this.db
-        .prepare(
-          'INSERT INTO sessions (id, workspace_id, agent_id, external_session_id, worktree_path, branch_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-        )
-        .run(
-          id,
-          input.workspaceId,
-          input.agentId,
-          input.externalSessionId ?? null,
-          input.worktreePath ?? null,
-          input.branchName ?? null,
-          now,
-          now
-        );
-      return this.getSession(input.workspaceId, input.agentId)!;
-    }
-
-    const externalSessionId =
-      input.externalSessionId !== undefined ? input.externalSessionId : existing.externalSessionId;
-    const worktreePath = input.worktreePath !== undefined ? input.worktreePath : existing.worktreePath;
-    const branchName = input.branchName !== undefined ? input.branchName : existing.branchName;
-
-    this.db
-      .prepare(
-        'UPDATE sessions SET external_session_id = ?, worktree_path = ?, branch_name = ?, updated_at = ? WHERE id = ?'
-      )
-      .run(externalSessionId, worktreePath, branchName, now, existing.id);
-    return this.getSession(input.workspaceId, input.agentId)!;
-  }
-
-  // --- Messages ---
-  listMessages(workspaceId: string, opts?: { limit?: number; toId?: string; types?: MessageType[] }): Message[] {
-    const conditions = ['workspace_id = ?'];
-    const params: SQLInputValue[] = [workspaceId];
-
-    if (opts?.toId) {
-      conditions.push('(to_id = ? OR to_id = ?)');
-      params.push(opts.toId, 'all');
-    }
-    if (opts?.types && opts.types.length > 0) {
-      conditions.push(`type IN (${opts.types.map(() => '?').join(', ')})`);
-      params.push(...opts.types);
-    }
-
-    const limit = opts?.limit ?? 200;
-    const sql = `SELECT * FROM (
-      SELECT * FROM messages WHERE ${conditions.join(' AND ')} ORDER BY created_at DESC LIMIT ?
-    ) ORDER BY created_at ASC`;
-    params.push(limit);
-
-    const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
-    return rows.map(rowToMessage);
-  }
-
-  createMessage(input: {
-    workspaceId: string;
-    fromId: string;
-    toId: string;
-    type: MessageType;
-    content: string;
-    metadataJson?: string | null;
-  }): Message {
+    title?: string;
+    accountId?: string | null;
+    model?: string | null;
+    permissionMode?: PermissionMode;
+  }): ChatSession {
     const id = randomUUID();
     const now = nowIso();
+    const count = (
+      this.db.prepare('SELECT COUNT(*) AS n FROM chat_sessions WHERE workspace_id = ?').get(input.workspaceId) as { n: number }
+    ).n;
     this.db
       .prepare(
-        'INSERT INTO messages (id, workspace_id, from_id, to_id, type, content, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-      )
-      .run(id, input.workspaceId, input.fromId, input.toId, input.type, input.content, input.metadataJson ?? null, now);
-    const row = this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Record<string, unknown>;
-    return rowToMessage(row);
-  }
-
-  // --- Tasks ---
-  listTasks(workspaceId: string): Task[] {
-    const rows = this.db
-      .prepare('SELECT * FROM tasks WHERE workspace_id = ? ORDER BY created_at DESC')
-      .all(workspaceId) as Record<string, unknown>[];
-    return rows.map(rowToTask);
-  }
-
-  getTask(id: string): Task | null {
-    const row = this.db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-    return row ? rowToTask(row) : null;
-  }
-
-  createTask(input: {
-    workspaceId: string;
-    title: string;
-    description?: string;
-    assignedAgentId?: string | null;
-    status?: TaskStatus;
-  }): Task {
-    const id = randomUUID();
-    const now = nowIso();
-    this.db
-      .prepare(
-        'INSERT INTO tasks (id, workspace_id, title, description, assigned_agent_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO chat_sessions (id, workspace_id, title, account_id, model, permission_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .run(
         id,
         input.workspaceId,
-        input.title,
-        input.description ?? '',
-        input.assignedAgentId ?? null,
-        input.status ?? 'todo',
+        input.title?.trim() || `Sesión ${Number(count) + 1}`,
+        input.accountId ?? null,
+        input.model ?? null,
+        input.permissionMode ?? 'auto',
         now,
         now
       );
-    return this.getTask(id)!;
+    return this.getSession(id)!;
   }
 
-  updateTask(
+  updateSession(
     id: string,
-    patch: Partial<{ title: string; description: string; assignedAgentId: string | null; status: TaskStatus }>
-  ): Task | null {
-    const existing = this.getTask(id);
-    if (!existing) return null;
-    const now = nowIso();
+    patch: { title?: string; accountId?: string | null; model?: string | null; permissionMode?: PermissionMode }
+  ): ChatSession | null {
+    const fields: string[] = [];
+    const values: SQLInputValue[] = [];
+    if (patch.title !== undefined) {
+      fields.push('title = ?');
+      values.push(patch.title);
+    }
+    if (patch.accountId !== undefined) {
+      fields.push('account_id = ?');
+      values.push(patch.accountId);
+    }
+    if (patch.model !== undefined) {
+      fields.push('model = ?');
+      values.push(patch.model);
+    }
+    if (patch.permissionMode !== undefined) {
+      fields.push('permission_mode = ?');
+      values.push(patch.permissionMode);
+    }
+    if (fields.length > 0) {
+      fields.push('updated_at = ?');
+      values.push(nowIso(), id);
+      this.db.prepare(`UPDATE chat_sessions SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+    }
+    return this.getSession(id);
+  }
+
+  deleteSession(id: string): boolean {
+    return this.db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(id).changes > 0;
+  }
+
+  /** Id de sesión del CLI de esta cuenta dentro de la conversación (para retomarla). */
+  getCliSessionId(sessionId: string, accountId: string): string | null {
+    const row = this.db
+      .prepare('SELECT external_session_id FROM cli_sessions WHERE session_id = ? AND account_id = ?')
+      .get(sessionId, accountId) as { external_session_id: string | null } | undefined;
+    return row?.external_session_id ?? null;
+  }
+
+  setCliSessionId(sessionId: string, accountId: string, externalSessionId: string | null): void {
     this.db
       .prepare(
-        'UPDATE tasks SET title = ?, description = ?, assigned_agent_id = ?, status = ?, updated_at = ? WHERE id = ?'
+        `INSERT INTO cli_sessions (session_id, account_id, external_session_id, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(session_id, account_id) DO UPDATE SET external_session_id = excluded.external_session_id, updated_at = excluded.updated_at`
+      )
+      .run(sessionId, accountId, externalSessionId, nowIso());
+  }
+
+  // --- Mensajes ---
+  /** Mensajes de una sesión, en orden. `limit` toma los más recientes. */
+  listMessages(sessionId: string, opts?: { limit?: number }): Message[] {
+    const limit = opts?.limit ?? 2000;
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM (
+          SELECT m.*, s.workspace_id, m.rowid AS _r FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id
+          WHERE m.session_id = ? ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?
+        ) ORDER BY created_at ASC, _r ASC`
+      )
+      .all(sessionId, limit) as Record<string, unknown>[];
+    return rows.map(rowToMessage);
+  }
+
+  createMessage(input: {
+    sessionId: string;
+    role: MessageRole;
+    content: string;
+    accountId?: string | null;
+    model?: string | null;
+    approval?: ApprovalRequest | null;
+  }): Message {
+    const id = randomUUID();
+    this.db
+      .prepare(
+        'INSERT INTO chat_messages (id, session_id, role, account_id, model, content, approval, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .run(
-        patch.title ?? existing.title,
-        patch.description ?? existing.description,
-        patch.assignedAgentId !== undefined ? patch.assignedAgentId : existing.assignedAgentId,
-        patch.status ?? existing.status,
-        now,
-        id
+        id,
+        input.sessionId,
+        input.role,
+        input.accountId ?? null,
+        input.model ?? null,
+        input.content,
+        input.approval ? JSON.stringify(input.approval) : null,
+        nowIso()
       );
-    return this.getTask(id);
+    return this.getMessage(id)!;
   }
 
-  // --- File Locks ---
-  pruneExpiredLocks(workspaceId?: string): number {
-    const now = nowIso();
-    if (workspaceId) {
-      return Number(
-        this.db.prepare('DELETE FROM file_locks WHERE workspace_id = ? AND expires_at <= ?').run(workspaceId, now).changes
-      );
-    }
-    return Number(this.db.prepare('DELETE FROM file_locks WHERE expires_at <= ?').run(now).changes);
-  }
-
-  listLocks(workspaceId: string): FileLock[] {
-    this.pruneExpiredLocks(workspaceId);
-    const rows = this.db
-      .prepare('SELECT * FROM file_locks WHERE workspace_id = ? ORDER BY created_at ASC')
-      .all(workspaceId) as Record<string, unknown>[];
-    return rows.map(rowToLock);
-  }
-
-  getLock(workspaceId: string, filePath: string): FileLock | null {
-    this.pruneExpiredLocks(workspaceId);
+  getMessage(id: string): Message | null {
     const row = this.db
-      .prepare('SELECT * FROM file_locks WHERE workspace_id = ? AND file_path = ?')
-      .get(workspaceId, filePath) as Record<string, unknown> | undefined;
-    return row ? rowToLock(row) : null;
+      .prepare('SELECT m.*, s.workspace_id FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id WHERE m.id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? rowToMessage(row) : null;
   }
 
-  upsertLock(input: {
-    workspaceId: string;
-    filePath: string;
-    agentId: string;
-    reason: string;
-    expiresAt: string;
-  }): FileLock {
-    const existing = this.getLock(input.workspaceId, input.filePath);
-    const now = nowIso();
-    if (!existing) {
-      const id = randomUUID();
-      this.db
-        .prepare(
-          'INSERT INTO file_locks (id, workspace_id, file_path, agent_id, reason, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-        )
-        .run(id, input.workspaceId, input.filePath, input.agentId, input.reason, input.expiresAt, now);
-      return this.getLock(input.workspaceId, input.filePath)!;
-    }
-    this.db
-      .prepare('UPDATE file_locks SET agent_id = ?, reason = ?, expires_at = ? WHERE id = ?')
-      .run(input.agentId, input.reason, input.expiresAt, existing.id);
-    return this.getLock(input.workspaceId, input.filePath)!;
-  }
-
-  deleteLock(workspaceId: string, filePath: string, agentId?: string): boolean {
-    if (agentId) {
-      const res = this.db
-        .prepare('DELETE FROM file_locks WHERE workspace_id = ? AND file_path = ? AND agent_id = ?')
-        .run(workspaceId, filePath, agentId);
-      return res.changes > 0;
-    }
-    const res = this.db
-      .prepare('DELETE FROM file_locks WHERE workspace_id = ? AND file_path = ?')
-      .run(workspaceId, filePath);
-    return res.changes > 0;
+  setApprovalStatus(id: string, status: ApprovalRequest['status'], answers?: Record<string, string>): Message | null {
+    const message = this.getMessage(id);
+    if (!message?.approval) return null;
+    const approval: ApprovalRequest = { ...message.approval, status, ...(answers ? { answers } : {}) };
+    this.db.prepare('UPDATE chat_messages SET approval = ? WHERE id = ?').run(JSON.stringify(approval), id);
+    return this.getMessage(id);
   }
 }

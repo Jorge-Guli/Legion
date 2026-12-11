@@ -3,6 +3,10 @@ import { dirname } from 'node:path';
 import { resolveDefaultDbPath } from './db/database.js';
 import { startLegionCore } from './index.js';
 
+// Dentro del instalador el daemon corre con el Node de Electron (ELECTRON_RUN_AS_NODE=1). Los CLIs que lanza no
+// tienen que heredarlo; FreeLLMAPI, que usa el mismo ejecutable, lo vuelve a recibir al arrancar.
+delete process.env.ELECTRON_RUN_AS_NODE;
+
 const port = Number(process.env.LEGION_PORT || 4780);
 const host = process.env.LEGION_HOST || '127.0.0.1';
 const dbPath = resolveDefaultDbPath();

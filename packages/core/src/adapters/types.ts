@@ -1,15 +1,41 @@
-import type { AgentProfile, AgentProvider } from '@legion/shared';
+import type { AgentProfile, AgentProvider, CliQuestion, PermissionMode } from '@legion/shared';
 
 export interface RunRequest {
   agent: AgentProfile;
   prompt: string;
   cwd: string;
   externalSessionId?: string | null;
-  mcpConfigPath?: string | null;
-  mcpUrl?: string | null;
   apiKey?: string | null;
-  permissionMode?: 'plan' | 'acceptEdits';
+  permissionMode?: PermissionMode;
+  /** Carpetas fuera de cwd que el CLI puede usar (las del proyecto). */
+  extraDirs?: string[];
+  /** Herramientas que el usuario aprobó desde Legion para este turno. */
+  grant?: string[];
   signal?: AbortSignal;
+  /**
+   * Si el CLI puede pausar el turno para preguntar (permiso, plan, pregunta), el adapter llama acá y espera
+   * la respuesta del usuario. Un adapter que no lo soporta lo ignora y reporta las negaciones al final.
+   */
+  onPermissionRequest?: (request: LivePermissionRequest) => Promise<LivePermissionDecision>;
+}
+
+/** Lo que el CLI pregunta en medio del turno. Genérico: cada adapter traduce su protocolo a esto. */
+export interface LivePermissionRequest {
+  kind: 'tool' | 'plan' | 'question';
+  /** Herramienta del CLI (Bash, Write, ExitPlanMode, AskUserQuestion…). */
+  toolName: string;
+  /** Detalle legible: herramienta y sobre qué (archivo, comando). */
+  details: string[];
+  plan?: string;
+  questions?: CliQuestion[];
+}
+
+export interface LivePermissionDecision {
+  approve: boolean;
+  /** Respuestas a las preguntas (texto de la pregunta → opción elegida). */
+  answers?: Record<string, string>;
+  /** Motivo que recibe el CLI al rechazar. */
+  message?: string;
 }
 
 export interface RunResult {
@@ -19,6 +45,10 @@ export interface RunResult {
   rateLimited: boolean;
   errorMessage: string | null;
   rawOutput: string;
+  /** Acciones que el CLI bloqueó por permisos (si las reporta). */
+  deniedActions?: string[];
+  /** Detalle legible de cada bloqueo (herramienta + archivo/comando). */
+  deniedDetails?: string[];
 }
 
 export interface CommandSpec {
@@ -27,8 +57,22 @@ export interface CommandSpec {
   env: Record<string, string | undefined>;
 }
 
+/**
+ * Dónde guarda un CLI sus comandos con barra. Es solo datos: Legion los lee de disco con un escáner
+ * genérico, así que sumar un CLI nuevo es declarar sus carpetas, no escribir código.
+ * `base`: 'home' (perfil del usuario) o 'workspace' (carpeta del proyecto).
+ * `kind`: 'skills' (carpetas con SKILL.md, se busca en profundidad, incluye plugins)
+ *         o 'commands' (archivos .md; las subcarpetas dan nombres `carpeta:comando`).
+ */
+export interface CommandCatalog {
+  builtins?: Array<{ name: string; description: string }>;
+  dirs: Array<{ base: 'home' | 'workspace'; path: string; kind: 'skills' | 'commands' }>;
+}
+
 export interface AgentAdapter {
   readonly provider: AgentProvider;
+  /** Comandos con barra que el CLI acepta en modo no interactivo. */
+  readonly commandCatalog?: CommandCatalog;
   buildCommand(req: RunRequest): CommandSpec;
   parseOutput(stdout: string, stderr: string, exitCode: number, fallbackSessionId?: string | null): RunResult;
   run(req: RunRequest): Promise<RunResult>;
@@ -49,6 +93,16 @@ const RATE_LIMIT_PATTERNS = [
 export function isRateLimitText(text: string): boolean {
   if (!text) return false;
   return RATE_LIMIT_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+/**
+ * Detecta rate limit SOLO en ejecuciones fallidas y SOLO sobre el texto de error
+ * (stderr + mensaje de error). Nunca sobre la respuesta normal del modelo ni sobre
+ * metadatos JSON (p. ej. "duration_ms": 429), que causaban falsos positivos.
+ */
+export function detectRateLimit(failed: boolean, ...errorTexts: string[]): boolean {
+  if (!failed) return false;
+  return isRateLimitText(errorTexts.filter(Boolean).join('\n'));
 }
 
 export function extractJsonRecords(raw: string): Record<string, unknown>[] {

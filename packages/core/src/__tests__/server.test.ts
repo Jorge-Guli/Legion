@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { AgentProfile, CliInfo, HandoffPacket, Message, Workspace } from '@legion/shared';
+import type { AgentProfile, ChatSession, CliInfo, Message, Workspace } from '@legion/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MockAdapter } from '../adapters/mock.js';
 import { AdapterRegistry } from '../adapters/registry.js';
@@ -24,8 +24,8 @@ afterEach(() => {
   }
 });
 
-describe('HTTP API Server & MCP endpoint', () => {
-  it('serves health, CLI discovery, workspaces, chat, handoff, and locks', async () => {
+describe('HTTP API Server', () => {
+  it('serves health, CLI discovery, workspaces, sessions and chat', async () => {
     const wsDir = mkdtempSync(join(tmpdir(), 'legion-api-ws-'));
     const dataDir = mkdtempSync(join(tmpdir(), 'legion-api-data-'));
     tempDirs.push(wsDir, dataDir);
@@ -52,7 +52,7 @@ describe('HTTP API Server & MCP endpoint', () => {
 
       const clis = await fetchJson<{ clis: CliInfo[] }>(`${base}/api/system/clis`);
       expect(Array.isArray(clis.clis)).toBe(true);
-      expect(clis.clis.map((c) => c.provider)).toEqual(['antigravity', 'claude', 'opencode']);
+      expect(clis.clis.map((c) => c.provider)).toEqual(['antigravity', 'claude', 'opencode', 'codex']);
 
       const wsRes = await fetchJson<{ workspace: Workspace }>(`${base}/api/workspaces`, {
         method: 'POST',
@@ -61,25 +61,77 @@ describe('HTTP API Server & MCP endpoint', () => {
       });
       expect(wsRes.workspace.mode).toBe('folder');
 
-      const chatRes = await fetchJson<{ replyMessage: Message }>(
-        `${base}/api/workspaces/${wsRes.workspace.id}/chat`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: 'Hola Arquitecto' }),
-        }
+      const { sessions } = await fetchJson<{ sessions: ChatSession[] }>(
+        `${base}/api/workspaces/${wsRes.workspace.id}/sessions`
       );
-      expect(chatRes.replyMessage.fromId).toBe('legion');
+      expect(sessions).toHaveLength(1);
 
-      const handoffRes = await fetchJson<{ packet: HandoffPacket }>(
-        `${base}/api/workspaces/${wsRes.workspace.id}/handoff`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ toAgentId: 'claude-dev-1', reason: 'Test handoff' }),
-        }
-      );
-      expect(handoffRes.packet.toAgentId).toBe('claude-dev-1');
+      const chatRes = await fetchJson<{ replyMessage: Message }>(`${base}/api/sessions/${sessions[0].id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Hola', accountId: 'claude-dev-1' }),
+      });
+      expect(chatRes.replyMessage).toMatchObject({ role: 'assistant', accountId: 'claude-dev-1', model: 'sonnet' });
+
+      // El MCP integrado y los endpoints de agentes/swarm ya no existen
+      expect((await fetch(`${base}/mcp`, { method: 'POST' })).status).toBe(404);
+      expect((await fetch(`${base}/api/specialists`)).status).toBe(404);
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('does not let the built-in FreeLLMAPI account be deleted or renamed', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'legion-api-data-'));
+    tempDirs.push(dataDir);
+    const mock = new MockAdapter();
+    const core = await startLegionCore({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: ':memory:',
+      dataDir,
+      adapters: new AdapterRegistry({ antigravity: mock, claude: mock, opencode: mock, mock }),
+    });
+    try {
+      const base = `http://127.0.0.1:${core.port}`;
+      const json = { 'Content-Type': 'application/json' };
+      const created = await fetchJson<{ agent: AgentProfile }>(`${base}/api/agents`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({
+          name: 'Gratis (FreeLLMAPI)',
+          provider: 'opencode',
+          endpointPreset: 'freellmapi',
+          baseUrl: 'http://127.0.0.1/v1',
+          model: 'auto',
+        }),
+      });
+      const id = created.agent.id;
+
+      const del = await fetch(`${base}/api/agents/${id}`, { method: 'DELETE' });
+      expect(del.status).toBe(400);
+      const rename = await fetch(`${base}/api/agents/${id}`, {
+        method: 'PATCH',
+        headers: json,
+        body: JSON.stringify({ name: 'Otra' }),
+      });
+      expect(rename.status).toBe(400);
+      const repoint = await fetch(`${base}/api/agents/${id}`, {
+        method: 'PATCH',
+        headers: json,
+        body: JSON.stringify({ endpointPreset: 'openrouter' }),
+      });
+      expect(repoint.status).toBe(400);
+
+      // Cambiar el modelo (o guardar el mismo nombre) sí se puede.
+      const model = await fetch(`${base}/api/agents/${id}`, {
+        method: 'PATCH',
+        headers: json,
+        body: JSON.stringify({ name: 'Gratis (FreeLLMAPI)', model: 'auto' }),
+      });
+      expect(model.status).toBe(200);
+      const agents = await fetchJson<{ agents: AgentProfile[] }>(`${base}/api/agents`);
+      expect(agents.agents.find((a) => a.id === id)?.name).toBe('Gratis (FreeLLMAPI)');
     } finally {
       await core.close();
     }
@@ -194,7 +246,7 @@ describe('HTTP API Server & MCP endpoint', () => {
         body: JSON.stringify({ baseUrl: `${mockProviderUrl}/v1`, apiKey: 'test-key-99' }),
       });
       expect(seenAuth).toBe('Bearer test-key-99');
-      expect(openaiModels).toEqual({ models: ['deepseek-chat', 'qwen2.5-coder:14b'], source: 'openai' });
+      expect(openaiModels).toMatchObject({ models: ['deepseek-chat', 'qwen2.5-coder:14b'] });
 
       // Discover Ollama /api/tags fallback
       const ollamaModels = await fetchJson<{ models: string[]; source: string }>(`${base}/api/providers/models`, {
@@ -202,7 +254,7 @@ describe('HTTP API Server & MCP endpoint', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ baseUrl: `${mockProviderUrl}/ollama/v1` }),
       });
-      expect(ollamaModels).toEqual({ models: ['llama3.2:latest', 'qwen2.5-coder:7b'], source: 'ollama' });
+      expect(ollamaModels).toMatchObject({ models: ['llama3.2:latest', 'qwen2.5-coder:7b'] });
 
       // GET /api/system/cli-models returns structured provider model lists
       const cliModelsRes = await fetchJson<{

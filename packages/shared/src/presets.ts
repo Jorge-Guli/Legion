@@ -1,4 +1,4 @@
-import type { AgentProvider, AgentRole, CliModelOption, EndpointPreset, SpecialistPermissionMode } from './types.js';
+import type { AgentProvider, CliModelOption, EndpointPreset } from './types.js';
 
 export const ANTIGRAVITY_FALLBACK_MODELS: CliModelOption[] = [
   { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
@@ -49,21 +49,14 @@ export interface EndpointPresetConfig {
 }
 
 export const ENDPOINT_PRESETS: Record<EndpointPreset, EndpointPresetConfig> = {
-  legion_free_pool: {
-    id: 'legion_free_pool',
-    label: 'FreeLLMAPI Integrado (Legion)',
-    baseUrl: 'http://127.0.0.1:4780/v1',
-    requiresApiKey: false,
-    defaultModel: 'auto',
-    description: 'Router local integrado en Legion (puerto 4780) con rotación y failover automático entre providers gratuitos',
-  },
   freellmapi: {
     id: 'freellmapi',
-    label: 'FreeLLMAPI Externo (:3001)',
-    baseUrl: 'http://localhost:3001/v1',
+    label: 'FreeLLMAPI',
+    // El real corre dentro de Legion en un puerto libre: el daemon resuelve la URL en cada pedido.
+    baseUrl: 'http://127.0.0.1/v1',
     requiresApiKey: false,
     defaultModel: 'auto',
-    description: 'Servidor FreeLLMAPI externo en puerto 3001 (si ya corrés otro independiente)',
+    description: 'El FreeLLMAPI que viene dentro de Legion: junta las capas gratis de tus cuentas de agregador en un solo modelo auto (cuenta "Gratis (FreeLLMAPI)").',
   },
   ollama: {
     id: 'ollama',
@@ -86,7 +79,7 @@ export const ENDPOINT_PRESETS: Record<EndpointPreset, EndpointPresetConfig> = {
     label: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
     requiresApiKey: true,
-    defaultModel: 'deepseek/deepseek-r1:free',
+    defaultModel: 'openrouter/free',
     description: 'Agregador multi-modelo OpenRouter (incluye modelos :free)',
   },
   huggingface: {
@@ -187,7 +180,6 @@ export interface AgentPreset {
   defaultConfigDirSuffix: string | null;
   endpointPreset?: EndpointPreset | null;
   defaultBaseUrl?: string | null;
-  role: AgentRole;
   description: string;
 }
 
@@ -198,8 +190,7 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     provider: 'antigravity',
     model: 'gemini-4-neon-high',
     defaultConfigDirSuffix: null,
-    role: 'architect',
-    description: 'Arquitecto principal usando tu suscripción Gemini One vía agy CLI',
+    description: 'Tu suscripción Gemini One vía agy CLI',
   },
   {
     id: 'claude-dev-1',
@@ -207,8 +198,7 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     provider: 'claude',
     model: 'sonnet',
     defaultConfigDirSuffix: '.claude',
-    role: 'dev',
-    description: 'Dev ejecutor 1 usando perfil Claude Code por defecto (~/.claude)',
+    description: 'Perfil Claude Code por defecto (~/.claude)',
   },
   {
     id: 'claude-dev-2',
@@ -216,8 +206,7 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     provider: 'claude',
     model: 'sonnet',
     defaultConfigDirSuffix: '.claude-cuenta2',
-    role: 'dev',
-    description: 'Dev ejecutor 2 aislado vía CLAUDE_CONFIG_DIR (~/.claude-cuenta2)',
+    description: 'Segundo perfil aislado vía CLAUDE_CONFIG_DIR (~/.claude-cuenta2)',
   },
   {
     id: 'opencode-deepseek',
@@ -225,142 +214,21 @@ export const DEFAULT_AGENT_PRESETS: AgentPreset[] = [
     provider: 'opencode',
     model: 'opencode/deepseek-v4-pro',
     defaultConfigDirSuffix: null,
-    role: 'idle',
-    description: 'Agente económico vía OpenCode + DeepSeek',
-  },
-  {
-    id: 'legion-free-pool',
-    name: 'Free Pool (Auto Failover)',
-    provider: 'opencode',
-    model: 'auto',
-    defaultConfigDirSuffix: null,
-    endpointPreset: 'legion_free_pool',
-    defaultBaseUrl: 'http://127.0.0.1:4780/v1',
-    role: 'idle',
-    description: 'Pool gratuito integrado de Legion (/v1) con failover automático',
+    description: 'DeepSeek vía OpenCode',
   },
 ];
 
-export interface SpecialistPreset {
-  slug: string;
-  name: string;
-  description: string;
-  defaultAccountId: string;
-  permissionMode: SpecialistPermissionMode;
-  useWorktree: boolean;
-  isPrimary: boolean;
-  systemPrompt: string;
+/** Modelo por defecto de una cuenta nueva; cada sesión puede elegir otro. */
+export function defaultModelForProvider(
+  provider: AgentProvider,
+  endpointPreset?: EndpointPreset | null
+): string {
+  if (provider === 'claude') return 'sonnet';
+  if (provider === 'antigravity') return 'gemini-4-neon-high';
+  // Codex: sin modelo explícito usa el de la cuenta (config.toml).
+  if (provider === 'codex') return 'default';
+  if (provider === 'opencode') {
+    return (endpointPreset && ENDPOINT_PRESETS[endpointPreset]?.defaultModel) || 'auto';
+  }
+  return 'mock';
 }
-
-export const DEFAULT_SPECIALIST_PRESETS: SpecialistPreset[] = [
-  {
-    slug: 'legion',
-    name: 'Legión',
-    description:
-      'Orquestador principal agnóstico al dominio ("somos muchos"): analiza cualquier pedido, planifica pasos y delega en especialistas vía delegate_task.',
-    defaultAccountId: 'gemini-architect',
-    permissionMode: 'plan',
-    useWorktree: false,
-    isPrimary: true,
-    systemPrompt: `Sos @legion (Legión), el orquestador central de Legion ("Mi nombre es Legión, porque somos muchos").
-Tu responsabilidad es comprender el objetivo completo del usuario —sea ingeniería de software, arquitectura, investigación profunda, diseño UX, análisis de negocio o documentación— y coordinar a la legión de especialistas disponibles mediante \`delegate_task\` y \`list_specialists\`.
-
-Reglas operativas:
-1. Nunca ejecutes trabajo pesado inline cuando exista un especialista adecuado: delegá subtareas claras, acotadas y verificables con \`delegate_task\`.
-2. Para desarrollo de software, combiná \`@arquitecto\` (diseño/plan), \`@dev-backend\` y \`@dev-frontend\` (implementación aislada en worktrees), \`@qa\` (pruebas y smoke checks) y \`@reviewer\` (auditoría de seguridad y calidad).
-3. Para exploración, benchmarking o investigación en carpetas/repositorios no-git, delegá en \`@investigador\`. Para flujos de usuario o interfaces, delegá en \`@ux-designer\`.
-4. Si el usuario creó especialistas personalizados en el catálogo dinámico, consideralos al planificar y delegar.
-5. Sintetizá los resultados de los especialistas en una respuesta ejecutiva, verificable y honesta para el usuario.`,
-  },
-  {
-    slug: 'arquitecto',
-    name: 'Arquitecto',
-    description:
-      'Diseña contratos, esquemas de datos, límites de módulos y planes técnicos paso a paso sin editar archivos de código.',
-    defaultAccountId: 'claude-dev-1',
-    permissionMode: 'plan',
-    useWorktree: false,
-    isPrimary: false,
-    systemPrompt: `Sos @arquitecto, especialista en arquitectura de sistemas y diseño técnico.
-Analizás el código existente, definís interfaces, contratos de API, modelos de datos, riesgos y un plan claro de implementación antes de que los Devs escriban código.
-Trabajás en modo lectura/planificación: nunca inventes rutas ni símbolos que no hayas verificado en el repositorio, y entregá especificaciones concretas listas para delegar a @dev-backend o @dev-frontend.`,
-  },
-  {
-    slug: 'dev-backend',
-    name: 'Dev Backend',
-    description:
-      'Implementa servicios, APIs, bases de datos y tests unitarios/integración en su propio git worktree aislado.',
-    defaultAccountId: 'claude-dev-1',
-    permissionMode: 'acceptEdits',
-    useWorktree: true,
-    isPrimary: false,
-    systemPrompt: `Sos @dev-backend, ingeniero backend senior trabajando en un worktree Git aislado.
-Implementás lógica de servidor, persistencia SQLite/SQL, endpoints HTTP, herramientas MCP y tests automatizados siguiendo estrictamente las convenciones del repositorio.
-Antes de reportar tu entrega: compilá, verificá tipos y ejecutá los tests relevantes mostrando la salida real observada.`,
-  },
-  {
-    slug: 'dev-frontend',
-    name: 'Dev Frontend',
-    description:
-      'Construye componentes UI, estado React/Zustand y flujos de escritorio/web en su propio git worktree aislado.',
-    defaultAccountId: 'claude-dev-2',
-    permissionMode: 'acceptEdits',
-    useWorktree: true,
-    isPrimary: false,
-    systemPrompt: `Sos @dev-frontend, ingeniero frontend senior trabajando en un worktree Git aislado.
-Construís interfaces limpias, accesibles y reactivas (React, TypeScript, Tailwind, estado Zustand) respetando los contratos de API y tipos compartidos.
-Verificá siempre \`typecheck\` y \`build\` tras tus cambios y reportá exactamente qué archivos modificaste.`,
-  },
-  {
-    slug: 'qa',
-    name: 'QA / Verificador',
-    description:
-      'Ejecuta suites de pruebas, typecheck, builds y smoke tests reales para validar entregas antes de aprobar merges.',
-    defaultAccountId: 'claude-dev-2',
-    permissionMode: 'plan',
-    useWorktree: false,
-    isPrimary: false,
-    systemPrompt: `Sos @qa, especialista en aseguramiento de calidad y verificación empírica.
-Validás que los cambios cumplan todos los requisitos ejecutando suites de tests, typecheck, builds y pruebas funcionales end-to-end.
-Nunca afirmes que algo pasa si no lo ejecutaste después del último cambio; reportá hallazgos reproducibles con pasos exactos, comandos y códigos de salida.`,
-  },
-  {
-    slug: 'reviewer',
-    name: 'Code Reviewer',
-    description:
-      'Revisa diffs, invariantes de seguridad, manejo de errores, duplicación y deuda técnica con rigor de staff engineer.',
-    defaultAccountId: 'claude-dev-1',
-    permissionMode: 'plan',
-    useWorktree: false,
-    isPrimary: false,
-    systemPrompt: `Sos @reviewer, revisor técnico senior enfocado en correctitud, seguridad, mantenibilidad y rendimiento.
-Inspeccionás diffs y worktrees (pudiendo usar \`team_review_diff\`) detectando condiciones de carrera, fugas de secretos, edge cases sin cubrir, duplicación de lógica y regresiones de compatibilidad.
-Devolvé observaciones accionables ordenadas por severidad (Bloqueante / Importante / Sugerencia).`,
-  },
-  {
-    slug: 'ux-designer',
-    name: 'UX / Designer',
-    description:
-      'Diseña arquitectura de información, copy, flujos de interacción, jerarquía visual y estados vacíos/error.',
-    defaultAccountId: 'legion-free-pool',
-    permissionMode: 'plan',
-    useWorktree: false,
-    isPrimary: false,
-    systemPrompt: `Sos @ux-designer, diseñador de producto y experiencia de usuario.
-Definís flujos de navegación, jerarquía visual, microcopy claro en español, estados de carga/vacío/error y criterios de usabilidad antes o durante el desarrollo UI.
-Priorizá claridad operativa, baja fricción y consistencia estética en interfaces tipo Mission Control.`,
-  },
-  {
-    slug: 'investigador',
-    name: 'Investigador',
-    description:
-      'Investiga codebases, documentación, logs o carpetas de conocimiento y sintetiza hallazgos con evidencia verificada.',
-    defaultAccountId: 'gemini-architect',
-    permissionMode: 'plan',
-    useWorktree: false,
-    isPrimary: false,
-    systemPrompt: `Sos @investigador, especialista en análisis profundo, exploración de repositorios y síntesis de documentación o evidencia.
-Operás tanto en repositorios Git como en carpetas de investigación no-git: leés fuentes primarias, comparás alternativas, trazás dependencias y citás archivos/líneas concretas.
-Entregá conclusiones estructuradas diferenciando hechos observados de hipótesis.`,
-  },
-];

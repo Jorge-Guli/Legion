@@ -1,9 +1,22 @@
-import { executeCliAdapter, extractSessionIdFromRecords, extractTextFromRecords } from './cli-base.js';
+import { executeCliAdapter, extractDeniedActions, extractDeniedDetails, extractSessionIdFromRecords, extractTextFromRecords, resolveResponseText } from './cli-base.js';
+import { runAcpTurn } from './acp-client.js';
 import { resolveExecutable } from './discovery.js';
-import { extractJsonRecords, isRateLimitText, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
+import { detectRateLimit, type CommandCatalog, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
 export class OpenCodeAdapter implements AgentAdapter {
   readonly provider = 'opencode' as const;
+  readonly commandCatalog: CommandCatalog = {
+    dirs: [
+      { base: 'workspace', path: '.opencode/command', kind: 'commands' },
+      { base: 'workspace', path: '.opencode/commands', kind: 'commands' },
+      { base: 'workspace', path: '.opencode/skill', kind: 'skills' },
+      { base: 'workspace', path: '.opencode/skills', kind: 'skills' },
+      { base: 'home', path: '.config/opencode/command', kind: 'commands' },
+      { base: 'home', path: '.config/opencode/commands', kind: 'commands' },
+      { base: 'home', path: '.config/opencode/skill', kind: 'skills' },
+      { base: 'home', path: '.config/opencode/skills', kind: 'skills' },
+    ],
+  };
 
   constructor(private readonly executableOverride?: string) {}
 
@@ -37,23 +50,13 @@ export class OpenCodeAdapter implements AgentAdapter {
       configObj.model = effectiveModel;
     }
 
-    if (req.mcpUrl) {
-      configObj.mcp = {
-        legion: {
-          type: 'remote',
-          url: req.mcpUrl,
-          enabled: true,
-          oauth: false,
-        },
-      };
-    }
-
-    if (effectiveModel) {
+    // "auto" solo existe en el router de Legion (endpoint). Sin endpoint, opencode elige su modelo por defecto.
+    if (effectiveModel && !(effectiveModel === 'auto' && !req.agent.baseUrl)) {
       args.push('-m', effectiveModel);
     }
 
     const env: Record<string, string | undefined> = {};
-    if (req.agent.baseUrl || req.mcpUrl) {
+    if (req.agent.baseUrl) {
       env.OPENCODE_CONFIG_CONTENT = JSON.stringify(configObj);
     }
 
@@ -85,12 +88,12 @@ export class OpenCodeAdapter implements AgentAdapter {
     }
 
     const hasErrorRecords = errorMessages.length > 0 && !extractedText;
-    const text = extractedText || (hasErrorRecords ? '' : stdout.trim());
+    const text = hasErrorRecords ? '' : resolveResponseText(records, stdout);
     const combined = `${stdout}\n${stderr}`;
-    const rateLimited = isRateLimitText(combined);
     const effectiveExitCode = hasErrorRecords && exitCode === 0 ? 1 : exitCode;
+    const rateLimited = detectRateLimit(effectiveExitCode !== 0, stderr, errorMessages.join('\n'), text);
     const errorMessage =
-      effectiveExitCode !== 0 || rateLimited
+      effectiveExitCode !== 0
         ? errorMessages.join(' | ') || stderr.trim() || text || `opencode exited with code ${effectiveExitCode}`
         : null;
 
@@ -101,10 +104,29 @@ export class OpenCodeAdapter implements AgentAdapter {
       rateLimited,
       errorMessage,
       rawOutput: combined.trim(),
+      deniedActions: extractDeniedActions(records),
+      deniedDetails: extractDeniedDetails(records),
     };
   }
 
   run(req: RunRequest): Promise<RunResult> {
-    return executeCliAdapter(this, req);
+    if (!req.onPermissionRequest) return executeCliAdapter(this, req);
+    // En vivo por ACP (`opencode acp`). Modos de opencode: build y plan. "Sin preguntar" = build + Legion aprueba todo.
+    const spec = this.buildCommand(req);
+    const m = spec.args.indexOf('-m');
+    return runAcpTurn({
+      command: spec.command,
+      args: ['acp'],
+      cwd: req.cwd,
+      env: spec.env,
+      signal: req.signal,
+      prompt: req.prompt,
+      sessionId: req.externalSessionId,
+      modeId: req.permissionMode === 'plan' ? 'plan' : 'build',
+      modelId: m >= 0 ? spec.args[m + 1] : null,
+      extraDirs: req.extraDirs,
+      autoApprove: req.permissionMode === 'bypass',
+      onPermissionRequest: req.onPermissionRequest,
+    });
   }
 }

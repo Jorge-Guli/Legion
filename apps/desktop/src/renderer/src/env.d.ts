@@ -6,6 +6,7 @@ export interface LegionBridge {
   selectFolder: () => Promise<string | null>;
   openInEditor: (path: string, editor?: 'code' | 'agy' | 'explorer') => Promise<void>;
   loginClaudeProfile: (configDir: string) => Promise<void>;
+  loginCodexProfile: (codexHome: string) => Promise<void>;
 }
 
 declare global {

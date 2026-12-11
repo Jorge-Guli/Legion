@@ -47,6 +47,8 @@ export class MockAdapter implements AgentAdapter {
         rateLimited: partial.rateLimited ?? false,
         errorMessage: partial.errorMessage ?? null,
         rawOutput: partial.rawOutput ?? partial.text ?? '',
+        deniedActions: partial.deniedActions,
+        deniedDetails: partial.deniedDetails,
       };
     }
     return {

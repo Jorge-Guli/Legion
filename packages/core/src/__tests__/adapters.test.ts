@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { AntigravityAdapter } from '../adapters/antigravity.js';
-import { ClaudeAdapter } from '../adapters/claude.js';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { runAcpTurn, toLivePermission } from '../adapters/acp-client.js';
+import { CodexAdapter, codexPolicy, parseCodexModel } from '../adapters/codex.js';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ClaudeAdapter, toLiveRequest } from '../adapters/claude.js';
 import { parseAgyModelsOutput, parseOpenCodeModelsOutput } from '../adapters/discovery.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { isRateLimitText } from '../adapters/types.js';
 
 describe('Adapters', () => {
-  it('builds ClaudeAdapter command with isolated CLAUDE_CONFIG_DIR, --resume, and --mcp-config', () => {
+  it('builds ClaudeAdapter command with isolated CLAUDE_CONFIG_DIR, --resume and permission mode', () => {
     const adapter = new ClaudeAdapter('C:/fake/claude.exe');
     const spec = adapter.buildCommand({
       agent: {
@@ -18,7 +23,6 @@ describe('Adapters', () => {
         baseUrl: null,
         hasApiKey: false,
         endpointPreset: null,
-        role: 'dev',
         status: 'ready',
         lastError: null,
         createdAt: '',
@@ -27,17 +31,15 @@ describe('Adapters', () => {
       prompt: 'Fix auth bug',
       cwd: 'C:/repo',
       externalSessionId: 'sess-xyz-123',
-      mcpConfigPath: 'C:/data/mcp.json',
-      permissionMode: 'acceptEdits',
+      permissionMode: 'auto',
     });
 
     expect(spec.command).toBe('C:/fake/claude.exe');
     expect(spec.args).toContain('--resume');
     expect(spec.args).toContain('sess-xyz-123');
-    expect(spec.args).toContain('--mcp-config');
-    expect(spec.args).toContain('C:/data/mcp.json');
+    expect(spec.args).not.toContain('--mcp-config');
     expect(spec.args).toContain('--permission-mode');
-    expect(spec.args).toContain('acceptEdits');
+    expect(spec.args).toEqual(expect.arrayContaining(['--permission-mode', 'auto']));
     expect(spec.env.CLAUDE_CONFIG_DIR).toBe('C:/Users/jorge/.claude-cuenta2');
   });
 
@@ -53,7 +55,6 @@ describe('Adapters', () => {
         baseUrl: null,
         hasApiKey: false,
         endpointPreset: null,
-        role: 'architect',
         status: 'ready',
         lastError: null,
         createdAt: '',
@@ -69,6 +70,18 @@ describe('Adapters', () => {
     expect(agySpec.args).toContain('--mode');
     expect(agySpec.args).toContain('plan');
 
+    const base = { agent: { ...agySpecAgent() }, prompt: 'x', cwd: 'C:/repo', extraDirs: ['C:/otra'] };
+    expect(agy.buildCommand({ ...base, permissionMode: 'auto' }).args).toEqual(
+      expect.arrayContaining(['--mode', 'auto', '--sandbox', '--add-dir', 'C:/otra'])
+    );
+    expect(agy.buildCommand({ ...base, permissionMode: 'bypass' }).args).toContain('--dangerously-skip-permissions');
+    const claudeArgs = new ClaudeAdapter('C:/fake/claude.exe').buildCommand({
+      ...base,
+      agent: { ...base.agent, provider: 'claude' },
+      permissionMode: 'bypass',
+    }).args;
+    expect(claudeArgs).toEqual(expect.arrayContaining(['--permission-mode', 'bypassPermissions', '--add-dir', 'C:/otra']));
+
     const oc = new OpenCodeAdapter('C:/fake/opencode.exe');
     const ocSpec = oc.buildCommand({
       agent: {
@@ -80,7 +93,6 @@ describe('Adapters', () => {
         baseUrl: null,
         hasApiKey: false,
         endpointPreset: null,
-        role: 'dev',
         status: 'ready',
         lastError: null,
         createdAt: '',
@@ -97,7 +109,7 @@ describe('Adapters', () => {
     expect(ocSpec.args).toContain('deepseek/deepseek-chat');
   });
 
-  it('injects OPENCODE_CONFIG_CONTENT with legion_endpoint provider and remote mcp.legion', () => {
+  it('injects OPENCODE_CONFIG_CONTENT with legion_endpoint provider', () => {
     const oc = new OpenCodeAdapter('C:/fake/opencode.exe');
     const spec = oc.buildCommand({
       agent: {
@@ -109,7 +121,6 @@ describe('Adapters', () => {
         baseUrl: 'http://localhost:11434/v1',
         hasApiKey: true,
         endpointPreset: 'ollama',
-        role: 'dev',
         status: 'ready',
         lastError: null,
         createdAt: '',
@@ -118,7 +129,6 @@ describe('Adapters', () => {
       prompt: 'Implementa parser',
       cwd: 'C:/repo',
       apiKey: 'secret-token-123',
-      mcpUrl: 'http://127.0.0.1:4780/mcp?workspaceId=ws1&agentId=oc-ollama',
     });
 
     expect(spec.args).toContain('-m');
@@ -135,9 +145,7 @@ describe('Adapters', () => {
           models: Record<string, { name: string }>;
         };
       };
-      mcp: {
-        legion: { type: string; url: string; enabled: boolean; oauth: boolean };
-      };
+      mcp?: unknown;
     };
 
     expect(parsed.model).toBe('legion_endpoint/qwen2.5-coder:14b');
@@ -145,12 +153,7 @@ describe('Adapters', () => {
     expect(parsed.provider.legion_endpoint.options.baseURL).toBe('http://localhost:11434/v1');
     expect(parsed.provider.legion_endpoint.options.apiKey).toBe('secret-token-123');
     expect(parsed.provider.legion_endpoint.models['qwen2.5-coder:14b']).toEqual({ name: 'qwen2.5-coder:14b' });
-    expect(parsed.mcp.legion).toEqual({
-      type: 'remote',
-      url: 'http://127.0.0.1:4780/mcp?workspaceId=ws1&agentId=oc-ollama',
-      enabled: true,
-      oauth: false,
-    });
+    expect(parsed.mcp).toBeUndefined();
   });
 
   it('detects rate limit messages cleanly', () => {
@@ -189,7 +192,6 @@ describe('Adapters', () => {
         baseUrl: null,
         hasApiKey: false,
         endpointPreset: null,
-        role: 'dev',
         status: 'ready',
         lastError: null,
         createdAt: '',
@@ -226,5 +228,432 @@ describe('Adapters', () => {
       { id: 'opencode/deepseek-v4-pro', label: 'opencode/deepseek-v4-pro' },
       { id: 'opencode/big-pickle', label: 'opencode/big-pickle' },
     ]);
+  });
+});
+
+describe('Rate-limit detection (sin falsos positivos)', () => {
+  const claude = new ClaudeAdapter('C:/fake/claude.exe');
+
+  it('no marca rate limit en una respuesta exitosa que menciona "usage limit" / 429', () => {
+    const stdout = JSON.stringify({
+      type: 'result',
+      is_error: false,
+      duration_ms: 429,
+      session_id: 'abc',
+      result: 'Revisé el manejo de rate limit y el usage limit reached; el HTTP 429 se reintenta.',
+    });
+    const res = claude.parseOutput(stdout, '', 0);
+    expect(res.rateLimited).toBe(false);
+    expect(res.errorMessage).toBeNull();
+  });
+
+  it('marca rate limit cuando la ejecución falla con mensaje de límite', () => {
+    const stdout = JSON.stringify({
+      type: 'result',
+      is_error: true,
+      result: 'Claude AI usage limit reached|1765000000',
+    });
+    const res = claude.parseOutput(stdout, '', 1);
+    expect(res.rateLimited).toBe(true);
+  });
+
+  it('Antigravity con response vacía y acciones denegadas: sin JSON crudo, con la lista de denegadas', () => {
+    const out = JSON.stringify({
+      conversation_id: 'f142f6db',
+      status: 'SUCCESS',
+      response: '',
+      num_turns: 1,
+      denied_actions: [{ action: 'command', display_name: 'Bash' }],
+    });
+    const res = new AntigravityAdapter('agy').parseOutput(out, '', 0, null);
+    expect(res.text).toBe('');
+    expect(res.externalSessionId).toBe('f142f6db');
+    expect(res.deniedActions).toEqual(['Bash']);
+
+    const ok = new AntigravityAdapter('agy').parseOutput(JSON.stringify({ conversation_id: 'c1', response: 'Listo' }), '', 0, null);
+    expect(ok.text).toBe('Listo');
+
+    const claude = new ClaudeAdapter('claude').parseOutput(
+      JSON.stringify({ session_id: 's1', result: '', permission_denials: [{ tool_name: 'Bash' }] }),
+      '',
+      0,
+      null
+    );
+    expect(claude.text).toBe('');
+    expect(claude.deniedActions).toEqual(['Bash']);
+
+    // Salida que no es JSON: se usa tal cual
+    expect(new AntigravityAdapter('agy').parseOutput('hola', '', 0, null).text).toBe('hola');
+  });
+});
+
+function agySpecAgent() {
+  return {
+    id: 'gem-1',
+    name: 'Gemini',
+    provider: 'antigravity' as const,
+    model: '',
+    configDir: null,
+    baseUrl: null,
+    hasApiKey: false,
+    endpointPreset: null,
+    status: 'ready' as const,
+    lastError: null,
+    createdAt: '',
+    updatedAt: '',
+  };
+}
+
+describe('extractDeniedDetails', () => {
+  it('muestra herramienta y objetivo cuando el CLI lo informa', async () => {
+    const { extractDeniedDetails } = await import('../adapters/cli-base.js');
+    expect(
+      extractDeniedDetails([
+        { denied_actions: [{ display_name: 'Bash', target: 'npm test' }, { display_name: 'Edit' }] },
+        { permission_denials: [{ tool_name: 'Write', tool_input: { file_path: 'index.html' } }] },
+      ])
+    ).toEqual(['Bash (npm test)', 'Edit', 'Write (index.html)']);
+  });
+});
+
+describe('ClaudeAdapter en vivo (permission prompts por stdio)', () => {
+  // CLI falso que habla el protocolo stream-json de Claude Code: pide permiso para Bash, después pregunta.
+  const FAKE_CLI = `
+import { createInterface } from 'node:readline';
+const out = (o) => process.stdout.write(JSON.stringify(o) + String.fromCharCode(10));
+const args = process.argv.slice(2).join(' ');
+const waiting = new Map();
+const ask = (id, tool_name, input) => new Promise((resolve) => {
+  waiting.set(id, resolve);
+  out({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name, input } });
+});
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line);
+  if (m.type === 'control_response') { waiting.get(m.response.request_id)?.(m.response.response); return; }
+  if (m.type !== 'user') return;
+  out({ type: 'system', subtype: 'init', session_id: 'fake-sess' });
+  const bash = await ask('r1', 'Bash', { command: 'npm test' });
+  const q = await ask('r2', 'AskUserQuestion', { questions: [{ question: 'Color?', options: [{ label: 'Rojo' }, { label: 'Azul' }] }] });
+  out({ type: 'result', subtype: 'success', is_error: false, session_id: 'fake-sess',
+    result: 'bash=' + bash.behavior + ' color=' + (q.updatedInput?.answers?.['Color?'] ?? '-') + ' live=' + args.includes('--permission-prompt-tool stdio'),
+    permission_denials: bash.behavior === 'deny' ? [{ tool_name: 'Bash', tool_input: { command: 'npm test' } }] : [] });
+});
+`;
+
+  function fakeClaude(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'legion-fake-claude-'));
+    writeFileSync(join(dir, 'fake.mjs'), FAKE_CLI);
+    if (process.platform === 'win32') {
+      const cmd = join(dir, 'claude.cmd');
+      writeFileSync(cmd, `@"${process.execPath}" "%~dp0fake.mjs" %*\r\n`);
+      return cmd;
+    }
+    const sh = join(dir, 'claude');
+    writeFileSync(sh, `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake.mjs" "$@"\n`);
+    chmodSync(sh, 0o755);
+    return sh;
+  }
+
+  const agent = {
+    id: 'c1', name: 'Claude', provider: 'claude' as const, model: 'haiku', configDir: null, baseUrl: null,
+    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, createdAt: '', updatedAt: '',
+  };
+
+  it('pausa el turno, pregunta a Legion y le contesta al CLI (permitir/rechazar/responder)', async () => {
+    const adapter = new ClaudeAdapter(fakeClaude());
+    const asked: string[] = [];
+    const res = await adapter.run({
+      agent,
+      prompt: 'hacé algo',
+      cwd: tmpdir(),
+      permissionMode: 'auto',
+      onPermissionRequest: async (r) => {
+        asked.push(`${r.kind}:${r.details.join('|')}`);
+        return r.kind === 'question' ? { approve: true, answers: { 'Color?': 'Azul' } } : { approve: false };
+      },
+    });
+    expect(asked).toEqual(['tool:Bash (npm test)', 'question:Color?']);
+    expect(res.text).toBe('bash=deny color=Azul live=true');
+    expect(res.externalSessionId).toBe('fake-sess');
+    expect(res.exitCode).toBe(0);
+    // Lo que el usuario ya rechazó en vivo no se vuelve a preguntar al final.
+    expect(res.deniedActions).toEqual([]);
+  }, 20_000);
+
+  it('traduce ExitPlanMode y AskUserQuestion a pedidos de Legion', () => {
+    expect(toLiveRequest('ExitPlanMode', { plan: '1. hacer' })).toMatchObject({ kind: 'plan', plan: '1. hacer' });
+    expect(toLiveRequest('Write', { file_path: 'a.txt', content: 'x' })).toEqual({ kind: 'tool', toolName: 'Write', details: ['Write (a.txt)'] });
+    const q = toLiveRequest('AskUserQuestion', { questions: [{ question: '¿?', header: 'H', options: [{ label: 'A', description: 'd' }] }] });
+    expect(q.questions).toEqual([{ question: '¿?', header: 'H', multiSelect: false, options: [{ label: 'A', description: 'd' }] }]);
+  });
+});
+
+describe('Cliente ACP (agy / opencode en vivo)', () => {
+  // Agente ACP falso: anuncia modos, pide permiso para un comando y le pide al cliente escribir un archivo.
+  const FAKE_ACP = `
+import { createInterface } from 'node:readline';
+const NL = String.fromCharCode(10);
+const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + NL);
+const waiting = new Map();
+let next = 1000;
+const ask = (method, params) => new Promise((resolve) => { const id = next++; waiting.set(id, resolve); out({ id, method, params }); });
+const state = { mode: 'default', model: 'm-default', resumed: null, dirs: null };
+const update = (sessionId, u) => out({ method: 'session/update', params: { sessionId, update: u } });
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line);
+  if (m.method === undefined) { waiting.get(m.id)?.(m.result ?? { error: m.error }); return; }
+  const p = m.params ?? {};
+  const reply = (result) => out({ id: m.id, result });
+  const session = (id) => ({ sessionId: id, modes: { currentModeId: state.mode, availableModes: [{ id: 'default' }, { id: 'auto' }, { id: 'plan' }] }, models: { currentModelId: state.model } });
+  switch (m.method) {
+    case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, additionalDirectories: {} } } });
+    case 'session/new': state.dirs = p.additionalDirectories ?? null; return reply(session('nuevo-1'));
+    case 'session/resume': state.resumed = p.sessionId; return reply(session(p.sessionId));
+    case 'session/set_mode': state.mode = p.modeId; return reply({});
+    case 'session/set_model': state.model = p.modelId; return reply({});
+    case 'session/prompt': {
+      const sid = p.sessionId;
+      update(sid, { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'npm test', kind: 'execute', status: 'pending', rawInput: { command: 'npm test' } });
+      const perm = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 't1' }, options: [
+        { optionId: 'si', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Deny', kind: 'reject_once' }] });
+      const choice = perm.outcome?.optionId ?? 'cancelled';
+      const w = await ask('fs/write_text_file', { sessionId: sid, path: p.prompt[0].text.split('|')[1], content: 'ESCRITO' });
+      update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'perm=' + choice } });
+      update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' mode=' + state.mode + ' model=' + state.model } });
+      update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' resumed=' + state.resumed + ' dirs=' + JSON.stringify(state.dirs) + ' write=' + (w && !w.error) } });
+      reply({ stopReason: 'end_turn' });
+      // Como opencode: el último fragmento llega después de responder el prompt.
+      setTimeout(() => update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' fin' } }), 100);
+      return;
+    }
+    default: out({ id: m.id, error: { code: -32601, message: 'no' } });
+  }
+});
+`;
+
+  const agyAgent = {
+    id: 'a1', name: 'Agy', provider: 'antigravity' as const, model: 'm-elegido', configDir: null, baseUrl: null,
+    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, createdAt: '', updatedAt: '',
+  };
+
+  it('pide permiso en vivo, escribe archivos por el CLI y aplica modo, modelo y carpetas extra', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legion-acp-'));
+    const target = join(dir, 'sub', 'salida.txt');
+    const adapter = new AntigravityAdapter(writeFakeCli(FAKE_ACP, 'agy'));
+    const asked: string[] = [];
+    const res = await adapter.run({
+      agent: agyAgent,
+      prompt: `hacé algo|${target}`,
+      cwd: dir,
+      permissionMode: 'auto',
+      extraDirs: ['C:/otra'],
+      onPermissionRequest: async (r) => {
+        asked.push(r.details.join('|'));
+        return { approve: true };
+      },
+    });
+    expect(res.errorMessage).toBeNull();
+    expect(asked).toEqual(['Comando (npm test)']);
+    expect(res.text).toBe('perm=si mode=auto model=m-elegido resumed=null dirs=["C:/otra"] write=true fin');
+    expect(res.externalSessionId).toBe('nuevo-1');
+    expect(readFileSync(target, 'utf8')).toBe('ESCRITO');
+  }, 20_000);
+
+  it('retoma la conversación del CLI; rechazar y "Sin preguntar" se contestan con la opción del CLI', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legion-acp-'));
+    const adapter = new AntigravityAdapter(writeFakeCli(FAKE_ACP, 'agy'));
+    const rejected = await adapter.run({
+      agent: agyAgent,
+      prompt: `x|${join(dir, 'a.txt')}`,
+      cwd: dir,
+      permissionMode: 'plan',
+      externalSessionId: 'conv-7',
+      onPermissionRequest: async () => ({ approve: false }),
+    });
+    expect(rejected.text).toContain('perm=no mode=plan');
+    expect(rejected.text).toContain('resumed=conv-7');
+    expect(rejected.externalSessionId).toBe('conv-7');
+
+    let asked = 0;
+    const bypass = await adapter.run({
+      agent: agyAgent,
+      prompt: `x|${join(dir, 'b.txt')}`,
+      cwd: dir,
+      permissionMode: 'bypass',
+      onPermissionRequest: async () => {
+        asked++;
+        return { approve: false };
+      },
+    });
+    expect(asked).toBe(0);
+    expect(bypass.text).toContain('perm=si mode=auto');
+  }, 20_000);
+
+  it('traduce el tool call de ACP a un detalle legible', () => {
+    expect(toLivePermission({ kind: 'edit', title: 'File a.txt', locations: [{ path: 'C:/p/a.txt' }] }).details).toEqual(['Editar (C:/p/a.txt)']);
+    expect(toLivePermission({ kind: 'execute', title: 'bash' }).details).toEqual(['Comando (bash)']);
+    expect(toLivePermission({ name: 'run_command', kind: 'execute', rawInput: { CommandLine: 'node -v' } })).toEqual({
+      kind: 'tool',
+      toolName: 'run_command',
+      details: ['Comando (node -v)'],
+    });
+  });
+
+  it('si el CLI no arranca, el turno falla con un error legible', async () => {
+    const res = await runAcpTurn({ command: join(tmpdir(), 'no-existe-legion.exe'), args: ['acp'], cwd: tmpdir(), prompt: 'x' });
+    expect(res.exitCode).not.toBe(0);
+    expect(res.errorMessage).toBeTruthy();
+  });
+});
+
+function writeFakeCli(script: string, name: string): string {
+  const dir = mkdtempSync(join(tmpdir(), `legion-fake-${name}-`));
+  writeFileSync(join(dir, 'fake.mjs'), script);
+  if (process.platform === 'win32') {
+    const cmd = join(dir, `${name}.cmd`);
+    writeFileSync(cmd, `@"${process.execPath}" "%~dp0fake.mjs" %*\r\n`);
+    return cmd;
+  }
+  const sh = join(dir, name);
+  writeFileSync(sh, `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake.mjs" "$@"\n`);
+  chmodSync(sh, 0o755);
+  return sh;
+}
+
+describe('CodexAdapter (codex app-server en vivo)', () => {
+  // app-server falso: pide aprobar un comando y un cambio de archivo, pregunta, y termina el turno.
+  const FAKE_CODEX = `
+import { createInterface } from 'node:readline';
+const NL = String.fromCharCode(10);
+const out = (o) => process.stdout.write(JSON.stringify(o) + NL);
+const waiting = new Map();
+let next = 500;
+const ask = (method, params) => new Promise((resolve) => { const id = next++; waiting.set(id, resolve); out({ id, method, params }); });
+const st = { thread: null };
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line);
+  if (m.method === undefined) { waiting.get(m.id)?.(m.result ?? { error: m.error }); return; }
+  const p = m.params ?? {};
+  const reply = (result) => out({ id: m.id, result });
+  if (m.method === 'initialize') return reply({ userAgent: 'fake' });
+  if (m.method === 'initialized') return;
+  if (m.method === 'thread/start') { st.thread = { id: 'th-nuevo', params: p }; return reply({ thread: { id: 'th-nuevo' } }); }
+  if (m.method === 'thread/resume') { st.thread = { id: p.threadId, params: p }; return reply({ thread: { id: p.threadId } }); }
+  if (m.method === 'thread/compact/start') {
+    reply({});
+    out({ method: 'item/completed', params: { item: { type: 'contextCompaction', id: 'k1' } } });
+    out({ method: 'thread/compacted', params: { threadId: p.threadId } });
+    return;
+  }
+  if (m.method === 'review/start') {
+    reply({ reviewThreadId: p.threadId, turn: { id: 'turn-r', status: 'inProgress' } });
+    out({ method: 'item/completed', params: { item: { type: 'exitedReviewMode', id: 'r1', review: 'review:' + JSON.stringify(p.target) } } });
+    out({ method: 'turn/completed', params: { threadId: p.threadId, turn: { id: 'turn-r', status: 'completed', items: [] } } });
+    return;
+  }
+  if (m.method === 'turn/start') {
+    reply({ turn: { id: 'turn-1', status: 'inProgress' } });
+    const tid = st.thread.id;
+    const cmd = await ask('item/commandExecution/requestApproval', { threadId: tid, turnId: 'turn-1', itemId: 'c1', startedAtMs: 1, command: 'powershell -Command npm test', commandActions: [{ type: 'unknown', command: 'npm test' }] });
+    out({ method: 'item/started', params: { item: { type: 'fileChange', id: 'f1', changes: [{ path: 'src/a.ts' }], status: 'inProgress' } } });
+    const file = await ask('item/fileChange/requestApproval', { threadId: tid, turnId: 'turn-1', itemId: 'f1', startedAtMs: 2 });
+    const q = await ask('item/tool/requestUserInput', { threadId: tid, turnId: 'turn-1', itemId: 'q1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Color?', options: [{ label: 'Rojo', description: '' }, { label: 'Azul', description: '' }] }] });
+    out({ method: 'item/agentMessage/delta', params: { delta: 'pensando...' } });
+    const summary = 'cmd=' + cmd.decision + ' file=' + file.decision + ' color=' + q.answers.color.answers.join('|') +
+      ' sandbox=' + st.thread.params.sandbox + ' policy=' + st.thread.params.approvalPolicy + ' model=' + (st.thread.params.model ?? '-') +
+      ' provider=' + (st.thread.params.modelProvider ?? '-') + ' roots=' + JSON.stringify(st.thread.params.config?.sandbox_workspace_write?.writable_roots ?? null);
+    out({ method: 'item/completed', params: { item: { type: 'agentMessage', id: 'm1', text: summary } } });
+    out({ method: 'turn/completed', params: { threadId: tid, turn: { id: 'turn-1', status: 'completed', items: [{ type: 'agentMessage', text: summary }] } } });
+    return;
+  }
+  out({ id: m.id, error: { code: -32601, message: 'no' } });
+});
+`;
+
+  const codexAgent = {
+    id: 'x1', name: 'Codex', provider: 'codex' as const, model: 'ollama/gemma4:12b', configDir: null, baseUrl: null,
+    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, createdAt: '', updatedAt: '',
+  };
+
+  it('pide aprobación de comandos y archivos, contesta preguntas y aplica sandbox, modelo y carpetas extra', async () => {
+    const adapter = new CodexAdapter(writeFakeCli(FAKE_CODEX, 'codex'));
+    const asked: string[] = [];
+    const res = await adapter.run({
+      agent: codexAgent,
+      prompt: 'hacé algo',
+      cwd: tmpdir(),
+      permissionMode: 'auto',
+      extraDirs: ['C:/otra'],
+      onPermissionRequest: async (r) => {
+        asked.push(`${r.kind}:${r.details.join('|')}`);
+        if (r.kind === 'question') return { approve: true, answers: { 'Color?': 'Azul' } };
+        return { approve: r.toolName === 'commandExecution' };
+      },
+    });
+    expect(res.errorMessage).toBeNull();
+    expect(asked).toEqual(['tool:Comando (npm test)', 'tool:Editar (src/a.ts)', 'question:Color?']);
+    expect(res.text).toBe(
+      'cmd=accept file=decline color=Azul sandbox=workspace-write policy=on-request model=gemma4:12b provider=ollama roots=["C:/otra"]'
+    );
+    expect(res.externalSessionId).toBe('th-nuevo');
+  }, 20_000);
+
+  it('retoma el hilo; "Solo lectura" es read-only y "Sin preguntar" aprueba solo', async () => {
+    const adapter = new CodexAdapter(writeFakeCli(FAKE_CODEX, 'codex'));
+    const plan = await adapter.run({
+      agent: { ...codexAgent, model: 'default' },
+      prompt: 'x',
+      cwd: tmpdir(),
+      permissionMode: 'plan',
+      externalSessionId: 'th-7',
+      onPermissionRequest: async (r) => (r.kind === 'question' ? { approve: true, answers: { 'Color?': 'Rojo' } } : { approve: false }),
+    });
+    expect(plan.externalSessionId).toBe('th-7');
+    expect(plan.text).toContain('cmd=decline file=decline color=Rojo sandbox=read-only policy=on-request model=- provider=-');
+
+    let asked = 0;
+    const bypass = await adapter.run({
+      agent: { ...codexAgent, model: 'gpt-x' },
+      prompt: 'x',
+      cwd: tmpdir(),
+      permissionMode: 'bypass',
+      onPermissionRequest: async (r) => {
+        if (r.kind !== 'question') asked++;
+        return { approve: true, answers: { 'Color?': 'Azul' } };
+      },
+    });
+    expect(asked).toBe(0);
+    expect(bypass.text).toContain('cmd=accept file=accept color=Azul sandbox=danger-full-access policy=never model=gpt-x');
+  }, 20_000);
+
+  it('/compact y /review usan los métodos propios del app-server', async () => {
+    const adapter = new CodexAdapter(writeFakeCli(FAKE_CODEX, 'codex'));
+    const base = { agent: codexAgent, cwd: tmpdir(), permissionMode: 'auto' as const, externalSessionId: 'th-1', onPermissionRequest: async () => ({ approve: false }) };
+    expect((await adapter.run({ ...base, prompt: '/compact' })).text).toBe('Conversación compactada.');
+    expect((await adapter.run({ ...base, prompt: '/review' })).text).toBe('review:{"type":"uncommittedChanges"}');
+    expect((await adapter.run({ ...base, prompt: '/review mirá src' })).text).toBe('review:{"type":"custom","instructions":"mirá src"}');
+  }, 20_000);
+
+  it('modo clásico: codex exec --json con resume, sandbox y perfil aislado', () => {
+    const spec = new CodexAdapter('codex').buildCommand({
+      agent: { ...codexAgent, model: 'gpt-x', configDir: 'C:/perfiles/codex2' },
+      prompt: 'hola',
+      cwd: tmpdir(),
+      permissionMode: 'plan',
+      externalSessionId: 'th-9',
+    });
+    expect(spec.args).toEqual(['exec', 'resume', 'th-9', '--json', '--skip-git-repo-check', '-s', 'read-only', '-m', 'gpt-x', 'hola']);
+    expect(spec.env).toEqual({ CODEX_HOME: 'C:/perfiles/codex2' });
+    const parsed = new CodexAdapter('codex').parseOutput(
+      [
+        JSON.stringify({ type: 'thread.started', thread_id: 'th-9' }),
+        JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'listo' } }),
+      ].join('\n'),
+      '',
+      0
+    );
+    expect(parsed).toMatchObject({ text: 'listo', externalSessionId: 'th-9', exitCode: 0, errorMessage: null });
+    expect(parseCodexModel('default')).toEqual({});
+    expect(codexPolicy('auto')).toEqual({ sandbox: 'workspace-write', approvalPolicy: 'on-request' });
   });
 });

@@ -1,70 +1,151 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../db/database.js';
 import { LegionRepository } from '../db/repositories.js';
 
 describe('Database & LegionRepository', () => {
-  it('initializes tables and handles CRUD + single-architect invariant', () => {
+  it('cuentas, sesiones, sesiones de CLI y mensajes', () => {
     const db = openDatabase(':memory:');
     const repo = new LegionRepository(db);
 
-    const ws = repo.createWorkspace({
-      name: 'demo-repo',
-      path: '/tmp/demo-repo',
-      mode: 'git',
-      defaultBranch: 'main',
-    });
-    expect(ws.mode).toBe('git');
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo', mode: 'git', defaultBranch: 'main' });
     expect(repo.listWorkspaces()).toHaveLength(1);
+    expect(ws.extraDirs).toEqual([]);
+    expect(repo.setWorkspaceExtraDirs(ws.id, ['C:/otra', 'C:/otra', ' '])?.extraDirs).toEqual(['C:/otra']);
 
-    const gemini = repo.createAgent({
-      id: 'gemini-1',
-      name: 'Gemini One',
-      provider: 'antigravity',
-      model: 'gemini-3-pro',
-      role: 'architect',
-    });
-    const claude1 = repo.createAgent({
-      id: 'claude-1',
-      name: 'Claude 1',
-      provider: 'claude',
-      model: 'sonnet',
-      configDir: 'C:/Users/test/.claude',
-      role: 'dev',
-    });
-    expect(repo.getActiveArchitect()?.id).toBe(gemini.id);
+    const claude = repo.createAgent({ id: 'claude-1', name: 'Claude 1', provider: 'claude', model: 'sonnet' });
+    expect(claude).toMatchObject({ status: 'ready', hasApiKey: false });
+    expect('role' in claude).toBe(false);
 
-    // Promoting claude1 to architect demotes gemini automatically
-    repo.updateAgent(claude1.id, { role: 'architect' });
-    expect(repo.getActiveArchitect()?.id).toBe(claude1.id);
-    expect(repo.getAgent(gemini.id)?.role).toBe('idle');
+    const s1 = repo.createSession({ workspaceId: ws.id, accountId: claude.id });
+    const s2 = repo.createSession({ workspaceId: ws.id });
+    expect(s1).toMatchObject({ title: 'Sesión 1', accountId: 'claude-1', model: null, permissionMode: 'auto', busy: false });
+    expect(s2.title).toBe('Sesión 2');
+    expect(repo.updateSession(s2.id, { model: 'opus', permissionMode: 'plan' })).toMatchObject({ model: 'opus', permissionMode: 'plan' });
 
-    // Sessions, tasks, messages, locks
-    const session = repo.upsertSession({
-      workspaceId: ws.id,
-      agentId: claude1.id,
-      externalSessionId: 'sess-abc',
-      worktreePath: '/tmp/demo-repo/.legion-wt/claude-1',
-      branchName: 'legion/claude-1',
-    });
-    expect(session.externalSessionId).toBe('sess-abc');
+    repo.setCliSessionId(s1.id, claude.id, 'cli-1');
+    repo.setCliSessionId(s1.id, claude.id, 'cli-2');
+    expect(repo.getCliSessionId(s1.id, claude.id)).toBe('cli-2');
+    expect(repo.getCliSessionId(s2.id, claude.id)).toBeNull();
 
-    const task = repo.createTask({
-      workspaceId: ws.id,
-      title: 'Implement auth',
-      assignedAgentId: claude1.id,
-    });
-    expect(task.status).toBe('todo');
+    const m = repo.createMessage({ sessionId: s1.id, role: 'user', content: 'Hola', accountId: claude.id });
+    expect(m).toMatchObject({ workspaceId: ws.id, sessionId: s1.id, role: 'user' });
+    expect(repo.listMessages(s1.id)).toHaveLength(1);
+    expect(repo.listMessages(s2.id)).toHaveLength(0);
 
-    const msg = repo.createMessage({
-      workspaceId: ws.id,
-      fromId: 'human',
-      toId: claude1.id,
-      type: 'chat',
-      content: 'Hola equipo',
-    });
-    expect(msg.content).toBe('Hola equipo');
-    expect(repo.listMessages(ws.id)).toHaveLength(1);
+    // Borrar la cuenta deja la sesión sin cuenta y conserva el historial
+    repo.deleteAgent(claude.id);
+    expect(repo.getSession(s1.id)?.accountId).toBeNull();
+    expect(repo.listMessages(s1.id)).toHaveLength(1);
 
+    // Borrar la sesión borra sus mensajes
+    repo.deleteSession(s1.id);
+    expect(repo.listMessages(s1.id)).toHaveLength(0);
     db.close();
+  });
+
+  it('migra permisos viejos (acceptEdits) a auto', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo', mode: 'git', defaultBranch: 'main' });
+    const a = repo.createSession({ workspaceId: ws.id });
+    const b = repo.createSession({ workspaceId: ws.id, permissionMode: 'plan' });
+    // Simula una base v2: CHECK viejo y filas con acceptEdits.
+    db.exec(`PRAGMA foreign_keys = OFF;
+      CREATE TABLE old AS SELECT * FROM chat_sessions; DROP TABLE chat_sessions;
+      CREATE TABLE chat_sessions (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, title TEXT NOT NULL, account_id TEXT, model TEXT,
+        permission_mode TEXT NOT NULL DEFAULT 'acceptEdits' CHECK (permission_mode IN ('plan', 'acceptEdits')),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      INSERT INTO chat_sessions SELECT id, workspace_id, title, account_id, model,
+        CASE WHEN permission_mode = 'plan' THEN 'plan' ELSE 'acceptEdits' END, created_at, updated_at FROM old;
+      DROP TABLE old; PRAGMA user_version = 2;`);
+    db.close();
+
+    const repo2 = new LegionRepository(openDatabase(file));
+    expect(repo2.getSession(a.id)?.permissionMode).toBe('auto');
+    expect(repo2.getSession(b.id)?.permissionMode).toBe('plan');
+  });
+
+  it('v7: quita el CHECK de agents.provider sin perder cuentas ni sesiones', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo7', mode: 'git', defaultBranch: 'main' });
+    const acc = repo.createAgent({ name: 'Claude', provider: 'claude', model: 'default' });
+    const s = repo.createSession({ workspaceId: ws.id, accountId: acc.id });
+    // Simula una base v6: agents con el CHECK viejo de proveedores.
+    db.exec(`PRAGMA foreign_keys = OFF;
+      CREATE TABLE old AS SELECT * FROM agents; DROP TABLE agents;
+      CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL,
+        provider TEXT NOT NULL CHECK (provider IN ('antigravity', 'claude', 'opencode', 'mock')),
+        model TEXT NOT NULL, config_dir TEXT, base_url TEXT, api_key TEXT, endpoint_preset TEXT, role TEXT,
+        status TEXT NOT NULL DEFAULT 'ready', last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      INSERT INTO agents SELECT id, name, provider, model, config_dir, base_url, api_key, endpoint_preset, role,
+        status, last_error, created_at, updated_at FROM old;
+      DROP TABLE old; PRAGMA user_version = 6;`);
+    db.close();
+
+    const db2 = openDatabase(file);
+    const repo2 = new LegionRepository(db2);
+    expect(repo2.getAgent(acc.id)?.name).toBe('Claude');
+    expect(repo2.getSession(s.id)?.accountId).toBe(acc.id);
+    expect(repo2.createAgent({ name: 'Codex', provider: 'codex', model: 'default' }).provider).toBe('codex');
+    expect(db2.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    db2.close();
+  });
+
+  it('v9: la cuenta del pool pasa a ser la de FreeLLMAPI y las tablas del pool se borran', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo9', mode: 'git', defaultBranch: 'main' });
+    const pool = repo.createAgent({ name: 'Modelos gratis', provider: 'opencode', model: 'auto', baseUrl: 'http://127.0.0.1:4780/v1' });
+    const extra = repo.createAgent({ name: 'Otro pool', provider: 'opencode', model: 'auto', baseUrl: 'http://127.0.0.1:4780/v1' });
+    const s1 = repo.createSession({ workspaceId: ws.id, accountId: pool.id, model: 'google/gemma:free' });
+    const s2 = repo.createSession({ workspaceId: ws.id, accountId: extra.id });
+    // Simula una base v8: cuentas del pool y sus tablas.
+    db.exec(`UPDATE agents SET endpoint_preset = 'legion_free_pool';
+      CREATE TABLE router_settings (id TEXT PRIMARY KEY);
+      CREATE TABLE router_providers (id TEXT PRIMARY KEY, agent_id TEXT);
+      INSERT INTO router_providers VALUES ('p1', '${pool.id}');
+      PRAGMA user_version = 8;`);
+    db.close();
+
+    const db2 = openDatabase(file);
+    const repo2 = new LegionRepository(db2);
+    expect(repo2.getAgent(pool.id)).toMatchObject({ name: 'Gratis (FreeLLMAPI)', endpointPreset: 'freellmapi', model: 'auto' });
+    expect(repo2.getAgent(extra.id)).toBeNull();
+    expect(repo2.getSession(s1.id)).toMatchObject({ accountId: pool.id, model: 'auto' });
+    expect(repo2.getSession(s2.id)?.accountId).toBe(pool.id);
+    const tables = db2.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'router_%'").all();
+    expect(tables).toEqual([]);
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(9);
+    db2.close();
+  });
+
+  it('limpia respuestas guardadas como JSON crudo del CLI', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo2', mode: 'git', defaultBranch: 'main' });
+    const s = repo.createSession({ workspaceId: ws.id });
+    const raw = repo.createMessage({
+      sessionId: s.id,
+      role: 'assistant',
+      content: '{"conversation_id":"c1","status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"display_name":"Bash"}]}',
+    });
+    const ok = repo.createMessage({ sessionId: s.id, role: 'assistant', content: '{"response":"hola","session_id":"x"}' });
+    const userJson = repo.createMessage({ sessionId: s.id, role: 'assistant', content: '{"a":1}' });
+    db.exec('PRAGMA user_version = 4;');
+    db.close();
+
+    const after = new LegionRepository(openDatabase(file)).listMessages(s.id);
+    const byId = new Map(after.map((m) => [m.id, m]));
+    expect(byId.get(raw.id)).toMatchObject({ role: 'system', content: 'Terminó sin respuesta: el CLI bloqueó Bash por permisos.' });
+    expect(byId.get(ok.id)?.content).toBe('hola');
+    expect(byId.get(userJson.id)?.content).toBe('{"a":1}');
   });
 });

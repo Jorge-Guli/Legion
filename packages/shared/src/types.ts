@@ -1,13 +1,10 @@
 export type WorkspaceMode = 'git' | 'folder';
 
-export type AgentProvider = 'antigravity' | 'claude' | 'opencode' | 'mock';
-
-export type AgentRole = 'architect' | 'dev' | 'idle';
+export type AgentProvider = 'antigravity' | 'claude' | 'opencode' | 'codex' | 'mock';
 
 export type AgentStatus = 'ready' | 'working' | 'rate_limited' | 'error';
 
 export type EndpointPreset =
-  | 'legion_free_pool'
   | 'freellmapi'
   | 'ollama'
   | 'ollama_cloud'
@@ -24,37 +21,37 @@ export type EndpointPreset =
   | 'mistral'
   | 'custom';
 
-export type RouterStrategy = 'priority' | 'fastest' | 'balanced';
-
-export interface RouterProviderEntry {
-  id: string;
-  name: string;
-  preset: EndpointPreset;
-  baseUrl: string;
-  model: string;
-  hasApiKey: boolean;
-  enabled: boolean;
-  priority: number;
-  requestCount: number;
-  errorCount: number;
-  avgLatencyMs: number | null;
-  cooldownUntil: string | null;
-  lastError: string | null;
-  lastUsedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
+/** Cuenta de Legion cuya clave (o endpoint propio) alimenta al FreeLLMAPI integrado. */
+export interface FreeLlmApiKeySource {
+  accountId: string;
+  accountName: string;
+  /** Plataforma de FreeLLMAPI (openrouter, groq, google…) o `custom` para un endpoint /v1 propio. */
+  platform: string;
 }
 
-export interface RouterStatus {
-  strategy: RouterStrategy;
-  providers: RouterProviderEntry[];
-  activeCount: number;
-  coolingDownCount: number;
+/** Estado del FreeLLMAPI que Legion trae adentro y corre como proceso hijo del daemon. */
+export interface FreeLlmApiStatus {
+  /** `missing`: esta instalación no trae el bundle. */
+  state: 'off' | 'starting' | 'running' | 'error' | 'missing';
+  port: number | null;
+  error: string | null;
+  version: string | null;
+  commit: string | null;
+  keys: FreeLlmApiKeySource[];
+  /**
+   * Proveedores que no piden clave (AI Horde, OVH, Kilo…): ven los prompts, así que el usuario decide si
+   * los suma. `active`: los que FreeLLMAPI tiene prendidos ahora.
+   */
+  keyless: { enabled: boolean; active: string[] };
 }
 
-export type MessageType = 'chat' | 'task' | 'reply' | 'review' | 'handoff' | 'system';
-
-export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done';
+/**
+ * Permisos con los que corre el CLI en una sesión.
+ * - `plan`: solo lectura (analiza y propone).
+ * - `auto`: puede editar y ejecutar comandos; el propio CLI frena lo riesgoso (modo auto de cada CLI).
+ * - `bypass`: aprueba todo sin preguntar (para CLI o cuentas sin modo auto).
+ */
+export type PermissionMode = 'plan' | 'auto' | 'bypass';
 
 export interface Workspace {
   id: string;
@@ -62,6 +59,8 @@ export interface Workspace {
   path: string;
   mode: WorkspaceMode;
   defaultBranch: string;
+  /** Carpetas fuera del proyecto que los CLI pueden leer y editar (se pasan con --add-dir o equivalente). */
+  extraDirs: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -75,82 +74,75 @@ export interface AgentProfile {
   baseUrl: string | null;
   hasApiKey: boolean;
   endpointPreset: EndpointPreset | null;
-  role: AgentRole;
   status: AgentStatus;
   lastError: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface Session {
-  id: string;
-  workspaceId: string;
-  agentId: string;
-  externalSessionId: string | null;
-  worktreePath: string | null;
-  branchName: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface Message {
-  id: string;
-  workspaceId: string;
-  fromId: string;
-  toId: string;
-  type: MessageType;
-  content: string;
-  metadataJson: string | null;
-  createdAt: string;
-}
-
-export interface Task {
+/**
+ * Una conversación dentro de un proyecto. Tiene su propio historial y la cuenta/modelo elegidos en este
+ * momento; se pueden cambiar cuando se quiera. Cada CLI mantiene su propia sesión (ver `cli_sessions`) y,
+ * al cambiar de cuenta, la nueva recibe el historial que no vio.
+ */
+export interface ChatSession {
   id: string;
   workspaceId: string;
   title: string;
-  description: string;
-  assignedAgentId: string | null;
-  status: TaskStatus;
+  /** Cuenta elegida (null = todavía sin elegir). */
+  accountId: string | null;
+  /** Modelo elegido (null = el modelo por defecto de la cuenta). */
+  model: string | null;
+  permissionMode: PermissionMode;
+  /** Hay un turno en curso. */
+  busy: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface FileLock {
+export type MessageRole = 'user' | 'assistant' | 'system';
+
+export interface Message {
   id: string;
+  sessionId: string;
   workspaceId: string;
-  filePath: string;
-  agentId: string;
-  reason: string;
-  expiresAt: string;
+  role: MessageRole;
+  /** Cuenta que respondió (o a la que se le escribió). */
+  accountId: string | null;
+  model: string | null;
+  content: string;
+  /** Pedido de permiso del CLI que el usuario aprueba o rechaza desde Legion. */
+  approval: ApprovalRequest | null;
   createdAt: string;
 }
 
-export interface DevSessionSnapshot {
-  agentId: string;
-  agentName: string;
-  provider: AgentProvider;
-  model: string;
-  externalSessionId: string | null;
-  worktreePath: string | null;
-  branchName: string | null;
-  gitStatusSummary: string | null;
+export interface ApprovalRequest {
+  /** Herramientas que el CLI pidió (Edit, Bash…): se habilitan al aprobar. */
+  actions: string[];
+  /** Detalle legible: herramienta y sobre qué (archivo, comando), si el CLI lo informa. */
+  details: string[];
+  /** `expired`: era un pedido en vivo y el turno terminó (o Legion se reinició) antes de responderlo. */
+  status: 'pending' | 'approved' | 'rejected' | 'expired';
+  /**
+   * En vivo: el CLI está pausado esperando esta respuesta y sigue en el mismo turno al responder.
+   * Si falta, es un pedido post-turno: aprobar relanza el turno con esas herramientas habilitadas.
+   */
+  live?: boolean;
+  /** `tool` (permiso de herramienta), `plan` (aprobar un plan y salir de modo plan), `question` (el CLI pregunta). */
+  kind?: 'tool' | 'plan' | 'question';
+  /** Texto del plan, si kind = 'plan'. */
+  plan?: string;
+  /** Preguntas del CLI con sus opciones, si kind = 'question'. */
+  questions?: CliQuestion[];
+  /** Respuestas elegidas (pregunta → opción), una vez respondidas. */
+  answers?: Record<string, string>;
 }
 
-export interface HandoffPacket {
-  workspaceId: string;
-  workspaceName: string;
-  workspacePath: string;
-  workspaceMode: WorkspaceMode;
-  fromAgentId: string;
-  fromAgentName: string;
-  toAgentId: string;
-  toAgentName: string;
-  reason: string;
-  timestamp: string;
-  activeTasks: Task[];
-  recentMessages: Message[];
-  activeLocks: FileLock[];
-  devSessions: DevSessionSnapshot[];
+export interface CliQuestion {
+  question: string;
+  header?: string;
+  multiSelect?: boolean;
+  options: Array<{ label: string; description?: string }>;
 }
 
 export interface CliInfo {
@@ -163,124 +155,63 @@ export interface CliInfo {
 export interface CliModelOption {
   id: string;
   label: string;
-}
-
-export interface WorktreeDiff {
-  agentId: string;
-  agentName: string;
-  branchName: string | null;
-  worktreePath: string;
-  statusLines: string[];
-  diffText: string;
-  hasChanges: boolean;
+  /** Gratis: precio 0, modelo ":free", tier gratuito del proveedor o modelo local. */
+  free?: boolean;
+  /** Admite herramientas (editar, correr comandos). null = el proveedor no lo informa. */
+  tools?: boolean | null;
 }
 
 export type WsEvent =
   | { type: 'agent:status'; agent: AgentProfile }
   | { type: 'agent:rate_limited'; agent: AgentProfile; reason: string }
   | { type: 'message:created'; message: Message }
-  | { type: 'handoff:completed'; packet: HandoffPacket; message: Message }
-  | { type: 'task:updated'; task: Task }
-  | { type: 'lock:updated'; workspaceId: string; locks: FileLock[] }
-  | { type: 'diff:updated'; workspaceId: string; agentId: string }
-  | { type: 'swarm:updated'; swarm: Swarm }
-  | { type: 'swarm:member_updated'; member: SwarmMember }
-  | { type: 'swarm:board_message'; message: BoardMessage }
-  | { type: 'swarm:channel_created'; channel: SwarmChannel }
-  | { type: 'specialist:updated'; specialist: Specialist }
-  | { type: 'specialist:deleted'; specialistId: string };
+  | { type: 'message:updated'; message: Message }
+  | { type: 'session:updated'; session: ChatSession }
+  | { type: 'session:deleted'; sessionId: string; workspaceId: string };
 
-// --- Hermes 2-Layer Specialists (v0.4) ---
+// --- Account info (login identity + usage) ---
 
-export type SpecialistPermissionMode = 'plan' | 'acceptEdits';
+export interface AccountIdentity {
+  loggedIn: boolean;
+  email: string | null;
+  orgName: string | null;
+  plan: string | null;
+  authMethod: string | null;
+  error: string | null;
+}
 
-export interface Specialist {
+export type UsageWindow = '5h' | 'weekly' | 'other';
+
+export interface UsageBucket {
   id: string;
-  slug: string;
+  group: string | null;
+  label: string;
+  window: UsageWindow;
+  /** Fracción restante 0..1 (solo cuando el proveedor la expone oficialmente). */
+  remainingFraction: number | null;
+  /** Tokens consumidos (estimación local, cuando no hay dato oficial de restante). */
+  usedTokens: number | null;
+  resetTime: string | null;
+}
+
+export interface AccountUsage {
+  source: 'agy-quota' | 'claude-local' | 'none';
+  /** true = número estimado localmente, no dato oficial del proveedor. */
+  estimated: boolean;
+  buckets: UsageBucket[];
+  note: string | null;
+}
+
+export interface AccountInfo {
+  agentId: string;
+  identity: AccountIdentity | null;
+  usage: AccountUsage | null;
+  fetchedAt: string;
+}
+
+/** Comando con barra que ofrece el CLI de una cuenta (built-in, skill, comando o workflow propio). */
+export interface CliCommand {
   name: string;
   description: string;
-  systemPrompt: string;
-  accountId: string;
-  modelOverride: string | null;
-  permissionMode: SpecialistPermissionMode;
-  useWorktree: boolean;
-  isPrimary: boolean;
-  enabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SpecialistSession {
-  id: string;
-  workspaceId: string;
-  specialistId: string;
-  externalSessionId: string | null;
-  worktreePath: string | null;
-  branchName: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-// --- Swarm Board Engine (v0.2) ---
-
-export type SwarmMemberState = 'waiting' | 'working' | 'stopped' | 'rate_limited' | 'killed';
-
-export type SwarmMemberRole = 'coordinator' | 'worker' | 'verifier';
-
-export type SwarmWorkspaceMode = 'inherit' | 'worktree';
-
-export type SwarmStatus = 'active' | 'paused' | 'done';
-
-export interface Swarm {
-  id: string;
-  workspaceId: string;
-  title: string;
-  status: SwarmStatus;
-  maxTurns: number;
-  turnCount: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SwarmChannel {
-  id: string;
-  swarmId: string;
-  name: string;
-  topic: string;
-  archived: boolean;
-  createdAt: string;
-}
-
-export interface SwarmMember {
-  id: string;
-  swarmId: string;
-  name: string;
-  agentId: string;
-  modelOverride: string | null;
-  role: SwarmMemberRole;
-  brief: string;
-  workspaceMode: SwarmWorkspaceMode;
-  worktreePath: string | null;
-  branchName: string | null;
-  channels: string[];
-  state: SwarmMemberState;
-  lastReadSeq: number;
-  externalSessionId: string | null;
-  lastError: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface BoardMessage {
-  id: string;
-  swarmId: string;
-  seq: number;
-  channel: string;
-  authorName: string;
-  authorAgentId: string | null;
-  text: string;
-  mentions: string[];
-  isDone: boolean;
-  isStall: boolean;
-  createdAt: string;
+  source: 'builtin' | 'skill' | 'command';
 }
