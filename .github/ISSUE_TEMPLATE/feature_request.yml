@@ -1,0 +1,33 @@
+name: Proponer una mejora
+description: Una idea concreta para Legion.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Para ideas grandes o abiertas, empezá mejor por [Discussions](https://github.com/Jorge-Guli/Legion/discussions).
+        Legion no reimplementa agentes, tools ni subagentes: eso lo pone cada CLI oficial (ver [AGENTS.md](https://github.com/Jorge-Guli/Legion/blob/main/AGENTS.md)).
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qué problema resuelve
+      description: Contá qué querés hacer y qué te lo impide hoy.
+    validations:
+      required: true
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Propuesta
+      description: Cómo te imaginás que funcione.
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas que consideraste
+  - type: checkboxes
+    id: ayuda
+    attributes:
+      label: Colaboración
+      options:
+        - label: Me gustaría implementarlo yo (con guía).

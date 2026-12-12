@@ -1,7 +1,7 @@
 # Instalador de Legion para Windows (NSIS). Lo arma `pnpm dist` desde la raíz; ver docs/instalador.md.
 appId: app.legion.desktop
 productName: Legion
-copyright: Legion
+copyright: Copyright © 2026 Jorge Guli and the Legion contributors
 directories:
   output: release
   buildResources: build
@@ -11,6 +11,13 @@ files:
   - package.json
 # Fuera del asar: se ejecutan como archivos comunes con el Node de Electron.
 extraResources:
+  # Licencia de Legion y avisos de terceros (Apache-2.0 pide redistribuirlos).
+  - from: ../../LICENSE
+    to: LICENSE.txt
+  - from: ../../NOTICE
+    to: NOTICE.txt
+  - from: ../../THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
   - from: resources/core
     to: core
   - from: ../../packages/core/vendor/freellmapi

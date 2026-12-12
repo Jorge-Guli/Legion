@@ -1,0 +1,74 @@
+name: Reportar un bug
+description: Algo no funciona como debería.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por reportarlo. Antes de seguir, buscá si ya hay un [issue igual](https://github.com/Jorge-Guli/Legion/issues).
+        **No pegues claves de API, tokens ni datos personales.** Si es un problema de seguridad, seguí [SECURITY.md](https://github.com/Jorge-Guli/Legion/blob/main/SECURITY.md).
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: Qué pasó
+      description: Describí el problema y qué esperabas que pasara.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+      placeholder: |
+        1. Abrí un proyecto...
+        2. Elegí la cuenta...
+        3. Escribí...
+        4. Aparece el error...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Legion
+      description: Está en Configuración o en el nombre del instalador.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: instalacion
+    attributes:
+      label: Cómo lo corrés
+      options:
+        - Instalador (Legion-Setup.exe)
+        - Desde el código (pnpm dev)
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Versión de Windows
+      placeholder: "Windows 11 23H2"
+    validations:
+      required: true
+  - type: dropdown
+    id: cuenta
+    attributes:
+      label: Tipo de cuenta involucrada
+      multiple: true
+      options:
+        - Claude Code
+        - Codex
+        - Antigravity
+        - Gratis (FreeLLMAPI)
+        - Cuenta de API / agregador (OpenRouter, Groq, Ollama...)
+        - No aplica
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs o mensajes de error
+      description: Pegá el error que muestra la app o la salida de la consola. Revisá que no tenga claves.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Algo más
+      description: Capturas de pantalla, si pasa siempre o a veces, etc.

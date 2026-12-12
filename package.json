@@ -2,7 +2,8 @@
   "name": "legion-monorepo",
   "version": "0.2.0",
   "private": true,
-  "description": "Legion: Local-first, ToS-safe multi-agent team orchestrator with 1-click Architect handoff",
+  "license": "Apache-2.0",
+  "description": "Legion: app de escritorio para Windows que junta tus cuentas de IA y tus conversaciones por proyecto",
   "scripts": {
     "dev": "pnpm --filter @legion/desktop dev",
     "qwen": "node scripts/fetch-qwen.mjs",

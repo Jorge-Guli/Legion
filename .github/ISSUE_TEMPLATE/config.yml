@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Preguntas e ideas
+    url: https://github.com/Jorge-Guli/Legion/discussions
+    about: Dudas de uso, ideas abiertas y mostrar cómo usás Legion.
+  - name: Reportar una vulnerabilidad
+    url: https://github.com/Jorge-Guli/Legion/security/advisories/new
+    about: Reporte privado. No abras issues públicos para problemas de seguridad.
