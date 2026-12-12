@@ -375,6 +375,8 @@ export class SessionService extends EventEmitter {
       }
 
       let replyMessage!: Message;
+      // Lo que vio el proxy de cuentas (servicio saturado, FreeLLMAPI sin proveedor...): más preciso que el texto del CLI.
+      const endpointError = account.baseUrl ? (this.opts.takeEndpointError?.(account.id, startedAt) ?? null) : null;
       const rejected = liveIds
         .map((id) => this.repo.getMessage(id)?.approval)
         .filter((a) => a?.status === 'rejected')
@@ -390,6 +392,16 @@ export class SessionService extends EventEmitter {
           accountId: account.id,
           model,
           content: `Detuviste el turno de ${account.name}.`,
+        });
+      } else if (endpointError && (res.rateLimited || (res.exitCode !== 0 && !res.text))) {
+        finalStatus = 'error';
+        finalError = endpointError;
+        replyMessage = this.repo.createMessage({
+          sessionId: session.id,
+          role: 'system',
+          accountId: account.id,
+          model,
+          content: endpointError,
         });
       } else if (res.rateLimited) {
         finalStatus = 'rate_limited';
@@ -421,9 +433,6 @@ export class SessionService extends EventEmitter {
         });
       } else {
         const denied = res.deniedActions ?? [];
-        const endpointError = account.baseUrl
-          ? (this.opts.takeEndpointError?.(account.id, startedAt) ?? null)
-          : null;
         if (res.text.trim()) {
           replyMessage = this.repo.createMessage({
             sessionId: session.id,

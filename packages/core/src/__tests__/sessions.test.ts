@@ -549,3 +549,21 @@ describe('Chats: sesiones sin proyecto', () => {
     expect(sessions.listAllSessions().map((s) => s.id)).toEqual([s1.id, s2.id]);
   });
 });
+
+describe('Turno fallido de una cuenta con endpoint', () => {
+  it('muestra el motivo que vio el proxy en vez de "límite de uso" o el texto del CLI', async () => {
+    const repo = new LegionRepository(openDatabase(':memory:'));
+    const mock = new MockAdapter(() => ({ text: '', exitCode: 1, rateLimited: true, errorMessage: 'Request timeout after 61s.' }));
+    const reason = 'Gratis (FreeLLMAPI): ningún proveedor gratis pudo responder. Probó: ovh/x (saturado o sin cuota).';
+    const sessions = new SessionService(repo, new AdapterRegistry({ qwen: mock, mock }), {
+      takeEndpointError: () => reason,
+    });
+    const ws = sessions.createWorkspace({ path: createTempDir('legion-ws-'), name: 'P' });
+    const account = repo.createAgent({ name: 'Gratis (FreeLLMAPI)', provider: 'qwen', model: 'auto', baseUrl: 'http://127.0.0.1:1/v1' });
+    const session = repo.createSession({ workspaceId: ws.id, accountId: account.id });
+    const { replyMessage } = await sessions.send(session.id, { message: 'hola' });
+    expect(replyMessage.role).toBe('system');
+    expect(replyMessage.content).toBe(reason);
+    expect(repo.getAgent(account.id)).toMatchObject({ status: 'error', lastError: reason });
+  });
+});

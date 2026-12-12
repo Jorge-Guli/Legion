@@ -42,7 +42,7 @@ function freeLlmApiPause(text: string): string | null {
 }
 
 /** Mensaje de error que trae el cuerpo de un servicio compatible con OpenAI (`error.message`), recortado. */
-function upstreamMessage(text: string): string | null {
+function upstreamMessage(text: string, max = 200): string | null {
   try {
     const parsed = JSON.parse(text) as { error?: { message?: unknown } | string; message?: unknown };
     const raw =
@@ -55,10 +55,51 @@ function upstreamMessage(text: string): string | null {
             : null;
     if (!raw) return null;
     const oneLine = raw.replace(/\s+/g, ' ').trim();
-    return oneLine.length > 200 ? `${oneLine.slice(0, 200)}…` : oneLine;
+    return oneLine.length > max ? `${oneLine.slice(0, max)}…` : oneLine;
   } catch {
     return null;
   }
+}
+
+/** Motivo de cada intento de FreeLLMAPI (`errorClass`), en castellano y sin "timeout" (Qwen lo reescribe). */
+const ATTEMPT_REASON: Record<string, string> = {
+  timeout: 'no respondió a tiempo',
+  rate_limited: 'saturado o sin cuota',
+  daily_quota_exhausted: 'sin cuota diaria',
+  out_of_credits: 'sin créditos',
+  auth: 'rechazó la clave',
+  forbidden: 'rechazó el pedido',
+  context_too_large: 'pedido demasiado largo para el modelo',
+  model_not_found: 'el modelo ya no existe',
+  server_error: 'falló del lado del servicio',
+};
+
+/**
+ * Recorrido de intentos que FreeLLMAPI pone en su error ("Attempt trail: plataforma/modelo keyN: clase; ..."),
+ * como "plataforma/modelo (motivo), ...". null si el error no lo trae.
+ */
+export function describeAttemptTrail(text: string): string | null {
+  const message = upstreamMessage(text, Number.POSITIVE_INFINITY) ?? text;
+  const match = /Attempt trail:\s*(.+?)(?:\.\s+Last error:|\.\s*$|$)/s.exec(message);
+  if (!match) return null;
+  const parts = match[1]
+    .split(';')
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      const more = /^\+(\d+) more$/.exec(p);
+      if (more) return `y ${more[1]} más`;
+      const m = /^(\S+?)\s+key\d+:\s*(\S+)$/.exec(p);
+      if (!m) return p;
+      const reason = ATTEMPT_REASON[m[2]] ?? m[2].replace(/_/g, ' ');
+      return `${m[1]} (${reason})`;
+    });
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+/** Saca "timeout"/"timed out" de un texto: Qwen reemplaza cualquier error que los tenga por "Request timeout after Ns". */
+function withoutTimeoutWords(text: string): string {
+  return text.replace(/timed\s*out|time\s*-?\s*out/gi, 'sin respuesta a tiempo');
 }
 
 function passThrough(res: Response): Response {
@@ -120,14 +161,18 @@ export class AccountProxy {
       const text = await res.text().catch(() => '');
       const detail = status === 429 ? freeLlmApiPause(text) : null;
       if (detail) return this.fail(agentId, `${label}: ${detail}`);
-      if (endpoint.freeLlmApi && status >= 500) {
-        // FreeLLMAPI ya probó todos sus proveedores: reintentar no sirve de mucho.
-        const why = upstreamMessage(text);
+      if (endpoint.freeLlmApi) {
+        // FreeLLMAPI ya probó todos sus proveedores: reintentar no sirve de mucho. Se dice qué probó y por qué falló.
+        const trail = describeAttemptTrail(text);
+        const why = trail ? `Probó: ${trail}.` : (() => {
+          const raw = upstreamMessage(text);
+          return `(HTTP ${status}${raw ? `: ${withoutTimeoutWords(raw)}` : ''}).`;
+        })();
         return this.fail(
           agentId,
-          `${label}: ningún proveedor gratis pudo responder (HTTP ${status}${why ? `: ${why}` : ''}). ` +
-            'Los proveedores sin clave suelen estar saturados o ser lentos con los pedidos largos de los CLIs. ' +
-            'Sumá una cuenta con clave gratis (Groq, Google AI Studio, OpenRouter, Cerebras…): le llega sola a FreeLLMAPI.'
+          `${label}: ningún proveedor gratis pudo responder. ${why} ` +
+            'Los proveedores sin clave suelen estar saturados o ser lentos con los pedidos largos de los CLIs; ' +
+            'con una cuenta con clave gratis (Groq, Google AI Studio, OpenRouter, Cerebras…) FreeLLMAPI la usa primero.'
         );
       }
       const hint =

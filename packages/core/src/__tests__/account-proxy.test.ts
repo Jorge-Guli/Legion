@@ -11,6 +11,7 @@ import { LegionRepository } from '../db/repositories.js';
 import { startLegionCore } from '../index.js';
 import { SecretBox } from '../security/crypto.js';
 import { toModelOption } from '../services/model-catalog.js';
+import { AccountProxy } from '../services/account-proxy.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -217,6 +218,39 @@ describe('Proxy de cuentas de agregador', () => {
       expect(core.accountProxy.takeError(conn.id, 0)).toBeNull();
     } finally {
       await core.close();
+      upstream.close();
+    }
+  });
+});
+
+describe('FreeLLMAPI sin proveedor que responda', () => {
+  it('dice qué proveedores probó y por qué, en castellano y sin la palabra timeout', async () => {
+    const upstream = createServer(async (req, res) => {
+      await readBody(req);
+      res.writeHead(429, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          error: {
+            message:
+              'All providers failed (stopped early: retry time budget 45s exceeded). Attempt trail: kilo/kilo-auto/free key1: timeout; ovh/Qwen3.6-27B key1: rate_limited. Last error: OVH AI Endpoints API error 429: Too Many Requests',
+            type: 'rate_limit_error',
+          },
+        })
+      );
+    });
+    await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', () => r()));
+    const baseUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/v1`;
+    const proxy = new AccountProxy(() => ({ baseUrl, apiKey: 'k', freeLlmApi: true }));
+    try {
+      const since = Date.now();
+      const res = await proxy.proxyAccountChat('gratis', 'Gratis (FreeLLMAPI)', { model: 'auto', messages: [] });
+      expect(res.status).toBe(400);
+      const message = ((await res.json()) as { error: { message: string } }).error.message;
+      expect(message).toContain('Gratis (FreeLLMAPI): ningún proveedor gratis pudo responder.');
+      expect(message).toContain('Probó: kilo/kilo-auto/free (no respondió a tiempo), ovh/Qwen3.6-27B (saturado o sin cuota)');
+      expect(message).not.toMatch(/time\s*out|timed out/i);
+      expect(proxy.takeError('gratis', since)).toBe(message);
+    } finally {
       upstream.close();
     }
   });
