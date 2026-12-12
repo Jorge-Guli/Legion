@@ -81,7 +81,7 @@ Reglas de ingeniería en [AGENTS.md](AGENTS.md).
 ### Documentación
 
 - [Arquitectura](docs/arquitectura.md): piezas, modelo de datos, un turno, adaptadores, seguridad y arranque.
-- [FreeLLMAPI integrado](docs/freellmapi.md) y [Agregadores y Modelos gratis](docs/modelos-gratis.md).
+- [FreeLLMAPI integrado](docs/freellmapi.md) y [Agregadores y Modelos gratis](docs/modelos-gratis.md), con el [mapa de proveedores gratis](docs/modelos-gratis.md#mapa-de-proveedores) de FreeLLMAPI.
 - [Instalador de Windows](docs/instalador.md).
 - [Permisos en vivo](docs/permisos-en-vivo.md).
 - [CLI candidatos para las cuentas de API](docs/cli-candidatos.md): requisitos y evaluaciones (DeepSeek Harness).

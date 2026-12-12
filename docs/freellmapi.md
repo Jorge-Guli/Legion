@@ -12,7 +12,7 @@ Legion lo trae adentro y lo maneja solo. El usuario no instala nada: carga sus c
 
 ## Cómo se usa
 
-1. Agregá cuentas de "Agregador o API" con tus claves gratis (OpenRouter, Groq, Google AI Studio, Cerebras, Mistral, NVIDIA, Hugging Face, Kilo, OpenCode Zen). Cada una le pasa su clave a FreeLLMAPI automáticamente.
+1. Agregá cuentas de "Agregador o API" con tus claves gratis (OpenRouter, Groq, Google AI Studio, Cerebras, Mistral, NVIDIA, Hugging Face, Kilo, OpenCode Zen). Cada una le pasa su clave a FreeLLMAPI automáticamente. Dónde sacar claves y qué parte del mapa de FreeLLMAPI llega desde Legion: [Mapa de proveedores](modelos-gratis.md#mapa-de-proveedores).
 2. En una sesión, elegí la cuenta **Gratis (FreeLLMAPI)** con el modelo `auto`.
 3. Su configuración se abre con el lápiz de la cuenta Gratis (o el botón **Modelos gratis** del chat), en un modal como el de las demás cuentas. Muestra:
    - el estado;

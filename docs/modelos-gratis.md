@@ -11,6 +11,33 @@ Estos modelos corren con [Qwen Code](https://github.com/QwenLM/qwen-code) (Apach
 > - La cuenta del pool pasó a ser la cuenta **Gratis (FreeLLMAPI)**, y sus sesiones siguen, con el modelo `auto`.
 > - Se fueron el botón "Sumar a Modelos gratis", la estrategia y las prioridades: FreeLLMAPI rota solo.
 
+## Mapa de proveedores
+
+FreeLLMAPI mantiene el mapa completo de capas gratis y lo actualiza casi todas las semanas. Legion no lo copia, porque quedaría viejo enseguida: lo enlaza.
+
+- **[freellmapi.co/models](https://freellmapi.co/models):** catálogo vivo, con límites por minuto y por día, contexto y tokens gratis de cada modelo. Es lo primero que conviene mirar para elegir dónde sacar una clave.
+- **[Plataformas soportadas](https://github.com/tashfeenahmed/freellmapi/blob/main/docs/en/providers/01-supported-platforms.md):** más de 100 plataformas, con notas de cada una (qué pide para darte la clave, si la capa gratis sigue viva, cuáles no piden clave).
+- **[Cuotas y pausas](https://github.com/tashfeenahmed/freellmapi/blob/main/docs/en/providers/02-quotas-and-cooldowns.md):** cómo cuenta los límites y cuándo pone una clave en pausa.
+- **[README de FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi#supported-providers):** los proveedores principales y la comparación con otros routers.
+
+### Qué parte de ese mapa llega desde Legion
+
+FreeLLMAPI recibe claves solo de las cuentas que Legion sabe traducir a una plataforma suya (tabla completa en [freellmapi.md](freellmapi.md#qué-cuenta-le-pasa-qué-a-freellmapi)):
+
+| Entra a la cuenta Gratis | Presets de Legion |
+| --- | --- |
+| Con su clave | OpenRouter, Groq, Cerebras, Google AI Studio, NVIDIA NIM, Mistral, Hugging Face, Kilo, OpenCode Zen |
+| Como endpoint propio | Ollama local, `/v1` propio (`custom`) |
+| Solo se usa directo | DeepSeek, GitHub Models, Ollama Cloud |
+| Sin clave (opcional, apagado) | AI Horde, OVH, Kilo y otros: ver [proveedores sin clave](freellmapi.md#proveedores-sin-clave-opcional) |
+
+El resto del mapa (Cohere, Cloudflare Workers AI, Z.ai, LLM7, Requesty y decenas más) **todavía no se puede cargar desde Legion**: no hay preset para ellos y Legion no abre el panel de FreeLLMAPI. Si alguno sirve, conviene sumarlo como preset con su plataforma en `PLATFORM_BY_PRESET` (`services/freellmapi-service.ts`).
+
+Dos avisos del mapa de FreeLLMAPI (revisado el 2026-12-12) que afectan a presets de Legion:
+
+- **OpenCode Zen:** desde 2026-09 su capa gratis solo anda con el cliente de OpenCode (403 `FreeTierError`). La clave entra a FreeLLMAPI, pero no aporta modelos gratis.
+- **Ollama Cloud:** FreeLLMAPI sí lo soporta (plataforma `ollama`), con los modelos gratis confirmados. Legion todavía no le pasa esa clave.
+
 ## Uso
 
 1. **Agregar cuenta → Agregador o API (/v1).**
