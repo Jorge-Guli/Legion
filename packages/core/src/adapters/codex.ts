@@ -267,7 +267,7 @@ export class CodexAdapter implements AgentAdapter {
         }
       );
 
-      await call('initialize', { clientInfo: { name: 'legion', version: '0.1.0' } });
+      await call('initialize', { clientInfo: { name: 'legion', version: '0.2.0' } });
       send({ method: 'initialized' });
 
       const { sandbox, approvalPolicy } = codexPolicy(req.permissionMode);
@@ -372,7 +372,7 @@ export async function listCodexModels(executable: string, timeoutMs = 15_000): P
       }
     });
     proc.done.catch(() => resolve(null));
-    proc.writeLine(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'legion', version: '0.1.0' } } }));
+    proc.writeLine(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'legion', version: '0.2.0' } } }));
   });
   (proc as InteractiveProcess | null)?.kill();
   const list = (Array.isArray(result?.data) ? result?.data : Array.isArray(result?.models) ? result?.models : []) as Array<

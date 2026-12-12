@@ -65,7 +65,7 @@ export function createLegionHttpApp(
     c.json({
       ok: true,
       service: 'legion-core',
-      version: '0.1.0',
+      version: '0.2.0',
       timestamp: new Date().toISOString(),
     })
   );

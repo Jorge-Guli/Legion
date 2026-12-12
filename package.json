@@ -1,6 +1,6 @@
 {
   "name": "legion-monorepo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Legion: Local-first, ToS-safe multi-agent team orchestrator with 1-click Architect handoff",
   "scripts": {
