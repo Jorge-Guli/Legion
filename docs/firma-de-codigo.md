@@ -8,7 +8,7 @@ Firma de código gratuita provista por [SignPath.io](https://about.signpath.io/)
 
 *Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).*
 
-- **Qué se firma:** solo los ejecutables que produce este repositorio: `Legion.exe` y el instalador `Legion-Setup-<versión>.exe`. Los binarios de terceros que vienen adentro (Electron, Qwen Code, `rg.exe`) no se firman con el certificado de Legion.
+- **Qué se firma:** solo los ejecutables que produce este repositorio: `Legion.exe`, el desinstalador (`Uninstall Legion.exe`) y el instalador `Legion-Setup-<versión>.exe`. Los binarios de terceros que vienen adentro (Electron, Qwen Code, `rg.exe`) no se firman con el certificado de Legion.
 - **Dónde se arma:** solo en GitHub Actions ([`release.yml`](../.github/workflows/release.yml)), desde el código de este repositorio. Nada que se compile en una PC se firma.
 - **Quién aprueba:** cada pedido de firma de un release lo aprueba a mano un aprobador en SignPath.
 
@@ -23,7 +23,14 @@ Todas las personas con estos roles usan autenticación de dos factores en GitHub
 
 ### Privacidad
 
-Legion no envía información a ningún sistema en red salvo cuando la persona que lo usa lo pide: los mensajes van a los CLIs y proveedores de IA que esa persona configuró, y FreeLLMAPI (incluido) consulta los catálogos públicos de modelos de los proveedores. Legion no tiene telemetría ni manda datos a servidores propios. Ver [Seguridad y términos de uso](../README.md#seguridad-y-términos-de-uso).
+Legion no tiene telemetría ni servidores propios: no recolecta ni envía datos de uso. Solo se conecta a la red en estos casos:
+
+- **Proveedores de IA que configura la persona que lo usa.** Los prompts, archivos de contexto y respuestas van a los CLIs oficiales (Claude Code, Codex, Antigravity) o a los endpoints de las cuentas de API que esa persona agregó, con sus propias claves. Cada proveedor aplica su propia política de privacidad.
+- **Catálogo de modelos de los endpoints configurados.** Para listar modelos, Legion consulta `/models` del endpoint de cada cuenta (o `/api/tags` de Ollama).
+- **Catálogo de FreeLLMAPI.** El FreeLLMAPI incluido descarga una vez por día el catálogo público de modelos gratis desde `api.freellmapi.co`. El pedido no lleva prompts, claves ni datos de la persona.
+- **Proveedores sin clave de FreeLLMAPI** (AI Horde, OVH, Kilo…). Reciben los prompts, por eso vienen **apagados** y solo se usan si la persona los activa.
+
+El chequeo de actualizaciones de FreeLLMAPI está apagado, y los de Qwen Code (estadísticas de uso y actualización automática) también. Los CLIs oficiales que instala cada persona se rigen por las políticas de sus proveedores. Ver [Seguridad y términos de uso](../README.md#seguridad-y-términos-de-uso).
 
 ## Cómo funciona el release
 
@@ -31,10 +38,11 @@ Legion no envía información a ningún sistema en red salvo cuando la persona q
 
 1. Verifica que el tag coincida con `version` de `package.json`, instala, corre typecheck y tests.
 2. Arma el daemon, baja Qwen Code y genera la app sin empaquetar (`electron-builder --dir`).
-3. **Firma 1:** sube `Legion.exe` como artifact y pide la firma a SignPath; reemplaza el exe por el firmado.
-4. Arma el instalador NSIS con esa app (`electron-builder --prepackaged`).
-5. **Firma 2:** firma el instalador.
-6. Verifica las dos firmas con `Get-AuthenticodeSignature`, calcula el SHA-256 y crea un **release en borrador** con el instalador y su `.sha256`. Lo publicás vos desde GitHub después de revisarlo.
+3. Hace una pasada de `electron-builder --prepackaged` solo para obtener el desinstalador NSIS: el hook [`sign-uninstaller.mjs`](../apps/desktop/scripts/sign-uninstaller.mjs) (modo `collect`) lo copia aparte.
+4. **Firma 1:** sube `Legion.exe` y `Uninstall Legion.exe` en un mismo artifact y pide la firma a SignPath; reemplaza `Legion.exe` por el firmado.
+5. Arma el instalador NSIS con esa app; el mismo hook (modo `apply`) mete el desinstalador firmado y deja una marca que el workflow verifica.
+6. **Firma 2:** firma el instalador.
+7. Verifica las firmas con `Get-AuthenticodeSignature`, calcula el SHA-256 y crea un **release en borrador** con el instalador y su `.sha256`. Lo publicás vos desde GitHub después de revisarlo.
 
 Si el secreto `SIGNPATH_API_TOKEN` no existe, el workflow hace lo mismo sin los pasos de firma y avisa que el instalador no está firmado.
 

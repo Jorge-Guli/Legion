@@ -79,17 +79,31 @@ jobs:
           pnpm exec electron-vite build
           pnpm exec electron-builder --win --dir --publish never
 
-      # --- Firma 1: Legion.exe ---
-      - name: Subir Legion.exe para firmar
+      # --- Firma 1: Legion.exe y el desinstalador ---
+      # El desinstalador lo genera electron-builder al armar el instalador: una pasada previa lo junta
+      # (scripts/sign-uninstaller.mjs en modo collect) para firmarlo junto con Legion.exe.
+      - name: Juntar el desinstalador
+        if: env.SIGN == 'true'
+        working-directory: apps/desktop
+        env:
+          LEGION_UNINSTALLER_MODE: collect
+          LEGION_UNINSTALLER_FILE: ${{ runner.temp }}/to-sign/Uninstall Legion.exe
+        shell: pwsh
+        run: |
+          pnpm exec electron-builder --win nsis --prepackaged release/win-unpacked --publish never "-c.win.signtoolOptions.sign=./scripts/sign-uninstaller.mjs"
+          if (-not (Test-Path $env:LEGION_UNINSTALLER_FILE)) { throw 'No se pudo juntar el desinstalador.' }
+          Copy-Item release/win-unpacked/Legion.exe "${{ runner.temp }}/to-sign/Legion.exe"
+
+      - name: Subir ejecutables para firmar
         if: env.SIGN == 'true'
         id: upload-app
         uses: actions/upload-artifact@v4
         with:
           name: legion-exe-unsigned
-          path: apps/desktop/release/win-unpacked/Legion.exe
+          path: ${{ runner.temp }}/to-sign/
           if-no-files-found: error
 
-      - name: Firmar Legion.exe (SignPath)
+      - name: Firmar Legion.exe y el desinstalador (SignPath)
         if: env.SIGN == 'true'
         uses: signpath/github-action-submit-signing-request@v1
         with:
@@ -107,13 +121,27 @@ jobs:
         if: env.SIGN == 'true'
         shell: pwsh
         run: |
+          foreach ($exe in 'Legion.exe', 'Uninstall Legion.exe') {
+            $sig = Get-AuthenticodeSignature "signed-app/$exe"
+            if ($sig.Status -ne 'Valid') { throw "$exe no quedó firmado: $($sig.Status)" }
+            "$exe firmado por: $($sig.SignerCertificate.Subject)" >> $env:GITHUB_STEP_SUMMARY
+          }
           Copy-Item signed-app/Legion.exe apps/desktop/release/win-unpacked/Legion.exe -Force
-          $sig = Get-AuthenticodeSignature apps/desktop/release/win-unpacked/Legion.exe
-          if ($sig.Status -ne 'Valid') { throw "Legion.exe no quedó firmado: $($sig.Status)" }
-          "Legion.exe firmado por: $($sig.SignerCertificate.Subject)" >> $env:GITHUB_STEP_SUMMARY
 
-      # --- Instalador con la app ya firmada ---
-      - name: Instalador NSIS
+      # --- Instalador con la app y el desinstalador ya firmados ---
+      - name: Instalador NSIS (firmado)
+        if: env.SIGN == 'true'
+        working-directory: apps/desktop
+        env:
+          LEGION_UNINSTALLER_MODE: apply
+          LEGION_UNINSTALLER_FILE: ${{ github.workspace }}/signed-app/Uninstall Legion.exe
+        shell: pwsh
+        run: |
+          pnpm exec electron-builder --win nsis --prepackaged release/win-unpacked --publish never "-c.win.signtoolOptions.sign=./scripts/sign-uninstaller.mjs"
+          if (-not (Test-Path "$env:LEGION_UNINSTALLER_FILE.applied")) { throw 'El instalador no lleva el desinstalador firmado.' }
+
+      - name: Instalador NSIS (sin firmar)
+        if: env.SIGN != 'true'
         working-directory: apps/desktop
         run: pnpm exec electron-builder --win nsis --prepackaged release/win-unpacked --publish never
 

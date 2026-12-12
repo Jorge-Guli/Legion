@@ -198,6 +198,8 @@ export class FreeLlmApiService {
         FREEAPI_ENV_PATH: join(this.dir, 'none.env'),
         ENCRYPTION_KEY: secrets.encryptionKey,
         FREEAPI_CONFIG_JSON: JSON.stringify(this.buildConfig(secrets)),
+        // El bundle lo actualiza Legion: FreeLLMAPI no consulta GitHub por versiones nuevas.
+        FREELLMAPI_UPDATE_CHECK: 'off',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,

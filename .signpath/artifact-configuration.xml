@@ -3,13 +3,13 @@
   Configuración de artefacto de SignPath para Legion (slug "initial" por defecto en release.yml).
   Se pega en SignPath: Project "Legion" → Artifact configurations → Edit.
   La usan las dos firmas del workflow:
-    1. legion-exe-unsigned: el zip de GitHub trae Legion.exe.
+    1. legion-exe-unsigned: el zip de GitHub trae Legion.exe y "Uninstall Legion.exe" (el desinstalador NSIS).
     2. legion-setup-unsigned: el zip de GitHub trae Legion-Setup-<versión>.exe.
   Solo se firman ejecutables propios de Legion; los binarios de terceros (Qwen Code, rg.exe, DLLs de Electron) no.
 -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
-    <pe-file path="*.exe" max-matches="1">
+    <pe-file path="*.exe" max-matches="unbounded">
       <authenticode-sign />
     </pe-file>
   </zip-file>
