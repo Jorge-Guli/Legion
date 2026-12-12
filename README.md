@@ -19,7 +19,7 @@ Legion no reemplaza a los CLIs: los agentes, tools, subagentes y comandos los po
 
 ## Instalar
 
-Bajá `Legion-Setup-<versión>.exe` de [Releases](https://github.com/Jorge-Guli/Legion/releases) y ejecutalo. Todavía no está firmado: Windows SmartScreen avisa (*Más información → Ejecutar de todas formas*). Trae la interfaz, el daemon local, FreeLLMAPI y Qwen Code; no hace falta Node instalado. Los datos quedan en `%APPDATA%\Legion` y se conservan al desinstalar.
+Bajá `Legion-Setup-<versión>.exe` de [Releases](https://github.com/Jorge-Guli/Legion/releases) y ejecutalo. Las versiones viejas no están firmadas: Windows SmartScreen avisa (*Más información → Ejecutar de todas formas*). Los releases nuevos se firman con SignPath (ver [Firma de código](docs/firma-de-codigo.md)). Trae la interfaz, el daemon local, FreeLLMAPI y Qwen Code; no hace falta Node instalado. Los datos quedan en `%APPDATA%\Legion` y se conservan al desinstalar.
 
 Las cuentas de API y la cuenta Gratis andan sin instalar nada más. Para usar tus suscripciones, instalá el CLI oficial e iniciá sesión:
 
@@ -82,7 +82,7 @@ Reglas de ingeniería en [AGENTS.md](AGENTS.md).
 
 - [Arquitectura](docs/arquitectura.md): piezas, modelo de datos, un turno, adaptadores, seguridad y arranque.
 - [FreeLLMAPI integrado](docs/freellmapi.md) y [Agregadores y Modelos gratis](docs/modelos-gratis.md), con el [mapa de proveedores gratis](docs/modelos-gratis.md#mapa-de-proveedores) de FreeLLMAPI.
-- [Instalador de Windows](docs/instalador.md).
+- [Instalador de Windows](docs/instalador.md) y [firma de código](docs/firma-de-codigo.md) (política de firma y releases).
 - [Permisos en vivo](docs/permisos-en-vivo.md).
 - [CLI candidatos para las cuentas de API](docs/cli-candidatos.md): requisitos y evaluaciones (DeepSeek Harness).
 - [Grafo del código (graphify)](docs/graphify.md).
