@@ -1,18 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ENDPOINT_PRESETS, type AgentProfile, type AgentProvider, type ApprovalRequest, type CliCommand, type CliModelOption, type CliQuestion, type Message } from '@legion/shared';
+import { type AgentProfile, type AgentProvider, type ApprovalRequest, type CliCommand, type CliModelOption, type CliQuestion, type Message } from '@legion/shared';
 import { AlertTriangle, Folder, FolderSearch, GitBranch, Gift, Loader2, Plus, Send, Square, Wifi, WifiOff, X } from 'lucide-react';
 import { selectActiveSession, useLegionStore } from '../store/useLegionStore';
 import { isVisibleAgent } from '../lib/features';
+import { AccountPicker } from './AccountPicker';
 import { api } from '../lib/api';
-
-const PROVIDER_LABEL: Record<AgentProvider, string> = {
-  antigravity: 'Antigravity',
-  claude: 'Claude Code',
-  opencode: 'OpenCode',
-  codex: 'Codex',
-  qwen: 'Qwen Code',
-  mock: 'Mock',
-};
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
@@ -176,11 +168,6 @@ function suggestedMode(content: string): keyof typeof PERMISSION_LABELS | null {
  * Al cambiar de cuenta, la nueva recibe lo que no vio de la conversación.
  */
 /** Qué es la cuenta: el CLI, o para las conexiones /v1 el servicio (OpenRouter, Groq, FreeLLMAPI…). */
-function accountKind(a: AgentProfile): string {
-  if (a.endpointPreset) return ENDPOINT_PRESETS[a.endpointPreset].label;
-  return PROVIDER_LABEL[a.provider];
-}
-
 export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => void } = {}) {
   const workspaces = useLegionStore((s) => s.workspaces);
   const activeWorkspaceId = useLegionStore((s) => s.activeWorkspaceId);
@@ -217,6 +204,15 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
   );
   const accounts = useMemo(() => agents.filter(isVisibleAgent), [agents]);
   const accountById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
+  // Cuentas usadas en las sesiones más recientes del proyecto (para "Recientes" del selector).
+  const recentAccountIds = useMemo(
+    () =>
+      [...sessions]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .map((x) => x.accountId)
+        .filter((id): id is string => Boolean(id)),
+    [sessions]
+  );
   const account: AgentProfile | null = activeSession?.accountId
     ? (accountById.get(activeSession.accountId) ?? null)
     : null;
@@ -423,22 +419,13 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
       {/* Cuenta y modelo de la sesión */}
       {activeSession && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-800/60 bg-zinc-950/60 px-5 py-2 text-[11px]">
-          <label className="text-zinc-500" htmlFor="session-account">
-            Cuenta
-          </label>
-          <select
-            id="session-account"
-            value={activeSession.accountId ?? ''}
-            onChange={(e) => void updateSession(activeSession.id, { accountId: e.target.value || null })}
-            className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-100 focus:border-indigo-500 focus:outline-none"
-          >
-            <option value="">Elegí una cuenta…</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}{a.name.includes(accountKind(a)) ? '' : ` (${accountKind(a)})`}{a.status === 'rate_limited' ? ' · sin cuota' : ''}
-              </option>
-            ))}
-          </select>
+          <span className="text-zinc-500">Cuenta</span>
+          <AccountPicker
+            value={activeSession.accountId}
+            accounts={accounts}
+            recentIds={recentAccountIds}
+            onChange={(id) => void updateSession(activeSession.id, { accountId: id })}
+          />
 
           <label className="ml-2 text-zinc-500" htmlFor="session-model">
             Modelo
