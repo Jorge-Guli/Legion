@@ -6,7 +6,7 @@
 
 Los issues, discusiones y pull requests se pueden escribir en **español o inglés**.
 
-Al participar aceptás el [Código de Conducta](CODE_OF_CONDUCT.es.md).
+Al participar aceptás el [Código de Conducta](CODIGO_DE_CONDUCTA.md).
 
 ## Formas de ayudar
 
