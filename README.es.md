@@ -67,7 +67,7 @@ Legion es abierto y se construye con la comunidad. Podés:
 - **Proponer ideas o hacer preguntas** en [Discussions](https://github.com/Jorge-Guli/Legion/discussions).
 - **Mandar código o documentación**: empezá por los issues [`good first issue`](https://github.com/Jorge-Guli/Legion/labels/good%20first%20issue).
 
-Leé la [guía para contribuir](CONTRIBUTING.es.md) y el [Código de Conducta](CODE_OF_CONDUCT.es.md). Las vulnerabilidades se reportan en privado: ver [SECURITY.es.md](SECURITY.es.md).
+Leé la [guía para contribuir](CONTRIBUTING.es.md) y el [Código de Conducta](CODIGO_DE_CONDUCTA.md). Las vulnerabilidades se reportan en privado: ver [SECURITY.es.md](SECURITY.es.md).
 
 ---
 
