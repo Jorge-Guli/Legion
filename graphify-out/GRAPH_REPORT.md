@@ -1,257 +1,269 @@
-# Graph Report - Legion  (2026-12-12)
+# Graph Report - .  (2026-12-12)
 
 ## Corpus Check
-- 87 files · ~73,423 words
+- 65 files · ~74,812 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 861 nodes · 1627 edges · 42 communities (38 shown, 4 thin omitted)
-- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 17 edges (avg confidence: 0.74)
-- Token cost: 0 input · 0 output
-
-## Graph Freshness
-- Built from commit: `0c855edd`
-- Run `git rev-parse HEAD` and compare to check if the graph is stale.
-- Run `graphify update .` after code changes (no API cost).
+- 800 nodes · 1569 edges · 46 communities (41 shown, 5 thin omitted)
+- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 23 edges (avg confidence: 0.79)
+- Token cost: 215,271 input · 0 output
 
 ## Community Hubs (Navigation)
-- codex.ts
-- createLegionHttpApp
-- useLegionStore.ts
-- fetch-qwen.mjs
-- discovery.ts
-- FreeLlmApiService
-- devDependencies
-- core/package.json
-- src/types.ts
-- database.ts
-- session-service.ts
-- DeepSeek Harness (`@deepseek-ai/dsh`)
-- compilerOptions
-- compilerOptions
-- shared/package.json
-- compilerOptions
-- LivePermissionRequest (generic live permission)
-- compilerOptions
-- scripts
-- build-freellmapi.mjs
-- main/index.ts
-- core/tsconfig.json
-- shared/tsconfig.json
-- env.d.ts
-- preload/index.ts
-- Preset to FreeLLMAPI platform mapping
-- Windows PowerShell 5.1 syntax rules
-- Pantalla de Configuración y selector de cuenta con búsqueda
-- Review Focus
-- accounts.test.ts
-- Instalador de Windows
-- Panel izquierdo con sesiones, y sesiones sin proyecto ("Chats")
-- build-core.mjs
-- Grafo del código (graphify)
-- Review Focus
-- core/src/index.ts
-- account-proxy.ts
-- freellmapi-service.ts
-- .getAgentApiKey
-- startLegionCore
+- ACP Live Permissions
+- SQLite Repository
+- Desktop Renderer UI
+- Shared Accounts Model
+- CLI Discovery & Adapters
+- Docs: Rules & Release
+- FreeLLMAPI Service
+- Desktop Dependencies
+- Mock Adapter & Registry
+- Root Package Config
+- Daemon Startup
+- Shared Package Config
+- Account Proxy
+- Base TS Config
+- Specs & Plans (UI)
+- DB Migrations
+- Dev Type Deps
+- Secret Encryption
+- Desktop Package Scripts
+- Core Runtime Deps
+- Desktop TS Config
+- Session Service & Prompts
+- FreeLLMAPI Bundle Build
+- Electron Main Process
+- Web TS Options
+- CLI Slash Commands
+- Qwen Fetch Script
+- Node TS Options
+- Core Package Manifest
+- Renderer TS Options
+- TS Lib Targets
+- Row Mappers
+- Accounts Tests
+- Core TS Config
+- Shared TS Config
+- Qwen Adapter
+- FreeLLMAPI Types
+- Core Bundle Build
+- Web TS Include
+- Root Scripts
+- Preload Bridge Types
+- Tailwind
+- Preload API
+- Renderer HTML
 
 ## God Nodes (most connected - your core abstractions)
-1. `createLegionHttpApp()` - 45 edges
+1. `createLegionHttpApp()` - 42 edges
 2. `LegionRepository` - 41 edges
-3. `FreeLlmApiService` - 31 edges
-4. `SessionService` - 28 edges
-5. `RunRequest` - 24 edges
-6. `RunResult` - 23 edges
-7. `AgentAdapter` - 21 edges
-8. `startLegionCore()` - 20 edges
-9. `useLegionStore` - 19 edges
-10. `runAcpTurn()` - 17 edges
+3. `FreeLlmApiService` - 32 edges
+4. `SessionService` - 29 edges
+5. `useLegionStore` - 19 edges
+6. `startLegionCore()` - 19 edges
+7. `RunRequest` - 18 edges
+8. `RunResult` - 18 edges
+9. `runAcpTurn()` - 16 edges
+10. `AgentAdapter` - 16 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Modelos gratis pool (failover)` --semantically_similar_to--> `Free Pool Router (/v1 with failover)`  [INFERRED] [semantically similar]
-  docs/modelos-gratis.md → README.md
-- `pnpm-workspace.yaml (allowBuilds)` --rationale_for--> `AGENTS.md (engineering rules)`  [INFERRED]
-  pnpm-workspace.yaml → AGENTS.md
-- `Product model: accounts + sessions` --shares_data_with--> `Data model (workspaces, agents, chat_sessions, cli_sessions, router_providers)`  [INFERRED]
-  AGENTS.md → docs/arquitectura.md
-- `Monorepo package boundaries (shared <- core, desktop)` --references--> `pnpm-workspace.yaml (allowBuilds)`  [INFERRED]
-  AGENTS.md → pnpm-workspace.yaml
-- `Legion README` --references--> `Permisos y preguntas en vivo`  [EXTRACTED]
-  README.md → docs/permisos-en-vivo.md
+- `ensureChatsWorkspace` --conceptually_related_to--> `SessionService`  [EXTRACTED]
+  docs/superpowers/plans/2026-12-12-sidebar-sesiones-y-chats.md → packages/core/src/services/session-service.ts
+- `shared accounts.ts (filterAccounts, orderPickerAccounts, feedsFreeLlmApi)` --shares_data_with--> `FreeLlmApiService`  [EXTRACTED]
+  docs/superpowers/plans/2026-12-12-pantalla-configuracion.md → packages/core/src/services/freellmapi-service.ts
+- `Security and terms of use (official CLIs only)` --semantically_similar_to--> `ToS-safe policy and auth isolation`  [INFERRED] [semantically similar]
+  README.md → AGENTS.md
+- `Windows installer rules (NSIS, Electron Node)` --semantically_similar_to--> `Electron's Node runs daemon, FreeLLMAPI and Qwen (ELECTRON_RUN_AS_NODE)`  [INFERRED] [semantically similar]
+  AGENTS.md → docs/instalador.md
+- `Bundled Qwen Code rules` --semantically_similar_to--> `Qwen Code (bundled CLI for endpoint accounts)`  [INFERRED] [semantically similar]
+  AGENTS.md → docs/modelos-gratis.md
 
 ## Import Cycles
 - None detected.
 
 ## Hyperedges (group relationships)
-- **CLI live-permission protocols behind adapters** — docs_permisos_claude_stream_json, docs_permisos_acp_protocol, docs_permisos_codex_app_server, docs_arquitectura_adapters [EXTRACTED 0.95]
-- **Free-model routing stack (pool, account proxy, FreeLLMAPI)** — docs_modelos_gratis_pool, docs_arquitectura_account_proxy, docs_freellmapi_service, readme_free_pool_router [EXTRACTED 0.90]
+- **Signed Windows release pipeline** — _github_workflows_release, docs_firma_de_codigo_signpath, apps_desktop_electron_builder, docs_firma_de_codigo [EXTRACTED 0.95]
+- **CLI adapters with live permission protocols** — docs_permisos_en_vivo_acp, docs_permisos_en_vivo_claude_stream_json, docs_permisos_en_vivo_codex_app_server, docs_arquitectura_adapters [EXTRACTED 0.90]
+- **Endpoint account turn flow via proxy** — docs_modelos_gratis_qwen_code, docs_arquitectura_account_proxy, docs_freellmapi_service, docs_modelos_gratis_cut_not_hang [EXTRACTED 0.90]
 
-## Communities (42 total, 4 thin omitted)
+## Communities (46 total, 5 thin omitted)
 
-### Community 0 - "codex.ts"
+### Community 0 - "ACP Live Permissions"
 Cohesion: 0.07
-Nodes (52): AcpTurnOptions, answerPermission(), formatRpcError(), JsonRpcMessage, KIND_LABELS, lastLine(), PermissionOption, readTextFile() (+44 more)
+Nodes (49): AcpTurnOptions, answerPermission(), formatRpcError(), JsonRpcMessage, KIND_LABELS, lastLine(), PermissionOption, readTextFile() (+41 more)
 
-### Community 1 - "createLegionHttpApp"
+### Community 1 - "SQLite Repository"
 Cohesion: 0.07
-Nodes (25): LegionRepository, nowIso(), parseApproval(), parseDirs(), rowToAgent(), rowToChatSession(), rowToMessage(), rowToWorkspace() (+17 more)
+Nodes (21): LegionRepository, nowIso(), rowToAgent(), rowToWorkspace(), createLegionHttpApp(), detectGit(), SessionService, AgentProviderSchema (+13 more)
 
-### Community 2 - "useLegionStore.ts"
+### Community 2 - "Desktop Renderer UI"
 Cohesion: 0.06
 Nodes (57): App(), AccountInfoBlock(), barColor(), BucketRow(), formatReset(), formatTokens(), AccountPicker(), Section (+49 more)
 
-### Community 3 - "fetch-qwen.mjs"
-Cohesion: 0.20
-Nodes (8): dependencies, here, pkgDir, QWEN_VERSION, res, root, target, version
+### Community 3 - "Shared Accounts Model"
+Cohesion: 0.05
+Nodes (43): ACCOUNT_GROUP_LABEL, AccountGroup, accountKind(), byName(), CUSTOM_PRESETS, feedsFreeLlmApi(), filterAccounts(), fold() (+35 more)
 
-### Community 4 - "discovery.ts"
-Cohesion: 0.08
-Nodes (33): listCodexModels(), CliProvider, CODEX_FALLBACK_MODELS, DEFAULT_QWEN_CLI, detectInstalledClis(), findInPath(), getVersion(), InteractiveProcess (+25 more)
-
-### Community 5 - "FreeLlmApiService"
-Cohesion: 0.15
-Nodes (3): FreeLlmApiService, freePort(), sleep()
-
-### Community 6 - "devDependencies"
-Cohesion: 0.04
-Nodes (44): description, devDependencies, electron, electron-builder, electron-vite, @legion/shared, lucide-react, react (+36 more)
-
-### Community 7 - "core/package.json"
-Cohesion: 0.06
-Nodes (35): hono, @hono/node-server, bin, legion-core, dependencies, hono, @hono/node-server, @legion/shared (+27 more)
-
-### Community 8 - "src/types.ts"
-Cohesion: 0.06
-Nodes (42): ACCOUNT_GROUP_LABEL, accountGroup, accountKind(), byName(), feedsFreeLlmApi(), filterAccounts(), fold(), GROUP_ORDER (+34 more)
-
-### Community 9 - "database.ts"
-Cohesion: 0.10
-Nodes (22): addApprovalColumn(), addFavoriteToAgents(), addPoolAgentColumn(), columnsOf(), dropProviderCheck(), LEGACY_TABLES, migrateFromAgentsModel(), migratePermissionModes() (+14 more)
-
-### Community 10 - "session-service.ts"
-Cohesion: 0.17
-Nodes (15): describe(), frontmatter(), isDir(), listCliCommands(), listDir(), safeRead(), scanCommands(), scanSkills() (+7 more)
-
-### Community 11 - "DeepSeek Harness (`@deepseek-ai/dsh`)"
+### Community 4 - "CLI Discovery & Adapters"
 Cohesion: 0.07
-Nodes (31): AGENTS.md (engineering rules), Monorepo package boundaries (shared <- core, desktop), Use node:sqlite, never better-sqlite3, ToS-safe policy and auth isolation, Arquitectura de Legion, Account proxy (/v1/accounts/:id), CLI candidatos para las cuentas de API, Comparación (+23 more)
+Nodes (36): listCodexModels(), CliProvider, CODEX_FALLBACK_MODELS, DEFAULT_QWEN_CLI, detectInstalledClis(), findInPath(), getVersion(), listAllCliModels() (+28 more)
 
-### Community 12 - "compilerOptions"
-Cohesion: 0.10
-Nodes (20): compilerOptions, declaration, declarationMap, jsx, lib, module, moduleResolution, noEmit (+12 more)
+### Community 5 - "Docs: Rules & Release"
+Cohesion: 0.07
+Nodes (48): release.yml (Release workflow), Two-step SignPath signing (Legion.exe then installer), Draft GitHub release with SHA-256, AGENTS.md engineering rules, pnpm allowBuilds restriction, Bundled Qwen Code rules, Embedded FreeLLMAPI rules, Code map (graphify) (+40 more)
 
-### Community 13 - "compilerOptions"
-Cohesion: 0.11
-Nodes (17): compilerOptions, composite, declaration, declarationMap, jsx, lib, module, moduleResolution (+9 more)
-
-### Community 14 - "shared/package.json"
+### Community 6 - "FreeLLMAPI Service"
 Cohesion: 0.12
-Nodes (16): dependencies, zod, devDependencies, typescript, exports, typescript, zod, main (+8 more)
+Nodes (4): FreeLlmApiService, freePort(), keyedProvidersFirst(), sleep()
 
-### Community 15 - "compilerOptions"
-Cohesion: 0.12
-Nodes (15): compilerOptions, composite, declaration, declarationMap, module, moduleResolution, sourceMap, types (+7 more)
+### Community 7 - "Desktop Dependencies"
+Cohesion: 0.08
+Nodes (25): devDependencies, electron, electron-builder, electron-vite, lucide-react, react, react-dom, @tailwindcss/vite (+17 more)
 
-### Community 16 - "LivePermissionRequest (generic live permission)"
-Cohesion: 0.13
-Nodes (15): Product model: accounts + sessions, Renderer index.html (Mission Control), CLI adapters (claude, antigravity, codex, opencode, mock), Legion core daemon (127.0.0.1:4780), Data model (workspaces, agents, chat_sessions, cli_sessions, router_providers), Electron main (spawns daemon), SessionService (per-session queue), Turn flow (message to CLI and back) (+7 more)
+### Community 8 - "Mock Adapter & Registry"
+Cohesion: 0.16
+Nodes (7): MockAdapter, MockHandler, AdapterRegistry, StartLegionCoreOptions, FREELLMAPI_ACCOUNT_ID, tempDirs, tempDirs
 
-### Community 17 - "compilerOptions"
-Cohesion: 0.13
-Nodes (14): compilerOptions, declaration, declarationMap, esModuleInterop, forceConsistentCasingInFileNames, lib, module, moduleResolution (+6 more)
-
-### Community 18 - "scripts"
+### Community 9 - "Root Package Config"
 Cohesion: 0.11
 Nodes (18): esbuild, description, devDependencies, esbuild, engines, node, pnpm, name (+10 more)
 
-### Community 19 - "build-freellmapi.mjs"
-Cohesion: 0.18
-Nodes (10): { build }, commit, DB_INDEX, here, nodeSqliteEverywhere, outDir, outfile, require (+2 more)
+### Community 10 - "Daemon Startup"
+Cohesion: 0.17
+Nodes (10): dataDir, dbPath, port, openDatabase(), resolveDefaultDbPath(), startLegionCore(), boot(), createTempDir() (+2 more)
 
-### Community 20 - "main/index.ts"
-Cohesion: 0.27
-Nodes (7): createMainWindow(), currentDir, ensureCoreDaemon(), isCoreHealthy(), resolveCoreCliPath(), resolvePreloadPath(), singleInstance
+### Community 11 - "Shared Package Config"
+Cohesion: 0.12
+Nodes (15): dependencies, zod, devDependencies, typescript, exports, zod, main, name (+7 more)
 
-### Community 21 - "core/tsconfig.json"
-Cohesion: 0.25
-Nodes (7): compilerOptions, outDir, rootDir, extends, include, src/**/*.ts, ../../tsconfig.base.json
-
-### Community 22 - "shared/tsconfig.json"
-Cohesion: 0.25
-Nodes (7): compilerOptions, outDir, rootDir, extends, include, src/**/*.ts, ../../tsconfig.base.json
-
-### Community 29 - "Pantalla de Configuración y selector de cuenta con búsqueda"
-Cohesion: 0.10
-Nodes (19): "Alimenta a Gratis", Anti-objetivos, Configuración → Cuentas, Configuración → FreeLLMAPI, Configuración → Skills, Diseño, Enfoques considerados, Favoritas (+11 more)
-
-### Community 30 - "Review Focus"
-Cohesion: 0.18
-Nodes (10): Global Constraints, Pantalla de Configuración y selector de cuenta — Implementation Plan, Review Focus, Task 1: Lógica de cuentas en `@legion/shared`, Task 2: Favoritas en la base (migración v11) y en la API, Task 3: Estado de navegación en el store y `Esc` de los modales, Task 4: Selector de cuenta con búsqueda en el chat, Task 5: Pantalla de Configuración (marco, FreeLLMAPI y Skills) y panel izquierdo de trabajo (+2 more)
-
-### Community 31 - "accounts.test.ts"
-Cohesion: 0.29
-Nodes (5): claude, codex, gratis, groq, openrouter
-
-### Community 32 - "Instalador de Windows"
-Cohesion: 0.29
-Nodes (6): Armarlo, Instalador de Windows, Lo que el instalador no resuelve, Probado, Probar sin tocar el Legion de todos los días, Qué hay adentro
-
-### Community 33 - "Panel izquierdo con sesiones, y sesiones sin proyecto ("Chats")"
-Cohesion: 0.14
-Nodes (13): Anti-objetivos, Casos a cuidar, Chat (`SessionChat.tsx`), Datos y daemon (`@legion/core`, `@legion/shared`), Diseño, Enfoques considerados, No objetivos, Objetivos (+5 more)
-
-### Community 34 - "build-core.mjs"
-Cohesion: 0.33
-Nodes (5): entry, here, outDir, outfile, root
-
-### Community 35 - "Grafo del código (graphify)"
-Cohesion: 0.40
-Nodes (4): Actualizar, Consultar, Grafo del código (graphify), Qué entra
-
-### Community 36 - "Review Focus"
-Cohesion: 0.25
-Nodes (7): Global Constraints, Panel izquierdo con sesiones y Chats — Implementation Plan, Review Focus, Task 1: Workspace Chats y sesiones globales en el daemon, Task 2: Store con todas las sesiones, Task 3: Panel izquierdo con Chats y sesiones; chat sin pestañas, Task 4: Docs y mapa
-
-### Community 37 - "core/src/index.ts"
-Cohesion: 0.15
-Nodes (5): AdapterRegistry, StartLegionCoreOptions, decryptSecret(), SecretBox, tempDirs
-
-### Community 38 - "account-proxy.ts"
+### Community 12 - "Account Proxy"
 Cohesion: 0.22
 Nodes (10): AccountProxy, AgentEndpointResolver, ATTEMPT_REASON, describeAttemptTrail(), finalError(), freeLlmApiPause(), passThrough(), upstreamMessage() (+2 more)
 
-### Community 39 - "freellmapi-service.ts"
+### Community 13 - "Base TS Config"
+Cohesion: 0.13
+Nodes (14): compilerOptions, declaration, declarationMap, esModuleInterop, forceConsistentCasingInFileNames, lib, module, moduleResolution (+6 more)
+
+### Community 14 - "Specs & Plans (UI)"
+Cohesion: 0.15
+Nodes (14): Plan: Pantalla de Configuración y selector de cuenta, shared accounts.ts (filterAccounts, orderPickerAccounts, feedsFreeLlmApi), Plan: Panel izquierdo con sesiones y Chats, ensureChatsWorkspace, Spec: Pantalla de Configuración y selector de cuenta, AccountPicker searchable dropdown, Settings Accounts table, Alimenta a Gratis (feeds FreeLLMAPI) rule (+6 more)
+
+### Community 15 - "DB Migrations"
+Cohesion: 0.29
+Nodes (13): addApprovalColumn(), addFavoriteToAgents(), addPoolAgentColumn(), cleanRawCliReplies(), columnsOf(), dropProviderCheck(), LEGACY_TABLES, migrateFromAgentsModel() (+5 more)
+
+### Community 16 - "Dev Type Deps"
+Cohesion: 0.15
+Nodes (13): @types/node, typescript, @types/node, typescript, devDependencies, tsx, @types/node, @types/ws (+5 more)
+
+### Community 17 - "Secret Encryption"
+Cohesion: 0.19
+Nodes (4): decryptSecret(), encryptSecret(), SecretBox, tempDirs
+
+### Community 18 - "Desktop Package Scripts"
+Cohesion: 0.17
+Nodes (11): description, main, name, private, scripts, build, dev, dist (+3 more)
+
+### Community 19 - "Core Runtime Deps"
+Cohesion: 0.17
+Nodes (12): @legion/shared, @legion/shared, hono, @hono/node-server, dependencies, hono, @hono/node-server, @legion/shared (+4 more)
+
+### Community 20 - "Desktop TS Config"
+Cohesion: 0.18
+Nodes (10): extends, include, electron.vite.config.ts, src/**/*.ts, ../../tsconfig.base.json, extends, include, src/main/**/*.ts (+2 more)
+
+### Community 21 - "Session Service & Prompts"
+Cohesion: 0.29
+Nodes (6): buildPrompt(), buildSessionContext(), clip(), isSlashCommand(), PERMISSION_LABELS, SessionServiceOptions
+
+### Community 22 - "FreeLLMAPI Bundle Build"
+Cohesion: 0.18
+Nodes (10): { build }, commit, DB_INDEX, here, nodeSqliteEverywhere, outDir, outfile, require (+2 more)
+
+### Community 23 - "Electron Main Process"
+Cohesion: 0.27
+Nodes (7): createMainWindow(), currentDir, ensureCoreDaemon(), isCoreHealthy(), resolveCoreCliPath(), resolvePreloadPath(), singleInstance
+
+### Community 24 - "Web TS Options"
 Cohesion: 0.20
-Nodes (8): DeclarativeConfig, DEFAULT_SERVER_PATH, FallbackRow, FREELLMAPI_ACCOUNT_ID, here, keyedProvidersFirst(), Secrets, tempDirs
+Nodes (10): compilerOptions, declaration, declarationMap, jsx, module, moduleResolution, noEmit, sourceMap (+2 more)
 
-### Community 40 - ".getAgentApiKey"
-Cohesion: 0.24
-Nodes (3): isSealed(), encryptSecret(), CUSTOM_PRESETS
+### Community 25 - "CLI Slash Commands"
+Cohesion: 0.49
+Nodes (9): describe(), frontmatter(), isDir(), listCliCommands(), listDir(), safeRead(), scanCommands(), scanSkills() (+1 more)
 
-### Community 41 - "startLegionCore"
+### Community 26 - "Qwen Fetch Script"
+Cohesion: 0.20
+Nodes (8): dependencies, here, pkgDir, QWEN_VERSION, res, root, target, version
+
+### Community 27 - "Node TS Options"
+Cohesion: 0.22
+Nodes (9): compilerOptions, composite, declaration, declarationMap, module, moduleResolution, sourceMap, types (+1 more)
+
+### Community 28 - "Core Package Manifest"
+Cohesion: 0.22
+Nodes (8): bin, legion-core, main, name, private, type, types, version
+
+### Community 29 - "Renderer TS Options"
 Cohesion: 0.25
-Nodes (5): dataDir, dbPath, port, resolveDefaultDbPath(), startLegionCore()
+Nodes (8): compilerOptions, composite, declaration, declarationMap, jsx, module, moduleResolution, sourceMap
+
+### Community 30 - "TS Lib Targets"
+Cohesion: 0.29
+Nodes (7): lib, DOM, DOM.Iterable, ES2023, lib, DOM, ES2023
+
+### Community 31 - "Row Mappers"
+Cohesion: 0.33
+Nodes (5): isSealed(), parseApproval(), parseDirs(), rowToChatSession(), rowToMessage()
+
+### Community 32 - "Accounts Tests"
+Cohesion: 0.29
+Nodes (5): claude, codex, gratis, groq, openrouter
+
+### Community 33 - "Core TS Config"
+Cohesion: 0.29
+Nodes (6): compilerOptions, outDir, rootDir, extends, include, src/**/*.ts
+
+### Community 34 - "Shared TS Config"
+Cohesion: 0.29
+Nodes (6): compilerOptions, outDir, rootDir, extends, include, src/**/*.ts
+
+### Community 36 - "FreeLLMAPI Types"
+Cohesion: 0.33
+Nodes (5): DeclarativeConfig, DEFAULT_SERVER_PATH, FallbackRow, here, Secrets
+
+### Community 37 - "Core Bundle Build"
+Cohesion: 0.33
+Nodes (5): entry, here, outDir, outfile, root
+
+### Community 38 - "Web TS Include"
+Cohesion: 0.40
+Nodes (4): extends, include, src/renderer/src/**/*.ts, src/renderer/src/**/*.tsx
+
+### Community 39 - "Root Scripts"
+Cohesion: 0.40
+Nodes (5): scripts, build, dev, test, typecheck
 
 ## Knowledge Gaps
-- **320 isolated node(s):** `name`, `version`, `private`, `type`, `main` (+315 more)
+- **245 isolated node(s):** `LegionBridge`, `Window`, `extends`, `module`, `moduleResolution` (+240 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **4 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **5 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `createLegionHttpApp()` connect `createLegionHttpApp` to `discovery.ts`, `core/src/index.ts`, `account-proxy.ts`, `core/package.json`, `.getAgentApiKey`, `startLegionCore`, `database.ts`?**
-  _High betweenness centrality (0.091) - this node is a cross-community bridge._
-- **Why does `FreeLlmApiService` connect `FreeLlmApiService` to `discovery.ts`, `core/src/index.ts`, `freellmapi-service.ts`, `.getAgentApiKey`, `startLegionCore`?**
-  _High betweenness centrality (0.041) - this node is a cross-community bridge._
-- **Why does `hono` connect `core/package.json` to `createLegionHttpApp`?**
-  _High betweenness centrality (0.040) - this node is a cross-community bridge._
-- **What connects `name`, `version`, `private` to the rest of the system?**
-  _320 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `codex.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.07195455501788345 - nodes in this community are weakly interconnected._
-- **Should `createLegionHttpApp` be split into smaller, more focused modules?**
-  _Cohesion score 0.06826506826506827 - nodes in this community are weakly interconnected._
-- **Should `useLegionStore.ts` be split into smaller, more focused modules?**
+- **Why does `createLegionHttpApp()` connect `SQLite Repository` to `CLI Discovery & Adapters`, `Mock Adapter & Registry`, `Daemon Startup`, `Account Proxy`, `Core Runtime Deps`?**
+  _High betweenness centrality (0.184) - this node is a cross-community bridge._
+- **Why does `dependencies` connect `Core Runtime Deps` to `Core Package Manifest`?**
+  _High betweenness centrality (0.126) - this node is a cross-community bridge._
+- **Why does `hono` connect `Core Runtime Deps` to `SQLite Repository`?**
+  _High betweenness centrality (0.126) - this node is a cross-community bridge._
+- **What connects `LegionBridge`, `Window`, `extends` to the rest of the system?**
+  _245 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `ACP Live Permissions` be split into smaller, more focused modules?**
+  _Cohesion score 0.07106227106227106 - nodes in this community are weakly interconnected._
+- **Should `SQLite Repository` be split into smaller, more focused modules?**
+  _Cohesion score 0.06982456140350878 - nodes in this community are weakly interconnected._
+- **Should `Desktop Renderer UI` be split into smaller, more focused modules?**
   _Cohesion score 0.05693693693693694 - nodes in this community are weakly interconnected._

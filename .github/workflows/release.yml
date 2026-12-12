@@ -1,0 +1,208 @@
+# Arma el instalador de Windows en GitHub Actions, lo firma con SignPath y crea un release en borrador.
+# Ver docs/firma-de-codigo.md.
+#
+# Se dispara al subir un tag vX.Y.Z (tiene que coincidir con "version" de package.json) o a mano.
+# Sin el secreto SIGNPATH_API_TOKEN arma el instalador igual, pero sin firmar.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Crear el release en borrador (si no, solo deja el instalador como artifact)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Instalador de Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG || 'Legion' }}
+      SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+      SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'initial' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Versión
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "El tag $env:GITHUB_REF_NAME no coincide con la versión de package.json ($version)."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "Versión $version. Firma: $env:SIGN" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Tests
+        run: |
+          pnpm --filter @legion/shared build
+          pnpm typecheck
+          pnpm test
+
+      # Lo mismo que `pnpm dist`, pero en dos pasos para firmar Legion.exe antes de meterlo en el instalador.
+      - name: Build del daemon y Qwen Code
+        run: |
+          pnpm --filter @legion/core build
+          node scripts/build-core.mjs
+          node scripts/fetch-qwen.mjs
+
+      - name: App sin empaquetar (win-unpacked)
+        working-directory: apps/desktop
+        run: |
+          pnpm exec electron-vite build
+          pnpm exec electron-builder --win --dir --publish never
+
+      # --- Firma 1: Legion.exe y el desinstalador ---
+      # El desinstalador lo genera electron-builder al armar el instalador: una pasada previa lo junta
+      # (scripts/sign-uninstaller.mjs en modo collect) para firmarlo junto con Legion.exe.
+      - name: Juntar el desinstalador
+        if: env.SIGN == 'true'
+        working-directory: apps/desktop
+        env:
+          LEGION_UNINSTALLER_MODE: collect
+          LEGION_UNINSTALLER_FILE: ${{ runner.temp }}/to-sign/Uninstall Legion.exe
+        shell: pwsh
+        run: |
+          pnpm exec electron-builder --win nsis --prepackaged release/win-unpacked --publish never "-c.win.signtoolOptions.sign=./scripts/sign-uninstaller.mjs"
+          if (-not (Test-Path $env:LEGION_UNINSTALLER_FILE)) { throw 'No se pudo juntar el desinstalador.' }
+          Copy-Item release/win-unpacked/Legion.exe "${{ runner.temp }}/to-sign/Legion.exe"
+
+      - name: Subir ejecutables para firmar
+        if: env.SIGN == 'true'
+        id: upload-app
+        uses: actions/upload-artifact@v4
+        with:
+          name: legion-exe-unsigned
+          path: ${{ runner.temp }}/to-sign/
+          if-no-files-found: error
+
+      - name: Firmar Legion.exe y el desinstalador (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ env.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-app.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-app
+
+      - name: Reemplazar Legion.exe por el firmado
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          foreach ($exe in 'Legion.exe', 'Uninstall Legion.exe') {
+            $sig = Get-AuthenticodeSignature "signed-app/$exe"
+            if ($sig.Status -ne 'Valid') { throw "$exe no quedó firmado: $($sig.Status)" }
+            "$exe firmado por: $($sig.SignerCertificate.Subject)" >> $env:GITHUB_STEP_SUMMARY
+          }
+          Copy-Item signed-app/Legion.exe apps/desktop/release/win-unpacked/Legion.exe -Force
+
+      # --- Instalador con la app y el desinstalador ya firmados ---
+      - name: Instalador NSIS (firmado)
+        if: env.SIGN == 'true'
+        working-directory: apps/desktop
+        env:
+          LEGION_UNINSTALLER_MODE: apply
+          LEGION_UNINSTALLER_FILE: ${{ github.workspace }}/signed-app/Uninstall Legion.exe
+        shell: pwsh
+        run: |
+          pnpm exec electron-builder --win nsis --prepackaged release/win-unpacked --publish never "-c.win.signtoolOptions.sign=./scripts/sign-uninstaller.mjs"
+          if (-not (Test-Path "$env:LEGION_UNINSTALLER_FILE.applied")) { throw 'El instalador no lleva el desinstalador firmado.' }
+
+      - name: Instalador NSIS (sin firmar)
+        if: env.SIGN != 'true'
+        working-directory: apps/desktop
+        run: pnpm exec electron-builder --win nsis --prepackaged release/win-unpacked --publish never
+
+      # --- Firma 2: el instalador ---
+      - name: Subir instalador para firmar
+        if: env.SIGN == 'true'
+        id: upload-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: legion-setup-unsigned
+          path: apps/desktop/release/Legion-Setup-${{ steps.version.outputs.version }}.exe
+          if-no-files-found: error
+
+      - name: Firmar instalador (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ env.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-installer
+
+      - name: Juntar el instalador final
+        id: final
+        shell: pwsh
+        run: |
+          $name = "Legion-Setup-${{ steps.version.outputs.version }}.exe"
+          New-Item -ItemType Directory -Force dist-final | Out-Null
+          if ($env:SIGN -eq 'true') {
+            Copy-Item "signed-installer/$name" "dist-final/$name"
+            $sig = Get-AuthenticodeSignature "dist-final/$name"
+            if ($sig.Status -ne 'Valid') { throw "El instalador no quedó firmado: $($sig.Status)" }
+          } else {
+            Copy-Item "apps/desktop/release/$name" "dist-final/$name"
+            "::warning::Sin SIGNPATH_API_TOKEN: el instalador NO está firmado."
+          }
+          $hash = (Get-FileHash "dist-final/$name" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name" | Out-File -Encoding ascii "dist-final/$name.sha256"
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "SHA-256: ``$hash``" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Guardar instalador como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Legion-Setup-${{ steps.version.outputs.version }}
+          path: dist-final/
+          if-no-files-found: error
+
+      - name: Release en borrador
+        if: github.ref_type == 'tag' || inputs.draft_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "v${{ steps.version.outputs.version }}"
+          $flags = @('--draft', '--generate-notes', '--title', "Legion ${{ steps.version.outputs.version }}")
+          if ('${{ steps.version.outputs.version }}' -match '^0\.') { $flags += '--prerelease' }
+          if ($env:GITHUB_REF_TYPE -ne 'tag') { $flags += @('--target', $env:GITHUB_SHA) }
+          gh release create $tag dist-final/* @flags

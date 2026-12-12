@@ -35,6 +35,7 @@ const db = new DatabaseSync(process.env.FREEAPI_DB_PATH);
 db.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)");
 db.exec("INSERT OR IGNORE INTO settings VALUES ('unified_api_key', 'freellmapi-unified-123')");
 appendFileSync(process.env.FREEAPI_DB_PATH + '.configs', process.env.FREEAPI_CONFIG_JSON + '\\n');
+appendFileSync(process.env.FREEAPI_DB_PATH + '.update-check', String(process.env.FREELLMAPI_UPDATE_CHECK) + '\\n');
 const admin = JSON.parse(process.env.FREEAPI_CONFIG_JSON).admin;
 // Proveedores sin clave ya prendidos (como una instalación que los sumó sola).
 const keys = [
@@ -154,6 +155,8 @@ describe('FreeLLMAPI integrado', () => {
       let { status } = await json<{ status: FreeLlmApiStatus }>(`${base}/api/freellmapi`);
       expect(status.error).toBeNull();
       expect(status.state).toBe('running');
+      // Legion trae su propio FreeLLMAPI: nunca le pregunta a GitHub por actualizaciones.
+      expect(readFileSync(join(dataDir, 'freellmapi', 'freeapi.db.update-check'), 'utf8').trim()).toBe('off');
       expect(configs()[0].admin.email).toBe('legion@legion.local'); // cierra la ventana de alta sin código
 
       // Primero los proveedores con clave: los sin clave pasan al final de la cadena, sin cambiar lo prendido.

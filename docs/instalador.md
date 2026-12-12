@@ -66,7 +66,8 @@ Si ya hay un daemon respondiendo en ese puerto (por ejemplo, uno de desarrollo),
   - La cuenta Gratis (FreeLLMAPI) y las de agregador corren con **Qwen Code** (Apache-2.0), que sí viene incluido (~140 MB en `resources/qwen`). `pnpm dist` lo baja con `scripts/fetch-qwen.mjs`.
 - **Firma de código:**
   - Sin firmar, Windows muestra SmartScreen ("Windows protegió tu PC"), y Smart App Control puede bloquearlo.
-  - Para uso propio alcanza con "Más información → Ejecutar de todas formas". Para repartirlo hace falta un certificado de firma de código.
+  - Para uso propio alcanza con "Más información → Ejecutar de todas formas".
+  - Los releases se arman y firman en GitHub Actions con SignPath: ver [Firma de código](firma-de-codigo.md). `pnpm dist` en una PC arma un instalador sin firmar.
 - **Ícono:** usa el de Electron. Falta `apps/desktop/build/icon.ico`.
 - **Actualizaciones automáticas:** queda para después (electron-updater con GitHub Releases).
 
