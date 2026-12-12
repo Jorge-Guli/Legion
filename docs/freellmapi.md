@@ -14,7 +14,7 @@ Legion lo trae adentro y lo maneja solo. El usuario no instala nada: carga sus c
 
 1. Agregá cuentas de "Agregador o API" con tus claves gratis (OpenRouter, Groq, Google AI Studio, Cerebras, Mistral, NVIDIA, Hugging Face, Kilo, OpenCode Zen). Cada una le pasa su clave a FreeLLMAPI automáticamente. Dónde sacar claves y qué parte del mapa de FreeLLMAPI llega desde Legion: [Mapa de proveedores](modelos-gratis.md#mapa-de-proveedores).
 2. En una sesión, elegí la cuenta **Gratis (FreeLLMAPI)** con el modelo `auto`.
-3. Su configuración se abre con el lápiz de la cuenta Gratis (o el botón **Modelos gratis** del chat), en un modal como el de las demás cuentas. Muestra:
+3. Su configuración está en **Configuración → FreeLLMAPI** (botón ⚙ del panel izquierdo, o **Modelos gratis** en el chat). Muestra:
    - el estado;
    - qué cuentas le pasan su clave;
    - la opción de proveedores sin clave, que se aplica con Guardar cambios;
@@ -24,14 +24,14 @@ Legion lo trae adentro y lo maneja solo. El usuario no instala nada: carga sus c
 
 FreeLLMAPI trae proveedores que andan sin cuenta: AI Horde, AISense, Halx, Kilo, OVH, y Keenable y Parallel para búsquedas.
 
-**Quien los corre ve los prompts.** AI Horde, por ejemplo, es una red de voluntarios. Por eso Legion los deja **apagados** hasta que el usuario marque "Sumar proveedores que no piden clave" en el modal de la cuenta Gratis.
+**Quien los corre ve los prompts.** AI Horde, por ejemplo, es una red de voluntarios. Por eso Legion los deja **apagados** hasta que el usuario marque "Sumar proveedores que no piden clave" en Configuración → FreeLLMAPI.
 
 - **Dónde se guarda:** la elección queda en `<dataDir>/freellmapi/settings.json`.
 - **Cómo se aplica:** por la API del panel de FreeLLMAPI (`PATCH /api/keys/:id`, `POST /api/keys/keyless-available/enable`).
   - Entra con la cuenta de administración que Legion le configura, sin tocar su base y sin reiniciar.
   - Se aplica antes de aceptar turnos cada vez que arranca.
 - **Instalación nueva:** FreeLLMAPI suma esos proveedores solo, después de su primera sincronización de catálogo. Mientras su ajuste `keyless_defaults` siga en `pending`, Legion los vuelve a apagar cada 5 s.
-- **Sin cuentas y con la opción apagada:** la cuenta Gratis no tiene modelos, y el modal lo avisa.
+- **Sin cuentas y con la opción apagada:** la cuenta Gratis no tiene modelos, y la sección FreeLLMAPI lo avisa.
 - **Solo con proveedores sin clave:** anda, pero flojo. Los CLIs mandan pedidos largos (opencode mandaba ~38.000 tokens de entrada aun para un "hola"; Qwen Code, ~8.000), y estos proveedores suelen responder 429 (OVH) o tardar más de 60 s (Kilo). Cuando FreeLLMAPI se rinde (5xx), el chat dice que ningún proveedor gratis pudo responder y sugiere sumar una cuenta con clave gratis.
 
 Si elegís un modelo puntual y sus claves están en pausa, el turno corta y el chat lo dice, por ejemplo: "para este modelo 2 clave(s) en pausa por los límites gratis; vuelve a las 11:43. Elegí el modelo "auto"…".

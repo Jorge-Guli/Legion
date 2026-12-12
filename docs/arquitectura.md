@@ -18,7 +18,7 @@ Documentos relacionados:
 flowchart LR
   subgraph Desktop["apps/desktop (Electron)"]
     Main["main/index.ts<br/>arranca el daemon si /api/health no responde"]
-    UI["renderer (React + Zustand)<br/>SessionChat · Sidebar · AddAgentModal<br/>FreeLlmApiModal (cuenta Gratis)"]
+    UI["renderer (React + Zustand)<br/>trabajo: Sidebar · SessionChat · AccountPicker<br/>Configuración: Cuentas · FreeLLMAPI · Skills"]
   end
 
   subgraph Core["packages/core (daemon Node, 127.0.0.1:4780)"]
@@ -93,6 +93,7 @@ erDiagram
     text api_key "cifrada v1:iv:tag:ct"
     text endpoint_preset "openrouter, groq, freellmapi..."
     text status "ready | working | rate_limited | error"
+    int favorite "★ arriba en el selector del chat"
   }
   chat_sessions {
     text id PK
@@ -114,7 +115,7 @@ erDiagram
   }
 ```
 
-`agents` es la tabla de **cuentas**; el nombre viene de una versión anterior. La versión de esquema está en `PRAGMA user_version` (hoy 9). Las migraciones que mueven datos corren dentro de `BEGIN IMMEDIATE … COMMIT` (AGENTS.md §1).
+`agents` es la tabla de **cuentas**; el nombre viene de una versión anterior. La versión de esquema está en `PRAGMA user_version` (hoy 11; la v11 agregó `favorite`). Las migraciones que mueven datos corren dentro de `BEGIN IMMEDIATE … COMMIT` (AGENTS.md §1).
 
 FreeLLMAPI tiene su propia base, aparte: `<dataDir>/freellmapi/freeapi.db`.
 
@@ -188,6 +189,15 @@ flowchart TB
 
 - **Por qué el proxy:** la clave real no sale del daemon, la URL de FreeLLMAPI cambia con su puerto, y los cortes del servicio terminan el turno con un motivo claro. opencode (el CLI de antes) reintentaba para siempre un 429/5xx y cualquier texto con "rate limit", "too many requests" u "overloaded". Sin el proxy, un modelo gratis saturado colgaba el turno sin aviso. Ahora el turno corta en unos segundos y el chat explica el motivo.
 - **FreeLLMAPI ("Modelos gratis"):** junta las capas gratis de las cuentas en un solo `auto` y lleva la cuenta del uso de cada clave. Los proveedores sin clave (ven los prompts) son opcionales y vienen apagados. Reemplazó al pool de versiones anteriores (migración v9). Ver [freellmapi.md](freellmapi.md).
+
+### Interfaz
+
+Una sola ventana con dos vistas (`view` en el store):
+
+- **Trabajo:** a la izquierda los proyectos (`Sidebar`); a la derecha el chat de la sesión (`SessionChat`). La cuenta se elige con `AccountPicker`: favoritas ★, recientes y el resto agrupado (CLI, Gratis, Agregadores y APIs, Custom), con búsqueda sin mayúsculas ni acentos y manejo por teclado. No oculta ninguna cuenta.
+- **Configuración** (botón ⚙): `SettingsView` con Cuentas (tabla con búsqueda, filtros, "Alimenta a Gratis" y detalle), FreeLLMAPI (lo que era el modal de la cuenta Gratis) y Skills del proyecto. Volver o `Esc` regresa a la misma sesión; la vista de trabajo queda montada para no perder el borrador.
+
+La lógica de agrupar, ordenar y buscar cuentas, y qué cuenta alimenta a Gratis (`PLATFORM_BY_PRESET`), vive en `@legion/shared` (`accounts.ts`), así el core y la UI usan la misma regla.
 
 ## 6. Seguridad
 
