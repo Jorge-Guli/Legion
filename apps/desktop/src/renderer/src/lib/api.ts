@@ -222,6 +222,12 @@ export const api = {
 
   // --- Sesiones ---
 
+  /** Sesiones de todos los proyectos (incluido Chats), la más reciente primero. */
+  async getAllSessions(): Promise<ChatSession[]> {
+    const data = await request<{ sessions: ChatSession[] }>('/api/sessions');
+    return data.sessions;
+  },
+
   async getSessions(workspaceId: string): Promise<ChatSession[]> {
     const data = await request<{ sessions: ChatSession[] }>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions`

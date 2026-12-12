@@ -173,7 +173,7 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
   const activeWorkspaceId = useLegionStore((s) => s.activeWorkspaceId);
   const agents = useLegionStore((s) => s.agents);
   const cliModels = useLegionStore((s) => s.cliModels);
-  const sessions = useLegionStore((s) => s.sessions);
+  const allSessions = useLegionStore((s) => s.sessions);
   const activeSession = useLegionStore(selectActiveSession);
   const messages = useLegionStore((s) => s.messages);
   const busy = useLegionStore((s) => s.busy);
@@ -202,16 +202,20 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId]
   );
+  const sessions = useMemo(
+    () => allSessions.filter((x) => x.workspaceId === activeWorkspaceId),
+    [allSessions, activeWorkspaceId]
+  );
   const accounts = useMemo(() => agents.filter(isVisibleAgent), [agents]);
   const accountById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
-  // Cuentas usadas en las sesiones más recientes del proyecto (para "Recientes" del selector).
+  // Cuentas usadas en las sesiones más recientes, de todos los proyectos (para "Recientes" del selector).
   const recentAccountIds = useMemo(
     () =>
-      [...sessions]
+      [...allSessions]
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .map((x) => x.accountId)
         .filter((id): id is string => Boolean(id)),
-    [sessions]
+    [allSessions]
   );
   const account: AgentProfile | null = activeSession?.accountId
     ? (accountById.get(activeSession.accountId) ?? null)

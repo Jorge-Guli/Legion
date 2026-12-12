@@ -12,6 +12,7 @@ import {
   type Workspace,
   type WsEvent,
 } from '@legion/shared';
+import { isChatsWorkspace } from '@legion/shared';
 import { create } from 'zustand';
 import { api, type DiscoverModelsResponse, getWsUrl, type SessionPatch } from '../lib/api';
 export type SettingsSection = 'accounts' | 'freellmapi' | 'skills';
@@ -29,8 +30,11 @@ export interface LegionState {
   agents: AgentProfile[];
   clis: CliInfo[];
   cliModels: Record<string, CliModelOption[]>;
-  /** Sesiones del proyecto activo. */
+  /** Sesiones de todos los proyectos (incluido Chats). */
   sessions: ChatSession[];
+  /** Proyectos desplegados en el panel izquierdo. */
+  expandedWorkspaces: Record<string, boolean>;
+  toggleWorkspaceExpanded: (id: string) => void;
   /** Sesión elegida por proyecto. */
   activeSessionByWorkspace: Record<string, string>;
   /** Mensajes de la sesión activa. */
@@ -51,7 +55,8 @@ export interface LegionState {
   addWorkspace: (path: string, name?: string) => Promise<void>;
   setWorkspaceExtraDirs: (id: string, dirs: string[]) => Promise<void>;
   selectSession: (sessionId: string) => Promise<void>;
-  createSession: () => Promise<void>;
+  /** Crea una sesión en el proyecto dado (por defecto el activo) y la abre. */
+  createSession: (workspaceId?: string) => Promise<void>;
   updateSession: (sessionId: string, patch: SessionPatch) => Promise<void>;
   deleteSession: (sessionId: string) => Promise<void>;
   send: (sessionId: string, message: string) => Promise<void>;
@@ -112,13 +117,17 @@ function withBusy(busy: Record<string, string>, session: ChatSession): Record<st
   return next;
 }
 
-/** Sesión activa del proyecto activo (o la primera). */
+/** Sesión activa del proyecto activo (o la más reciente). */
 export function selectActiveSession(state: LegionState): ChatSession | null {
   const wsId = state.activeWorkspaceId;
   if (!wsId) return null;
   const chosen = state.activeSessionByWorkspace[wsId];
   const own = state.sessions.filter((s) => s.workspaceId === wsId);
-  return own.find((s) => s.id === chosen) ?? own[0] ?? null;
+  return own.find((s) => s.id === chosen) ?? latest(own);
+}
+
+function latest(sessions: ChatSession[]): ChatSession | null {
+  return sessions.reduce<ChatSession | null>((best, s) => (!best || s.updatedAt > best.updatedAt ? s : best), null);
 }
 
 function connectWebSocket(set: SetState, get: () => LegionState): void {
@@ -196,7 +205,7 @@ function connectWebSocket(set: SetState, get: () => LegionState): void {
         const session = event.session;
         set((state) => ({
           busy: withBusy(state.busy, session),
-          sessions: session.workspaceId === state.activeWorkspaceId ? upsertById(state.sessions, session) : state.sessions,
+          sessions: upsertById(state.sessions, session),
         }));
         break;
       }
@@ -239,6 +248,9 @@ export const useLegionStore = create<LegionState>((set, get) => ({
     qwen: [{ id: 'auto', label: 'Auto' }],
   },
   sessions: [],
+  expandedWorkspaces: {},
+  toggleWorkspaceExpanded: (id) =>
+    set((state) => ({ expandedWorkspaces: { ...state.expandedWorkspaces, [id]: !state.expandedWorkspaces[id] } })),
   activeSessionByWorkspace: {},
   messages: [],
   busy: {},
@@ -255,14 +267,16 @@ export const useLegionStore = create<LegionState>((set, get) => ({
     set({ loading: true, error: null });
     connectWebSocket(set, get);
     try {
-      const [workspaces, agents, clis, busyList] = await Promise.all([
+      const [workspaces, agents, clis, busyList, sessions] = await Promise.all([
         api.getWorkspaces(),
         api.getAgents(),
         api.getClis(),
         api.getBusySessions().catch(() => []),
+        api.getAllSessions(),
       ]);
       set({
         workspaces,
+        sessions,
         agents,
         clis,
         busy: Object.fromEntries(busyList.map((b) => [b.sessionId, b.workspaceId])),
@@ -273,7 +287,11 @@ export const useLegionStore = create<LegionState>((set, get) => ({
         .catch(() => {});
 
       const current = get().activeWorkspaceId;
-      const nextId = current && workspaces.some((w) => w.id === current) ? current : (workspaces[0]?.id ?? null);
+      // Sin proyectos del usuario, la app abre en Chats.
+      const nextId =
+        current && workspaces.some((w) => w.id === current)
+          ? current
+          : (workspaces.find((w) => !isChatsWorkspace(w))?.id ?? workspaces.find(isChatsWorkspace)?.id ?? null);
       if (nextId) await get().selectWorkspace(nextId);
       else set({ loading: false });
     } catch (err) {
@@ -282,22 +300,26 @@ export const useLegionStore = create<LegionState>((set, get) => ({
   },
 
   selectWorkspace: async (id) => {
-    // Vaciar enseguida: nunca mostrar ni enviar a sesiones del proyecto anterior mientras carga.
-    set({ activeWorkspaceId: id, sessions: [], messages: [], loading: true, error: null });
+    // Las sesiones ya están cargadas (todas); solo cambia el proyecto activo y se cargan los mensajes.
+    set((state) => ({
+      activeWorkspaceId: id,
+      messages: [],
+      error: null,
+      expandedWorkspaces: { ...state.expandedWorkspaces, [id]: true },
+    }));
+    const active = selectActiveSession(get());
+    if (!active) {
+      set({ loading: false });
+      return;
+    }
+    set({ loading: true });
     try {
-      const sessions = await api.getSessions(id);
-      if (get().activeWorkspaceId !== id) return;
-      set((state) => ({
-        sessions,
-        busy: sessions.reduce(withBusy, state.busy),
-      }));
-      const active = selectActiveSession(get());
-      const messages = active ? await api.getMessages(active.id) : [];
-      if (get().activeWorkspaceId === id && selectActiveSession(get())?.id === active?.id) {
-        set({ messages, loading: false });
-      }
+      const messages = await api.getMessages(active.id);
+      if (get().activeWorkspaceId === id && selectActiveSession(get())?.id === active.id) set({ messages });
     } catch (err) {
-      set({ loading: false, error: errorText(err) });
+      set({ error: errorText(err) });
+    } finally {
+      if (get().activeWorkspaceId === id) set({ loading: false });
     }
   },
 
@@ -323,10 +345,13 @@ export const useLegionStore = create<LegionState>((set, get) => ({
   },
 
   selectSession: async (sessionId) => {
-    const wsId = get().activeWorkspaceId;
+    // La sesión puede ser de otro proyecto: activa ese proyecto y esa sesión en un solo paso.
+    const wsId = get().sessions.find((s) => s.id === sessionId)?.workspaceId ?? get().activeWorkspaceId;
     if (!wsId) return;
     set((state) => ({
+      activeWorkspaceId: wsId,
       activeSessionByWorkspace: { ...state.activeSessionByWorkspace, [wsId]: sessionId },
+      expandedWorkspaces: { ...state.expandedWorkspaces, [wsId]: true },
       messages: [],
     }));
     try {
@@ -337,8 +362,8 @@ export const useLegionStore = create<LegionState>((set, get) => ({
     }
   },
 
-  createSession: async () => {
-    const wsId = get().activeWorkspaceId;
+  createSession: async (workspaceId) => {
+    const wsId = workspaceId ?? get().activeWorkspaceId;
     if (!wsId) return;
     // La sesión nueva arranca con la misma cuenta/modelo que la actual.
     const current = selectActiveSession(get());
@@ -348,10 +373,11 @@ export const useLegionStore = create<LegionState>((set, get) => ({
         model: current?.model ?? null,
         permissionMode: current?.permissionMode,
       });
-      if (get().activeWorkspaceId !== wsId) return;
       set((state) => ({
         sessions: upsertById(state.sessions, session),
+        activeWorkspaceId: wsId,
         activeSessionByWorkspace: { ...state.activeSessionByWorkspace, [wsId]: session.id },
+        expandedWorkspaces: { ...state.expandedWorkspaces, [wsId]: true },
         messages: [],
       }));
     } catch (err) {
@@ -363,7 +389,7 @@ export const useLegionStore = create<LegionState>((set, get) => ({
     try {
       const session = await api.updateSession(sessionId, patch);
       set((state) => ({
-        sessions: session.workspaceId === state.activeWorkspaceId ? upsertById(state.sessions, session) : state.sessions,
+        sessions: upsertById(state.sessions, session),
       }));
     } catch (err) {
       set({ error: errorText(err) });
