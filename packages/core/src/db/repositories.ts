@@ -166,6 +166,11 @@ export class LegionRepository {
     return this.getWorkspace(id);
   }
 
+  setWorkspacePath(id: string, path: string): Workspace | null {
+    this.db.prepare('UPDATE workspaces SET path = ?, updated_at = ? WHERE id = ?').run(path, nowIso(), id);
+    return this.getWorkspace(id);
+  }
+
   setWorkspaceExtraDirs(id: string, dirs: string[]): Workspace | null {
     const unique = [...new Set(dirs.map((d) => d.trim()).filter(Boolean))];
     this.db.prepare('UPDATE workspaces SET extra_dirs = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(unique), nowIso(), id);
@@ -321,6 +326,14 @@ export class LegionRepository {
     const rows = this.db
       .prepare('SELECT * FROM chat_sessions WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC')
       .all(workspaceId) as Record<string, unknown>[];
+    return rows.map((r) => this.toSession(r));
+  }
+
+  /** Sesiones de todos los proyectos, la más reciente primero. */
+  listAllSessions(): ChatSession[] {
+    const rows = this.db
+      .prepare('SELECT * FROM chat_sessions ORDER BY updated_at DESC, rowid DESC')
+      .all() as Record<string, unknown>[];
     return rows.map((r) => this.toSession(r));
   }
 

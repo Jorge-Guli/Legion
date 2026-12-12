@@ -78,6 +78,7 @@ export async function startLegionCore(options: StartLegionCoreOptions = {}) {
     takeEndpointError: (key, since) => accountProxy.takeError(key, since),
   };
   const sessions = new SessionService(repo, adapters, serviceOpts);
+  sessions.ensureChatsWorkspace(dataDir);
 
   const httpApp = createLegionHttpApp(repo, sessions, accountProxy, {
     proxyToken,

@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { AgentProfile, ChatSession, CliInfo, Message, Workspace } from '@legion/shared';
+import { CHATS_WORKSPACE_ID, type AgentProfile, type ChatSession, type CliInfo, type Message, type Workspace } from '@legion/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MockAdapter } from '../adapters/mock.js';
 import { AdapterRegistry } from '../adapters/registry.js';
@@ -62,10 +62,27 @@ describe('HTTP API Server', () => {
       });
       expect(wsRes.workspace.mode).toBe('folder');
 
-      const { sessions } = await fetchJson<{ sessions: ChatSession[] }>(
-        `${base}/api/workspaces/${wsRes.workspace.id}/sessions`
-      );
-      expect(sessions).toHaveLength(1);
+      const listed = await fetchJson<{ sessions: ChatSession[] }>(`${base}/api/workspaces/${wsRes.workspace.id}/sessions`);
+      expect(listed.sessions).toEqual([]);
+      const created = await fetchJson<{ session: ChatSession }>(`${base}/api/workspaces/${wsRes.workspace.id}/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const sessions = [created.session];
+
+      // Chats: workspace interno, no se borra; GET /api/sessions trae las de todos los proyectos
+      const all = await fetchJson<{ workspaces: Workspace[] }>(`${base}/api/workspaces`);
+      expect(all.workspaces.map((w) => w.id)).toContain(CHATS_WORKSPACE_ID);
+      const del = await fetch(`${base}/api/workspaces/${CHATS_WORKSPACE_ID}`, { method: 'DELETE' });
+      expect(del.status).toBe(400);
+      const chat = await fetchJson<{ session: ChatSession }>(`${base}/api/workspaces/${CHATS_WORKSPACE_ID}/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const everything = await fetchJson<{ sessions: ChatSession[] }>(`${base}/api/sessions`);
+      expect(everything.sessions.map((s) => s.id).sort()).toEqual([created.session.id, chat.session.id].sort());
 
       const chatRes = await fetchJson<{ replyMessage: Message }>(`${base}/api/sessions/${sessions[0].id}/messages`, {
         method: 'POST',

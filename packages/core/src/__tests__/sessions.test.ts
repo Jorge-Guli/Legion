@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { ChatSession, Message } from '@legion/shared';
+import { CHATS_WORKSPACE_ID, isChatsWorkspace, type ChatSession, type Message } from '@legion/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MockAdapter } from '../adapters/mock.js';
 import { AdapterRegistry } from '../adapters/registry.js';
@@ -11,6 +11,7 @@ import { openDatabase } from '../db/database.js';
 import { LegionRepository } from '../db/repositories.js';
 import { startLegionCore } from '../index.js';
 import { SkillsService } from '../services/skills-service.js';
+import { SessionService } from '../services/session-service.js';
 
 const tempDirs: string[] = [];
 
@@ -352,12 +353,15 @@ describe('Sesiones: cambiar de cuenta sin perder la conversación', () => {
     }
   });
 
-  it('REST: lista (crea la primera), cambia cuenta/modelo y envía', async () => {
+  it('REST: lista (sin crear), crea, cambia cuenta/modelo y envía', async () => {
     const { core, base, ws } = await boot(() => ({ text: 'hola!' }));
     try {
       const listed = (await (await fetch(`${base}/api/workspaces/${ws.id}/sessions`)).json()) as { sessions: ChatSession[] };
-      expect(listed.sessions).toHaveLength(1);
-      const id = listed.sessions[0].id;
+      expect(listed.sessions).toHaveLength(0);
+      const created = (await (
+        await fetch(`${base}/api/workspaces/${ws.id}/sessions`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } })
+      ).json()) as { session: ChatSession };
+      const id = created.session.id;
       const account = core.repo.listAgents()[1];
 
       const patched = (await (
@@ -476,5 +480,62 @@ describe('Proyectos: Git o carpeta', () => {
     } finally {
       await core.close();
     }
+  });
+});
+
+describe('Chats: sesiones sin proyecto', () => {
+  function service() {
+    const repo = new LegionRepository(openDatabase(':memory:'));
+    return { repo, sessions: new SessionService(repo, new AdapterRegistry({ mock: new MockAdapter() })) };
+  }
+
+  it('ensureChatsWorkspace crea Chats en <dataDir>/chats', () => {
+    const { sessions } = service();
+    const dataDir = createTempDir('legion-chats-');
+    const ws = sessions.ensureChatsWorkspace(dataDir);
+    expect(ws).toMatchObject({ id: CHATS_WORKSPACE_ID, name: 'Chats', path: resolve(dataDir, 'chats'), mode: 'folder' });
+    expect(existsSync(ws.path)).toBe(true);
+    expect(isChatsWorkspace(ws)).toBe(true);
+  });
+
+  it('ensureChatsWorkspace es idempotente y actualiza la ruta', () => {
+    const { sessions } = service();
+    const a = createTempDir('legion-chats-a-');
+    const b = createTempDir('legion-chats-b-');
+    sessions.ensureChatsWorkspace(a);
+    sessions.ensureChatsWorkspace(a);
+    expect(sessions.listWorkspaces().filter((w) => w.id === CHATS_WORKSPACE_ID)).toHaveLength(1);
+    const moved = sessions.ensureChatsWorkspace(b);
+    expect(moved.id).toBe(CHATS_WORKSPACE_ID);
+    expect(moved.path).toBe(resolve(b, 'chats'));
+    expect(sessions.listWorkspaces().filter((w) => w.id === CHATS_WORKSPACE_ID)).toHaveLength(1);
+  });
+
+  it('ensureChatsWorkspace no rompe si un proyecto ya usa esa ruta', () => {
+    const { sessions } = service();
+    const dataDir = createTempDir('legion-chats-');
+    const user = sessions.createWorkspace({ path: join(dataDir, 'chats'), name: 'mío' });
+    const ws = sessions.ensureChatsWorkspace(dataDir);
+    expect(ws.id).toBe(CHATS_WORKSPACE_ID);
+    expect(ws.path).toBe(resolve(dataDir, 'chats-legion'));
+    expect(sessions.listWorkspaces().some((w) => w.id === user.id)).toBe(true);
+  });
+
+  it('listSessions no crea sesiones', () => {
+    const { sessions } = service();
+    const ws = sessions.createWorkspace({ path: createTempDir('legion-ws-'), name: 'P' });
+    expect(sessions.listSessions(ws.id)).toEqual([]);
+  });
+
+  it('listAllSessions devuelve sesiones de todos los proyectos, más reciente primero', async () => {
+    const { repo, sessions } = service();
+    const w1 = sessions.createWorkspace({ path: createTempDir('legion-ws-'), name: 'P1' });
+    const w2 = sessions.createWorkspace({ path: createTempDir('legion-ws-'), name: 'P2' });
+    const s1 = repo.createSession({ workspaceId: w1.id });
+    await sleep(5);
+    const s2 = repo.createSession({ workspaceId: w2.id });
+    await sleep(5);
+    repo.updateSession(s1.id, { title: 'tocada' });
+    expect(sessions.listAllSessions().map((s) => s.id)).toEqual([s1.id, s2.id]);
   });
 });

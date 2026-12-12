@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import {
+  CHATS_WORKSPACE_ID,
   DEFAULT_AGENT_PRESETS,
   type AgentProfile,
   type ChatSession,
@@ -122,11 +123,29 @@ export class SessionService extends EventEmitter {
     });
   }
 
-  /** Sesiones del proyecto; si no hay ninguna, crea la primera. */
+  /** Sesiones del proyecto. No crea ninguna: el usuario la crea desde el panel. */
   listSessions(workspaceId: string): ChatSession[] {
-    const sessions = this.repo.listSessions(workspaceId);
-    if (sessions.length > 0) return sessions;
-    return [this.repo.createSession({ workspaceId })];
+    return this.repo.listSessions(workspaceId);
+  }
+
+  /** Sesiones de todos los proyectos (incluido Chats), la más reciente primero. */
+  listAllSessions(): ChatSession[] {
+    return this.repo.listAllSessions();
+  }
+
+  /**
+   * Asegura el workspace de Chats (sesiones sin proyecto) en `<dataDir>/chats`. Si cambió el dataDir,
+   * actualiza la ruta; si otro proyecto ya usa esa carpeta, usa `<dataDir>/chats-legion`.
+   */
+  ensureChatsWorkspace(dataDir: string): Workspace {
+    let path = resolve(dataDir, 'chats');
+    const taken = this.repo.getWorkspaceByPath(path);
+    if (taken && taken.id !== CHATS_WORKSPACE_ID) path = resolve(dataDir, 'chats-legion');
+    if (!existsSync(path)) mkdirSync(path, { recursive: true });
+    const existing = this.repo.getWorkspace(CHATS_WORKSPACE_ID);
+    if (!existing) return this.repo.createWorkspace({ id: CHATS_WORKSPACE_ID, name: 'Chats', path, mode: 'folder' });
+    if (existing.path === path) return existing;
+    return this.repo.setWorkspacePath(CHATS_WORKSPACE_ID, path) ?? existing;
   }
 
   setAgentStatus(agentId: string, status: AgentProfile['status'], lastError: string | null = null): void {

@@ -11,6 +11,7 @@ import {
   UpdateSessionSchema,
   UpdateWorkspaceSchema,
   defaultModelForProvider,
+  isChatsWorkspace,
   type WsEvent,
 } from '@legion/shared';
 import { Hono } from 'hono';
@@ -103,6 +104,7 @@ export function createLegionHttpApp(
   });
 
   app.delete('/api/workspaces/:id', (c) => {
+    if (isChatsWorkspace({ id: c.req.param('id') })) return c.json({ error: 'Chats no se puede borrar' }, 400);
     const deleted = repo.deleteWorkspace(c.req.param('id'));
     return deleted ? c.json({ deleted: true }) : c.json({ error: 'Workspace not found' }, 404);
   });
@@ -234,6 +236,10 @@ export function createLegionHttpApp(
   });
 
   /** Ids de las sesiones con un turno en curso, de todos los proyectos. */
+  app.get('/api/sessions', (c) => {
+    return c.json({ sessions: sessions.listAllSessions() });
+  });
+
   app.get('/api/sessions/busy', (c) => {
     const busy = [...repo.busySessions]
       .map((id) => repo.getSession(id))
