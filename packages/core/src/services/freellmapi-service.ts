@@ -5,37 +5,15 @@ import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import type { AgentProfile, EndpointPreset, FreeLlmApiKeySource, FreeLlmApiStatus } from '@legion/shared';
+import { CUSTOM_PRESETS, PLATFORM_BY_PRESET, isFreeLlmApiAccount } from '@legion/shared';
+import type { AgentProfile, FreeLlmApiKeySource, FreeLlmApiStatus } from '@legion/shared';
 import type { LegionRepository } from '../db/repositories.js';
 import type { SecretBox } from '../security/crypto.js';
 
 /** Id de la cuenta que Legion crea para usar su FreeLLMAPI (la que vino del pool viejo conserva su id). */
 export const FREELLMAPI_ACCOUNT_ID = 'legion-freellmapi';
 
-/** La cuenta que usa el FreeLLMAPI integrado se reconoce por su preset. */
-export function isFreeLlmApiAccount(agent: Pick<AgentProfile, 'endpointPreset'>): boolean {
-  return agent.endpointPreset === 'freellmapi';
-}
-
-/**
- * Plataforma de FreeLLMAPI que corresponde a cada preset de Legion. Las cuentas con estos presets
- * le pasan su clave a FreeLLMAPI: así las capas gratis de todas suman en un solo `auto`.
- * Las que no están acá (deepseek, github_models, ollama_cloud) se usan solo directo.
- */
-const PLATFORM_BY_PRESET: Partial<Record<EndpointPreset, string>> = {
-  openrouter: 'openrouter',
-  groq: 'groq',
-  cerebras: 'cerebras',
-  google_ai_studio: 'google',
-  nvidia_nim: 'nvidia',
-  mistral: 'mistral',
-  huggingface: 'huggingface',
-  kilocode: 'kilo',
-  opencode_zen: 'opencode',
-};
-
-/** Presets que entran como "endpoint propio" (customProviders): servidores /v1 sin plataforma conocida. */
-const CUSTOM_PRESETS: EndpointPreset[] = ['ollama', 'custom'];
+export { isFreeLlmApiAccount } from '@legion/shared';
 
 interface Secrets {
   encryptionKey: string;

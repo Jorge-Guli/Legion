@@ -76,6 +76,8 @@ export interface AgentProfile {
   endpointPreset: EndpointPreset | null;
   status: AgentStatus;
   lastError: string | null;
+  /** Marcada con ★: va arriba en el selector de cuenta del chat. */
+  favorite: boolean;
   createdAt: string;
   updatedAt: string;
 }

@@ -58,6 +58,7 @@ function rowToAgent(row: Record<string, unknown>): AgentProfile {
         : (String(row.endpoint_preset) as EndpointPreset),
     status: row.status as AgentStatus,
     lastError: row.last_error === null ? null : String(row.last_error),
+    favorite: false,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };

@@ -26,6 +26,7 @@ describe('Adapters', () => {
         endpointPreset: 'openrouter',
         status: 'ready',
         lastError: null,
+        favorite: false,
         createdAt: '',
         updatedAt: '',
       },
@@ -67,6 +68,7 @@ describe('Adapters', () => {
         endpointPreset: null,
         status: 'ready',
         lastError: null,
+        favorite: false,
         createdAt: '',
         updatedAt: '',
       },
@@ -99,6 +101,7 @@ describe('Adapters', () => {
         endpointPreset: null,
         status: 'ready',
         lastError: null,
+        favorite: false,
         createdAt: '',
         updatedAt: '',
       },
@@ -137,6 +140,7 @@ describe('Adapters', () => {
         endpointPreset: null,
         status: 'ready',
         lastError: null,
+        favorite: false,
         createdAt: '',
         updatedAt: '',
       },
@@ -165,6 +169,7 @@ describe('Adapters', () => {
         endpointPreset: 'ollama',
         status: 'ready',
         lastError: null,
+        favorite: false,
         createdAt: '',
         updatedAt: '',
       },
@@ -236,6 +241,7 @@ describe('Adapters', () => {
         endpointPreset: null,
         status: 'ready',
         lastError: null,
+        favorite: false,
         createdAt: '',
         updatedAt: '',
       },
@@ -341,6 +347,7 @@ function agySpecAgent() {
     endpointPreset: null,
     status: 'ready' as const,
     lastError: null,
+    favorite: false,
     createdAt: '',
     updatedAt: '',
   };
@@ -398,7 +405,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 
   const agent = {
     id: 'c1', name: 'Claude', provider: 'claude' as const, model: 'haiku', configDir: null, baseUrl: null,
-    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, createdAt: '', updatedAt: '',
+    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, favorite: false, createdAt: '', updatedAt: '',
   };
 
   it('pausa el turno, pregunta a Legion y le contesta al CLI (permitir/rechazar/responder)', async () => {
@@ -475,7 +482,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 
   const agyAgent = {
     id: 'a1', name: 'Agy', provider: 'antigravity' as const, model: 'm-elegido', configDir: null, baseUrl: null,
-    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, createdAt: '', updatedAt: '',
+    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, favorite: false, createdAt: '', updatedAt: '',
   };
 
   it('pide permiso en vivo, escribe archivos por el CLI y aplica modo, modelo y carpetas extra', async () => {
@@ -614,7 +621,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
 
   const codexAgent = {
     id: 'x1', name: 'Codex', provider: 'codex' as const, model: 'ollama/gemma4:12b', configDir: null, baseUrl: null,
-    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, createdAt: '', updatedAt: '',
+    hasApiKey: false, endpointPreset: null, status: 'ready' as const, lastError: null, favorite: false, createdAt: '', updatedAt: '',
   };
 
   it('pide aprobación de comandos y archivos, contesta preguntas y aplica sandbox, modelo y carpetas extra', async () => {
