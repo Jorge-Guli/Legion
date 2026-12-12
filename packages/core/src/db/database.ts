@@ -57,6 +57,7 @@ function migrateSchema(db: DatabaseSync): void {
       role TEXT NOT NULL DEFAULT 'idle' CHECK (role IN ('architect', 'dev', 'idle')),
       status TEXT NOT NULL CHECK (status IN ('ready', 'working', 'rate_limited', 'error')),
       last_error TEXT,
+      favorite INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -112,6 +113,7 @@ function migrateSchema(db: DatabaseSync): void {
   addPoolAgentColumn(db);
   replacePoolWithFreeLlmApi(db);
   moveEndpointAccountsToQwen(db);
+  addFavoriteToAgents(db);
 }
 
 const LEGACY_TABLES = [
@@ -419,6 +421,28 @@ function moveEndpointAccountsToQwen(db: DatabaseSync): void {
     db.exec("DELETE FROM cli_sessions WHERE account_id IN (SELECT id FROM agents WHERE provider = 'opencode' AND base_url IS NOT NULL)");
     db.prepare("UPDATE agents SET provider = 'qwen', updated_at = ? WHERE provider = 'opencode' AND base_url IS NOT NULL").run(new Date().toISOString());
     db.exec('PRAGMA user_version = 10;');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/**
+ * user_version 11: las cuentas pueden ser favoritas (van arriba en el selector de cuenta del chat). Arrancan como
+ * favoritas las de los CLI (Claude, Codex, Antigravity) y la cuenta Gratis, que son las que se usan a diario.
+ */
+function addFavoriteToAgents(db: DatabaseSync): void {
+  const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  if (userVersion >= 11) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const columns = db.prepare('PRAGMA table_info(agents)').all() as Array<{ name: string }>;
+    if (!columns.some((c) => c.name === 'favorite')) {
+      db.exec('ALTER TABLE agents ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0');
+    }
+    db.exec("UPDATE agents SET favorite = 1 WHERE provider IN ('claude', 'codex', 'antigravity') OR endpoint_preset = 'freellmapi'");
+    db.exec('PRAGMA user_version = 11;');
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');

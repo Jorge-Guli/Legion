@@ -133,6 +133,27 @@ describe('HTTP API Server', () => {
       expect(model.status).toBe(200);
       const agents = await fetchJson<{ agents: AgentProfile[] }>(`${base}/api/agents`);
       expect(agents.agents.find((a) => a.id === id)?.name).toBe('Gratis (FreeLLMAPI)');
+
+      // La favorita se puede marcar y desmarcar, también en la cuenta Gratis.
+      const other = await fetchJson<{ agent: AgentProfile }>(`${base}/api/agents`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({ name: 'Claude', provider: 'claude', model: 'sonnet' }),
+      });
+      expect(other.agent.favorite).toBe(false);
+      const fav = await fetchJson<{ agent: AgentProfile }>(`${base}/api/agents/${other.agent.id}`, {
+        method: 'PATCH',
+        headers: json,
+        body: JSON.stringify({ favorite: true }),
+      });
+      expect(fav.agent.favorite).toBe(true);
+      const favFree = await fetch(`${base}/api/agents/${id}`, {
+        method: 'PATCH',
+        headers: json,
+        body: JSON.stringify({ favorite: false }),
+      });
+      expect(favFree.status).toBe(200);
+      expect(((await favFree.json()) as { agent: AgentProfile }).agent.favorite).toBe(false);
     } finally {
       await core.close();
     }

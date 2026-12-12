@@ -48,6 +48,7 @@ export const UpdateAgentSchema = z.object({
   endpointPreset: EndpointPresetSchema.nullable().optional(),
   status: AgentStatusSchema.optional(),
   lastError: z.string().nullable().optional(),
+  favorite: z.boolean().optional(),
 });
 
 export const DiscoverModelsSchema = z.object({

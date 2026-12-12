@@ -58,7 +58,7 @@ function rowToAgent(row: Record<string, unknown>): AgentProfile {
         : (String(row.endpoint_preset) as EndpointPreset),
     status: row.status as AgentStatus,
     lastError: row.last_error === null ? null : String(row.last_error),
-    favorite: false,
+    favorite: Number(row.favorite ?? 0) === 1,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -249,6 +249,7 @@ export class LegionRepository {
       endpointPreset: EndpointPreset | null;
       status: AgentStatus;
       lastError: string | null;
+      favorite: boolean;
     }>
   ): AgentProfile | null {
     const existing = this.getAgent(id);
@@ -289,6 +290,10 @@ export class LegionRepository {
     if (patch.lastError !== undefined) {
       fields.push('last_error = ?');
       values.push(patch.lastError);
+    }
+    if (patch.favorite !== undefined) {
+      fields.push('favorite = ?');
+      values.push(patch.favorite ? 1 : 0);
     }
 
     fields.push('updated_at = ?');

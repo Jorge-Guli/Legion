@@ -123,7 +123,7 @@ describe('Database & LegionRepository', () => {
     const tables = db2.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'router_%'").all();
     expect(tables).toEqual([]);
     expect(repo2.getAgent(pool.id)?.provider).toBe('qwen');
-    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(10);
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(11);
     db2.close();
   });
 
@@ -149,7 +149,33 @@ describe('Database & LegionRepository', () => {
     expect(repo2.getCliSessionId(s.id, api.id)).toBeNull();
     expect(repo2.getCliSessionId(s.id, plain.id)).toBe('oc-2');
     expect(repo2.getCliSessionId(s.id, claude.id)).toBe('cl-1');
-    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(10);
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(11);
+    db2.close();
+  });
+
+  it('v11: agrega favoritas y marca las cuentas de CLI y la Gratis', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    const repo = new LegionRepository(db);
+    const claude = repo.createAgent({ name: 'Claude', provider: 'claude', model: 'sonnet' });
+    const codex = repo.createAgent({ name: 'Codex', provider: 'codex', model: 'gpt-5' });
+    const agy = repo.createAgent({ name: 'Antigravity', provider: 'antigravity', model: 'auto' });
+    const oc = repo.createAgent({ name: 'opencode', provider: 'opencode', model: 'opencode/big-pickle' });
+    const or = repo.createAgent({ name: 'OpenRouter', provider: 'qwen', model: 'auto', baseUrl: 'https://openrouter.ai/api/v1', endpointPreset: 'openrouter' });
+    const free = repo.createAgent({ name: 'Gratis', provider: 'qwen', model: 'auto', baseUrl: 'http://127.0.0.1/v1', endpointPreset: 'freellmapi' });
+    db.exec('ALTER TABLE agents DROP COLUMN favorite;');
+    db.exec('PRAGMA user_version = 10;');
+    db.close();
+
+    const db2 = openDatabase(file);
+    const repo2 = new LegionRepository(db2);
+    for (const a of [claude, codex, agy, free]) expect(repo2.getAgent(a.id)?.favorite).toBe(true);
+    for (const a of [oc, or]) expect(repo2.getAgent(a.id)?.favorite).toBe(false);
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(11);
+
+    const nueva = repo2.createAgent({ name: 'Groq', provider: 'qwen', model: 'auto', endpointPreset: 'groq' });
+    expect(nueva.favorite).toBe(false);
+    expect(repo2.updateAgent(nueva.id, { favorite: true })?.favorite).toBe(true);
     db2.close();
   });
 
