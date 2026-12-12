@@ -1,16 +1,16 @@
 # Graph Report - Legion  (2026-12-12)
 
 ## Corpus Check
-- 87 files · ~72,117 words
+- 87 files · ~73,423 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 855 nodes · 1612 edges · 37 communities (33 shown, 4 thin omitted)
+- 861 nodes · 1627 edges · 42 communities (38 shown, 4 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 17 edges (avg confidence: 0.74)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `4f740225`
+- Built from commit: `0c855edd`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -24,8 +24,8 @@
 - devDependencies
 - core/package.json
 - src/types.ts
-- core/src/index.ts
-- cli-commands.ts
+- database.ts
+- session-service.ts
 - DeepSeek Harness (`@deepseek-ai/dsh`)
 - compilerOptions
 - compilerOptions
@@ -50,11 +50,16 @@
 - build-core.mjs
 - Grafo del código (graphify)
 - Review Focus
+- core/src/index.ts
+- account-proxy.ts
+- freellmapi-service.ts
+- .getAgentApiKey
+- startLegionCore
 
 ## God Nodes (most connected - your core abstractions)
 1. `createLegionHttpApp()` - 45 edges
 2. `LegionRepository` - 41 edges
-3. `FreeLlmApiService` - 30 edges
+3. `FreeLlmApiService` - 31 edges
 4. `SessionService` - 28 edges
 5. `RunRequest` - 24 edges
 6. `RunResult` - 23 edges
@@ -82,7 +87,7 @@
 - **CLI live-permission protocols behind adapters** — docs_permisos_claude_stream_json, docs_permisos_acp_protocol, docs_permisos_codex_app_server, docs_arquitectura_adapters [EXTRACTED 0.95]
 - **Free-model routing stack (pool, account proxy, FreeLLMAPI)** — docs_modelos_gratis_pool, docs_arquitectura_account_proxy, docs_freellmapi_service, readme_free_pool_router [EXTRACTED 0.90]
 
-## Communities (37 total, 4 thin omitted)
+## Communities (42 total, 4 thin omitted)
 
 ### Community 0 - "codex.ts"
 Cohesion: 0.07
@@ -90,7 +95,7 @@ Nodes (52): AcpTurnOptions, answerPermission(), formatRpcError(), JsonRpcMessage
 
 ### Community 1 - "createLegionHttpApp"
 Cohesion: 0.07
-Nodes (26): isSealed(), LegionRepository, nowIso(), parseApproval(), parseDirs(), rowToAgent(), rowToChatSession(), rowToMessage() (+18 more)
+Nodes (25): LegionRepository, nowIso(), parseApproval(), parseDirs(), rowToAgent(), rowToChatSession(), rowToMessage(), rowToWorkspace() (+17 more)
 
 ### Community 2 - "useLegionStore.ts"
 Cohesion: 0.06
@@ -101,12 +106,12 @@ Cohesion: 0.20
 Nodes (8): dependencies, here, pkgDir, QWEN_VERSION, res, root, target, version
 
 ### Community 4 - "discovery.ts"
-Cohesion: 0.06
-Nodes (37): listCodexModels(), CliProvider, CODEX_FALLBACK_MODELS, DEFAULT_QWEN_CLI, detectInstalledClis(), findInPath(), getVersion(), InteractiveProcess (+29 more)
+Cohesion: 0.08
+Nodes (33): listCodexModels(), CliProvider, CODEX_FALLBACK_MODELS, DEFAULT_QWEN_CLI, detectInstalledClis(), findInPath(), getVersion(), InteractiveProcess (+25 more)
 
 ### Community 5 - "FreeLlmApiService"
-Cohesion: 0.07
-Nodes (14): decryptSecret(), encryptSecret(), SecretBox, DeclarativeConfig, DEFAULT_SERVER_PATH, FreeLlmApiService, freePort(), here (+6 more)
+Cohesion: 0.15
+Nodes (3): FreeLlmApiService, freePort(), sleep()
 
 ### Community 6 - "devDependencies"
 Cohesion: 0.04
@@ -118,15 +123,15 @@ Nodes (35): hono, @hono/node-server, bin, legion-core, dependencies, hono, @hono
 
 ### Community 8 - "src/types.ts"
 Cohesion: 0.06
-Nodes (39): ACCOUNT_GROUP_LABEL, accountKind(), byName(), filterAccounts(), fold(), GROUP_ORDER, orderPickerAccounts(), PLATFORM_BY_PRESET (+31 more)
+Nodes (42): ACCOUNT_GROUP_LABEL, accountGroup, accountKind(), byName(), feedsFreeLlmApi(), filterAccounts(), fold(), GROUP_ORDER (+34 more)
 
-### Community 9 - "core/src/index.ts"
-Cohesion: 0.05
-Nodes (41): AdapterRegistry, dataDir, dbPath, port, addApprovalColumn(), addFavoriteToAgents(), addPoolAgentColumn(), columnsOf() (+33 more)
+### Community 9 - "database.ts"
+Cohesion: 0.10
+Nodes (22): addApprovalColumn(), addFavoriteToAgents(), addPoolAgentColumn(), columnsOf(), dropProviderCheck(), LEGACY_TABLES, migrateFromAgentsModel(), migratePermissionModes() (+14 more)
 
-### Community 10 - "cli-commands.ts"
-Cohesion: 0.49
-Nodes (9): describe(), frontmatter(), isDir(), listCliCommands(), listDir(), safeRead(), scanCommands(), scanSkills() (+1 more)
+### Community 10 - "session-service.ts"
+Cohesion: 0.17
+Nodes (15): describe(), frontmatter(), isDir(), listCliCommands(), listDir(), safeRead(), scanCommands(), scanSkills() (+7 more)
 
 ### Community 11 - "DeepSeek Harness (`@deepseek-ai/dsh`)"
 Cohesion: 0.07
@@ -208,25 +213,45 @@ Nodes (4): Actualizar, Consultar, Grafo del código (graphify), Qué entra
 Cohesion: 0.25
 Nodes (7): Global Constraints, Panel izquierdo con sesiones y Chats — Implementation Plan, Review Focus, Task 1: Workspace Chats y sesiones globales en el daemon, Task 2: Store con todas las sesiones, Task 3: Panel izquierdo con Chats y sesiones; chat sin pestañas, Task 4: Docs y mapa
 
+### Community 37 - "core/src/index.ts"
+Cohesion: 0.15
+Nodes (5): AdapterRegistry, StartLegionCoreOptions, decryptSecret(), SecretBox, tempDirs
+
+### Community 38 - "account-proxy.ts"
+Cohesion: 0.22
+Nodes (10): AccountProxy, AgentEndpointResolver, ATTEMPT_REASON, describeAttemptTrail(), finalError(), freeLlmApiPause(), passThrough(), upstreamMessage() (+2 more)
+
+### Community 39 - "freellmapi-service.ts"
+Cohesion: 0.20
+Nodes (8): DeclarativeConfig, DEFAULT_SERVER_PATH, FallbackRow, FREELLMAPI_ACCOUNT_ID, here, keyedProvidersFirst(), Secrets, tempDirs
+
+### Community 40 - ".getAgentApiKey"
+Cohesion: 0.24
+Nodes (3): isSealed(), encryptSecret(), CUSTOM_PRESETS
+
+### Community 41 - "startLegionCore"
+Cohesion: 0.25
+Nodes (5): dataDir, dbPath, port, resolveDefaultDbPath(), startLegionCore()
+
 ## Knowledge Gaps
-- **318 isolated node(s):** `name`, `version`, `private`, `type`, `main` (+313 more)
+- **320 isolated node(s):** `name`, `version`, `private`, `type`, `main` (+315 more)
   These have ≤1 connection - possible missing edges or undocumented components.
 - **4 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `createLegionHttpApp()` connect `createLegionHttpApp` to `core/src/index.ts`, `discovery.ts`, `core/package.json`?**
+- **Why does `createLegionHttpApp()` connect `createLegionHttpApp` to `discovery.ts`, `core/src/index.ts`, `account-proxy.ts`, `core/package.json`, `.getAgentApiKey`, `startLegionCore`, `database.ts`?**
   _High betweenness centrality (0.091) - this node is a cross-community bridge._
-- **Why does `FreeLlmApiService` connect `FreeLlmApiService` to `core/src/index.ts`, `discovery.ts`?**
-  _High betweenness centrality (0.040) - this node is a cross-community bridge._
+- **Why does `FreeLlmApiService` connect `FreeLlmApiService` to `discovery.ts`, `core/src/index.ts`, `freellmapi-service.ts`, `.getAgentApiKey`, `startLegionCore`?**
+  _High betweenness centrality (0.041) - this node is a cross-community bridge._
 - **Why does `hono` connect `core/package.json` to `createLegionHttpApp`?**
   _High betweenness centrality (0.040) - this node is a cross-community bridge._
 - **What connects `name`, `version`, `private` to the rest of the system?**
-  _318 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _320 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `codex.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.0701010101010101 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.07195455501788345 - nodes in this community are weakly interconnected._
 - **Should `createLegionHttpApp` be split into smaller, more focused modules?**
-  _Cohesion score 0.06645569620253164 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06826506826506827 - nodes in this community are weakly interconnected._
 - **Should `useLegionStore.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.05693693693693694 - nodes in this community are weakly interconnected._

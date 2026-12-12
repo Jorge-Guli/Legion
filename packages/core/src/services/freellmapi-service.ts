@@ -56,6 +56,28 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Legion es la única interfaz: las claves salen de las cuentas de Legion y entran por la config
  * declarativa de FreeLLMAPI (`FREEAPI_CONFIG_JSON`) en cada arranque. Si cambian, se reinicia.
  */
+/** Fila de la cadena de respaldo de FreeLLMAPI (`GET /api/fallback`), solo lo que usa Legion. */
+export interface FallbackRow {
+  modelDbId: number;
+  platform: string;
+  priority: number;
+  enabled: boolean;
+}
+
+/**
+ * Cadena reordenada con los proveedores sin clave al final, conservando el orden dentro de cada grupo
+ * y lo prendido. null si ya estaba así (no hace falta escribir).
+ */
+export function keyedProvidersFirst(
+  rows: FallbackRow[],
+  keyless: Set<string>
+): Array<{ modelDbId: number; priority: number; enabled: boolean }> | null {
+  const byPriority = [...rows].sort((a, b) => a.priority - b.priority || a.modelDbId - b.modelDbId);
+  const ordered = [...byPriority.filter((r) => !keyless.has(r.platform)), ...byPriority.filter((r) => keyless.has(r.platform))];
+  if (ordered.every((r, i) => r === byPriority[i])) return null;
+  return ordered.map((r, i) => ({ modelDbId: r.modelDbId, priority: i + 1, enabled: r.enabled }));
+}
+
 export class FreeLlmApiService {
   private child: ChildProcess | null = null;
   private port: number | null = null;
@@ -370,12 +392,24 @@ export class FreeLlmApiService {
         if (k.enabled !== on) await this.admin('PATCH', `/api/keys/${k.id}`, { enabled: on });
       }
       this.keylessActive = on ? [...new Set(anonymous.map((k) => k.platform))].sort() : [];
+      await this.preferKeyedProviders(new Set(anonymous.map((k) => k.platform)));
     } catch (err) {
       this.log.push(`[legion] no se pudieron ${on ? 'prender' : 'apagar'} los proveedores sin clave: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (this.readSetting('keyless_defaults') === 'pending' && attempt < 120 && !this.stopped) {
       this.keylessTimer = setTimeout(() => void this.applyKeyless(attempt + 1), 5000);
     }
+  }
+
+  /**
+   * Primero los proveedores con clave: los sin clave (saturados o lentos con los pedidos largos de los CLIs)
+   * pasan al final de la cadena de respaldo de FreeLLMAPI, por la API de su panel. No cambia qué está prendido.
+   */
+  private async preferKeyedProviders(keyless: Set<string>): Promise<void> {
+    if (keyless.size === 0) return;
+    const rows = await this.admin<FallbackRow[]>('GET', '/api/fallback');
+    const next = keyedProvidersFirst(rows, keyless);
+    if (next) await this.admin('PUT', '/api/fallback', next);
   }
 
   /** Pedido a la API del panel de FreeLLMAPI con la cuenta de administración que Legion le configuró. */

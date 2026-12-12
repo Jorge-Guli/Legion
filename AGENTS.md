@@ -85,7 +85,7 @@ Respect strict dependency direction: `@legion/shared` <- `@legion/core` and `@le
 - `FreeLlmApiService` runs it as a child of the daemon on `127.0.0.1` only, with its data under `<dataDir>/freellmapi`. Keys reach it only through `FREEAPI_CONFIG_JSON` built from Legion accounts. Its secrets (encryption key, panel password, pushed keys) stay sealed with `SecretBox`.
 - Aggregator accounts (and the FreeLLMAPI account) reach Qwen Code through the account proxy `/v1/accounts/:id`, guarded by the per-boot `proxyToken`. Upstream 429/5xx/401/403 must become a non-retryable 400 (`finalError`) so the CLI does not retry forever.
 - It replaced the old "Modelos gratis" pool (migration v9 turns the pool account into the FreeLLMAPI account and drops `router_*` tables). The FreeLLMAPI account is identified by `endpointPreset === 'freellmapi'`, not by id.
-- Keyless providers (AI Horde, OVH, Kilo…) see prompts: they stay **off** unless the user opts in (`<dataDir>/freellmapi/settings.json`). Legion toggles them only through FreeLLMAPI's own panel API (`/api/auth/login` + `/api/keys`), before accepting turns, never by writing its database.
+- Keyless providers (AI Horde, OVH, Kilo…) see prompts: they stay **off** unless the user opts in (`<dataDir>/freellmapi/settings.json`). Legion toggles them only through FreeLLMAPI's own panel API (`/api/auth/login` + `/api/keys`), before accepting turns, never by writing its database. Through the same API (`/api/fallback`) it moves keyless providers to the end of the fallback chain, so keyed providers are tried first.
 - Tests run with `LEGION_FREELLMAPI=0` (`vitest.config.ts`); `freellmapi.test.ts` uses a fake server, never the network.
 
 ---

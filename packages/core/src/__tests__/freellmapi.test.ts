@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { MockAdapter } from '../adapters/mock.js';
 import { AdapterRegistry } from '../adapters/registry.js';
 import { startLegionCore } from '../index.js';
-import { FREELLMAPI_ACCOUNT_ID } from '../services/freellmapi-service.js';
+import { FREELLMAPI_ACCOUNT_ID, keyedProvidersFirst } from '../services/freellmapi-service.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -42,10 +42,18 @@ const keys = [
   { id: 2, platform: 'ovh', keyless: true, enabled: true },
   { id: 3, platform: 'groq', keyless: false, enabled: true },
 ];
+// Cadena de respaldo: un proveedor sin clave adelante de uno con clave.
+let fallback = [
+  { modelDbId: 1, platform: 'aihorde', modelId: 'a', priority: 1, enabled: true },
+  { modelDbId: 2, platform: 'groq', modelId: 'g1', priority: 2, enabled: true },
+  { modelDbId: 3, platform: 'ovh', modelId: 'o', priority: 3, enabled: true },
+  { modelDbId: 4, platform: 'groq', modelId: 'g2', priority: 4, enabled: false },
+];
 const send = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
 const readJson = (req) => new Promise((r) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => r(b ? JSON.parse(b) : {})); });
 createServer(async (req, res) => {
   if (req.url === '/__keys') return send(res, 200, keys);
+  if (req.url === '/__fallback') return send(res, 200, fallback);
   if (req.url === '/api/auth/login') {
     const body = await readJson(req);
     return body.email === admin.email && body.password === admin.password ? send(res, 200, { token: 'tok' }) : send(res, 401, {});
@@ -54,6 +62,15 @@ createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer tok') return send(res, 401, {});
     if (req.method === 'GET' && req.url === '/api/keys') return send(res, 200, keys);
     if (req.method === 'POST' && req.url === '/api/keys/keyless-available/enable') return send(res, 200, { enabled: [] });
+    if (req.method === 'GET' && req.url === '/api/fallback') return send(res, 200, [...fallback].sort((a, b) => a.priority - b.priority));
+    if (req.method === 'PUT' && req.url === '/api/fallback') {
+      const body = await readJson(req);
+      fallback = fallback.map((r) => {
+        const u = body.find((x) => x.modelDbId === r.modelDbId);
+        return u ? { ...r, priority: u.priority, enabled: u.enabled } : r;
+      });
+      return send(res, 200, { success: true });
+    }
     const id = Number(req.url.slice('/api/keys/'.length));
     if (req.method === 'PATCH' && id) {
       const key = keys.find((k) => k.id === id);
@@ -85,6 +102,31 @@ createServer(async (req, res) => {
 }).listen(Number(process.env.PORT), process.env.HOST);
 `;
 
+describe('Orden de la cadena de FreeLLMAPI', () => {
+  it('pone los proveedores con clave antes que los sin clave y conserva el orden dentro de cada grupo', () => {
+    const rows = [
+      { modelDbId: 10, platform: 'kilo', priority: 5, enabled: true },
+      { modelDbId: 11, platform: 'openrouter', priority: 7, enabled: true },
+      { modelDbId: 12, platform: 'ovh', priority: 6, enabled: false },
+      { modelDbId: 13, platform: 'google', priority: 1, enabled: true },
+    ];
+    expect(keyedProvidersFirst(rows, new Set(['kilo', 'ovh']))).toEqual([
+      { modelDbId: 13, priority: 1, enabled: true },
+      { modelDbId: 11, priority: 2, enabled: true },
+      { modelDbId: 10, priority: 3, enabled: true },
+      { modelDbId: 12, priority: 4, enabled: false },
+    ]);
+  });
+
+  it('no cambia nada si ya están en orden', () => {
+    const rows = [
+      { modelDbId: 1, platform: 'groq', priority: 1, enabled: true },
+      { modelDbId: 2, platform: 'kilo', priority: 2, enabled: true },
+    ];
+    expect(keyedProvidersFirst(rows, new Set(['kilo']))).toBeNull();
+  });
+});
+
 describe('FreeLLMAPI integrado', () => {
   it('arranca con Legion, recibe las claves de las cuentas, crea su cuenta y corta los 429 con su detalle', async () => {
     const serverPath = join(tempDir('legion-fla-bundle-'), 'server.mjs');
@@ -113,6 +155,15 @@ describe('FreeLLMAPI integrado', () => {
       expect(status.error).toBeNull();
       expect(status.state).toBe('running');
       expect(configs()[0].admin.email).toBe('legion@legion.local'); // cierra la ventana de alta sin código
+
+      // Primero los proveedores con clave: los sin clave pasan al final de la cadena, sin cambiar lo prendido.
+      const chain = await json<Array<{ modelDbId: number; priority: number; enabled: boolean }>>(`http://127.0.0.1:${status.port}/__fallback`);
+      expect([...chain].sort((a, b) => a.priority - b.priority).map((r) => [r.modelDbId, r.enabled])).toEqual([
+        [2, true],
+        [4, false],
+        [1, true],
+        [3, true],
+      ]);
 
       // Los proveedores sin clave ven los prompts: apagados hasta que el usuario los sume (por la API del panel).
       const fakeKeys = async () =>

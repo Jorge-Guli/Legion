@@ -8,8 +8,8 @@
   "6": "devDependencies",
   "7": "core/package.json",
   "8": "src/types.ts",
-  "9": "core/src/index.ts",
-  "10": "cli-commands.ts",
+  "9": "database.ts",
+  "10": "session-service.ts",
   "11": "DeepSeek Harness (`@deepseek-ai/dsh`)",
   "12": "compilerOptions",
   "13": "compilerOptions",
@@ -35,5 +35,10 @@
   "33": "Panel izquierdo con sesiones, y sesiones sin proyecto (\"Chats\")",
   "34": "build-core.mjs",
   "35": "Grafo del código (graphify)",
-  "36": "Review Focus"
+  "36": "Review Focus",
+  "37": "core/src/index.ts",
+  "38": "account-proxy.ts",
+  "39": "freellmapi-service.ts",
+  "40": ".getAgentApiKey",
+  "41": "startLegionCore"
 }

@@ -110,8 +110,8 @@
     "semantic_hash": ""
   },
   "packages/core/src/__tests__/freellmapi.test.ts": {
-    "mtime": 1797018852.3257847,
-    "ast_hash": "1e02e5882762ae073f1118e4d4f839fd",
+    "mtime": 1797084365.833081,
+    "ast_hash": "11bfdb4bd1ef4a8a151f960837084ddc",
     "semantic_hash": ""
   },
   "packages/core/src/__tests__/server.test.ts": {
@@ -125,8 +125,8 @@
     "semantic_hash": "c18b222dfb8208ac95c932ede63f5181"
   },
   "packages/core/src/__tests__/sessions.test.ts": {
-    "mtime": 1797083087.3402655,
-    "ast_hash": "40b2342367bfaae3fac7205155dfd8c5",
+    "mtime": 1797084297.6070542,
+    "ast_hash": "4cbcaf15393b88adf78c6514d9f77206",
     "semantic_hash": ""
   },
   "packages/core/src/adapters/acp-client.ts": {
@@ -220,8 +220,8 @@
     "semantic_hash": "67f0f16dcbcbe4498f4e48723035b72d"
   },
   "packages/core/src/services/freellmapi-service.ts": {
-    "mtime": 1797080636.1021302,
-    "ast_hash": "064cc828b8fc5334d558eadf61ace8ed",
+    "mtime": 1797084384.3501701,
+    "ast_hash": "d9268b0811fc836432b2cedbd1eaf7d4",
     "semantic_hash": ""
   },
   "packages/core/src/services/model-catalog.ts": {
@@ -235,8 +235,8 @@
     "semantic_hash": "dc66c2fe1623a13f80b65c178939c35d"
   },
   "packages/core/src/services/session-service.ts": {
-    "mtime": 1797083101.4508867,
-    "ast_hash": "520f0b1dd593aa26aa3581c994978c23",
+    "mtime": 1797084334.1411822,
+    "ast_hash": "146e78127ed02fd16661243b012d9638",
     "semantic_hash": ""
   },
   "packages/core/src/services/skills-service.ts": {
@@ -295,8 +295,8 @@
     "semantic_hash": "5dc7bed068c3b01dd6831dd86d30d060"
   },
   "AGENTS.md": {
-    "mtime": 1797082882.8575833,
-    "ast_hash": "2be074cc1311f836927cbf9e9b98f598",
+    "mtime": 1797084491.455017,
+    "ast_hash": "c38dd5be594305bcdaf1c587a6cf0bf0",
     "semantic_hash": ""
   },
   "README.md": {
@@ -315,8 +315,8 @@
     "semantic_hash": ""
   },
   "docs/freellmapi.md": {
-    "mtime": 1797081180.3883467,
-    "ast_hash": "c4e51cdf31b877e35de1b7400d48237a",
+    "mtime": 1797084491.439518,
+    "ast_hash": "ebe816674bb9868dc50122f8480c2226",
     "semantic_hash": ""
   },
   "docs/modelos-gratis.md": {
@@ -335,13 +335,13 @@
     "semantic_hash": ""
   },
   "packages/core/src/__tests__/account-proxy.test.ts": {
-    "mtime": 1797018852.3718286,
-    "ast_hash": "29a6012ec3bfe67c17d84430b285cef2",
+    "mtime": 1797084297.5766797,
+    "ast_hash": "d4816af616403ccd022ac5beace17e73",
     "semantic_hash": ""
   },
   "packages/core/src/services/account-proxy.ts": {
-    "mtime": 1797005945.2984781,
-    "ast_hash": "3c16390dc92821f2eda15bcfd4952c7f",
+    "mtime": 1797084324.5502183,
+    "ast_hash": "0af3154825561c434c41cbc82d00f2ac",
     "semantic_hash": ""
   },
   "scripts/build-core.mjs": {
