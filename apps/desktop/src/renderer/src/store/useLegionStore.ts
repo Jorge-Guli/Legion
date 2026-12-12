@@ -221,6 +221,9 @@ function connectWebSocket(set: SetState, get: () => LegionState): void {
   };
 }
 
+/** Turno de carga del chat: solo la última carga pedida puede apagar `loading`. */
+let loadSeq = 0;
+
 export const useLegionStore = create<LegionState>((set, get) => ({
   view: 'work',
   settingsSection: 'accounts',
@@ -307,19 +310,21 @@ export const useLegionStore = create<LegionState>((set, get) => ({
       error: null,
       expandedWorkspaces: { ...state.expandedWorkspaces, [id]: true },
     }));
+    const seq = ++loadSeq;
     const active = selectActiveSession(get());
     if (!active) {
       set({ loading: false });
       return;
     }
-    set({ loading: true });
+    // Fijar la sesión mostrada: si otra se vuelve "la más reciente", el chat no cambia de destino.
+    set((state) => ({ loading: true, activeSessionByWorkspace: { ...state.activeSessionByWorkspace, [id]: active.id } }));
     try {
       const messages = await api.getMessages(active.id);
       if (get().activeWorkspaceId === id && selectActiveSession(get())?.id === active.id) set({ messages });
     } catch (err) {
       set({ error: errorText(err) });
     } finally {
-      if (get().activeWorkspaceId === id) set({ loading: false });
+      if (seq === loadSeq) set({ loading: false });
     }
   },
 
@@ -348,11 +353,13 @@ export const useLegionStore = create<LegionState>((set, get) => ({
     // La sesión puede ser de otro proyecto: activa ese proyecto y esa sesión en un solo paso.
     const wsId = get().sessions.find((s) => s.id === sessionId)?.workspaceId ?? get().activeWorkspaceId;
     if (!wsId) return;
+    ++loadSeq;
     set((state) => ({
       activeWorkspaceId: wsId,
       activeSessionByWorkspace: { ...state.activeSessionByWorkspace, [wsId]: sessionId },
       expandedWorkspaces: { ...state.expandedWorkspaces, [wsId]: true },
       messages: [],
+      loading: false,
     }));
     try {
       const messages = await api.getMessages(sessionId);
@@ -373,12 +380,14 @@ export const useLegionStore = create<LegionState>((set, get) => ({
         model: current?.model ?? null,
         permissionMode: current?.permissionMode,
       });
+      ++loadSeq;
       set((state) => ({
         sessions: upsertById(state.sessions, session),
         activeWorkspaceId: wsId,
         activeSessionByWorkspace: { ...state.activeSessionByWorkspace, [wsId]: session.id },
         expandedWorkspaces: { ...state.expandedWorkspaces, [wsId]: true },
         messages: [],
+        loading: false,
       }));
     } catch (err) {
       set({ error: errorText(err) });

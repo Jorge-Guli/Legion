@@ -521,6 +521,16 @@ describe('Chats: sesiones sin proyecto', () => {
     expect(sessions.listWorkspaces().some((w) => w.id === user.id)).toBe(true);
   });
 
+  it('ensureChatsWorkspace no rompe si chats y chats-legion ya son proyectos', () => {
+    const { sessions } = service();
+    const dataDir = createTempDir('legion-chats-');
+    sessions.createWorkspace({ path: join(dataDir, 'chats'), name: 'uno' });
+    sessions.createWorkspace({ path: join(dataDir, 'chats-legion'), name: 'dos' });
+    const ws = sessions.ensureChatsWorkspace(dataDir);
+    expect(ws.id).toBe(CHATS_WORKSPACE_ID);
+    expect(ws.path).toBe(resolve(dataDir, 'chats-legion-2'));
+  });
+
   it('listSessions no crea sesiones', () => {
     const { sessions } = service();
     const ws = sessions.createWorkspace({ path: createTempDir('legion-ws-'), name: 'P' });

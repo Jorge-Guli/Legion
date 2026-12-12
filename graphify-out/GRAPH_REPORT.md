@@ -1,7 +1,7 @@
 # Graph Report - Legion  (2026-12-12)
 
 ## Corpus Check
-- 87 files · ~71,986 words
+- 87 files · ~72,117 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e9848471`
+- Built from commit: `4f740225`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 

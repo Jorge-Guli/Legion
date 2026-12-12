@@ -65,8 +65,8 @@
     "semantic_hash": "7239ee95c787d89f9c5dc9e6f92c11fd"
   },
   "apps/desktop/src/renderer/src/store/useLegionStore.ts": {
-    "mtime": 1797082643.980735,
-    "ast_hash": "11093af3e7002f8757fa143fec34917d",
+    "mtime": 1797083123.3006005,
+    "ast_hash": "30e0cb32cbafca9f6c72492548259f3c",
     "semantic_hash": ""
   },
   "apps/desktop/tsconfig.json": {
@@ -125,8 +125,8 @@
     "semantic_hash": "c18b222dfb8208ac95c932ede63f5181"
   },
   "packages/core/src/__tests__/sessions.test.ts": {
-    "mtime": 1797082590.212154,
-    "ast_hash": "c46ef81ad52165e1eef8b83094fea7c7",
+    "mtime": 1797083087.3402655,
+    "ast_hash": "40b2342367bfaae3fac7205155dfd8c5",
     "semantic_hash": ""
   },
   "packages/core/src/adapters/acp-client.ts": {
@@ -235,8 +235,8 @@
     "semantic_hash": "dc66c2fe1623a13f80b65c178939c35d"
   },
   "packages/core/src/services/session-service.ts": {
-    "mtime": 1797082560.976796,
-    "ast_hash": "9ca4516683597cca7968b7bceeafd401",
+    "mtime": 1797083101.4508867,
+    "ast_hash": "520f0b1dd593aa26aa3581c994978c23",
     "semantic_hash": ""
   },
   "packages/core/src/services/skills-service.ts": {

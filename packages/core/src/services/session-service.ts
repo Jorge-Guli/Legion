@@ -135,12 +135,18 @@ export class SessionService extends EventEmitter {
 
   /**
    * Asegura el workspace de Chats (sesiones sin proyecto) en `<dataDir>/chats`. Si cambió el dataDir,
-   * actualiza la ruta; si otro proyecto ya usa esa carpeta, usa `<dataDir>/chats-legion`.
+   * actualiza la ruta; si otro proyecto ya usa esa carpeta, usa `<dataDir>/chats-legion` (o `-2`, `-3`...).
    */
   ensureChatsWorkspace(dataDir: string): Workspace {
-    let path = resolve(dataDir, 'chats');
-    const taken = this.repo.getWorkspaceByPath(path);
-    if (taken && taken.id !== CHATS_WORKSPACE_ID) path = resolve(dataDir, 'chats-legion');
+    const candidates = (n: number) =>
+      n === 0 ? resolve(dataDir, 'chats') : resolve(dataDir, n === 1 ? 'chats-legion' : `chats-legion-${n}`);
+    let n = 0;
+    let path = candidates(n);
+    for (;;) {
+      const taken = this.repo.getWorkspaceByPath(path);
+      if (!taken || taken.id === CHATS_WORKSPACE_ID) break;
+      path = candidates(++n);
+    }
     if (!existsSync(path)) mkdirSync(path, { recursive: true });
     const existing = this.repo.getWorkspace(CHATS_WORKSPACE_ID);
     if (!existing) return this.repo.createWorkspace({ id: CHATS_WORKSPACE_ID, name: 'Chats', path, mode: 'folder' });
