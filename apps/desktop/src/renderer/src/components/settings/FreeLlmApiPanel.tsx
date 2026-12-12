@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FreeLlmApiStatus } from '@legion/shared';
-import { Loader2, RotateCcw, ShieldAlert, Sparkles, X } from 'lucide-react';
-import { api } from '../lib/api';
+import { Loader2, RotateCcw, ShieldAlert, Sparkles } from 'lucide-react';
+import { api } from '../../lib/api';
 
 const STATE_LABEL: Record<FreeLlmApiStatus['state'], string> = {
   off: 'Apagado',
@@ -42,18 +42,17 @@ const PLATFORM_LABEL: Record<string, string> = {
 const label = (platform: string) => PLATFORM_LABEL[platform] ?? platform;
 
 /**
- * Configuración de la cuenta "Gratis (FreeLLMAPI)", en un modal como el de las demás cuentas. FreeLLMAPI corre dentro
- * de Legion y junta las capas gratis de las cuentas de agregador (sus claves le llegan solas); la única opción es sumar
- * o no los proveedores que no piden clave, y se aplica al guardar.
+ * Configuración → FreeLLMAPI: la cuenta "Gratis". FreeLLMAPI corre dentro de Legion y junta las capas gratis de las
+ * cuentas de agregador (sus claves le llegan solas); la única opción es sumar o no los proveedores que no piden clave,
+ * y se aplica al guardar.
  */
-export function FreeLlmApiModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+export function FreeLlmApiPanel() {
   const [status, setStatus] = useState<FreeLlmApiStatus | null | undefined>(undefined);
   const [keyless, setKeyless] = useState(false);
   const [busy, setBusy] = useState<'restart' | 'save' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
     let alive = true;
     let first = true;
     setError(null);
@@ -74,22 +73,7 @@ export function FreeLlmApiModal({ isOpen, onClose }: { isOpen: boolean; onClose:
       alive = false;
       clearInterval(timer);
     };
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        // Antes que la pantalla de Configuración (fase de captura), para que Esc cierre solo el modal.
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
+  }, []);
 
   const restart = async () => {
     setBusy('restart');
@@ -106,12 +90,11 @@ export function FreeLlmApiModal({ isOpen, onClose }: { isOpen: boolean; onClose:
   const changed = Boolean(status) && keyless !== status!.keyless.enabled;
 
   const save = async () => {
-    if (!changed) return onClose();
+    if (!changed) return;
     setBusy('save');
     setError(null);
     try {
       setStatus(await api.setFreeLlmApiKeyless(keyless));
-      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -120,27 +103,14 @@ export function FreeLlmApiModal({ isOpen, onClose }: { isOpen: boolean; onClose:
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Cuenta Gratis (FreeLLMAPI)"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-    >
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
+    <div className="mx-auto w-full max-w-3xl">
+      <div className="rounded-2xl border border-zinc-800 bg-zinc-950">
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-violet-300" />
             <h2 className="text-sm font-semibold text-zinc-100">Cuenta Gratis (FreeLLMAPI)</h2>
             {status && <span className={`text-[11px] ${STATE_CLASS[status.state]}`}>{STATE_LABEL[status.state]}</span>}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar modal"
-            className="rounded-md p-1 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
 
         {status === undefined && (
@@ -237,10 +207,11 @@ export function FreeLlmApiModal({ isOpen, onClose }: { isOpen: boolean; onClose:
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="rounded-lg border border-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-900"
+                  onClick={() => setKeyless(status.keyless.enabled)}
+                  disabled={!changed || busy !== null}
+                  className="rounded-lg border border-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-900 disabled:opacity-40"
                 >
-                  Cancelar
+                  Descartar
                 </button>
                 <button
                   type="button"

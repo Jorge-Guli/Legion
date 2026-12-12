@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import type { AgentProfile } from '@legion/shared';
 import { AlertTriangle, X } from 'lucide-react';
 import { AddAgentModal } from './components/AddAgentModal';
-import { FreeLlmApiModal } from './components/FreeLlmApiModal';
 import { SessionChat } from './components/SessionChat';
 import { Sidebar } from './components/Sidebar';
+import { SettingsView } from './components/settings/SettingsView';
 import { SHOW_LOCAL_ROUTERS } from './lib/features';
 import { useLegionStore } from './store/useLegionStore';
 
@@ -15,8 +15,9 @@ export function App() {
 
   const [isAddAgentOpen, setIsAddAgentOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentProfile | null>(null);
-  const [freeModelsOpen, setFreeModelsOpen] = useState(false);
-  const openFreeModels = SHOW_LOCAL_ROUTERS ? () => setFreeModelsOpen(true) : undefined;
+  const view = useLegionStore((s) => s.view);
+  const openSettings = useLegionStore((s) => s.openSettings);
+  const openFreeModels = SHOW_LOCAL_ROUTERS ? () => openSettings('freellmapi') : undefined;
 
   useEffect(() => {
     void init();
@@ -44,8 +45,15 @@ export function App() {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <Sidebar
+      {/* La pantalla de trabajo queda montada (oculta) para no perder el borrador del chat ni su scroll. */}
+      <div className={`min-h-0 flex-1 overflow-hidden ${view === 'settings' ? 'hidden' : 'flex'}`}>
+        <Sidebar />
+        <main className="flex min-w-0 flex-1 flex-col bg-zinc-950">
+          <SessionChat onOpenFreeModels={openFreeModels} />
+        </main>
+      </div>
+      {view === 'settings' && (
+        <SettingsView
           onOpenAddAgent={() => {
             setEditingAgent(null);
             setIsAddAgentOpen(true);
@@ -54,14 +62,8 @@ export function App() {
             setEditingAgent(a);
             setIsAddAgentOpen(true);
           }}
-          onOpenFreeModels={openFreeModels}
         />
-
-        <main className="flex min-w-0 flex-1 flex-col bg-zinc-950">
-          <SessionChat onOpenFreeModels={openFreeModels} />
-        </main>
-
-      </div>
+      )}
 
       <AddAgentModal
         isOpen={isAddAgentOpen}
@@ -71,7 +73,6 @@ export function App() {
           setEditingAgent(null);
         }}
       />
-      <FreeLlmApiModal isOpen={freeModelsOpen} onClose={() => setFreeModelsOpen(false)} />
     </div>
   );
 }
