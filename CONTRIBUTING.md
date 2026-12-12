@@ -1,48 +1,52 @@
-# Cómo contribuir a Legion
+# Contributing to Legion
 
-¡Gracias por querer sumarte! Legion está en beta y toda ayuda sirve: probarlo, reportar bugs, proponer ideas, mejorar la documentación o mandar código.
+[English](CONTRIBUTING.md) | [Español](CONTRIBUTING.es.md)
 
-Al participar aceptás el [Código de Conducta](CODE_OF_CONDUCT.md).
+Thanks for wanting to join! Legion is in beta and every kind of help counts: trying it, reporting bugs, suggesting ideas, improving the docs or sending code.
 
-## Formas de ayudar
+Issues, discussions and pull requests are welcome in **English or Spanish**.
 
-- **Probar y reportar bugs.** Bajá el instalador de [Releases](https://github.com/Jorge-Guli/Legion/releases) y abrí un [issue de bug](https://github.com/Jorge-Guli/Legion/issues/new/choose) con los pasos para reproducirlo.
-- **Proponer mejoras.** Para ideas chicas y concretas, abrí un issue de mejora. Para ideas grandes o preguntas, usá [Discussions](https://github.com/Jorge-Guli/Legion/discussions) antes de escribir código.
-- **Documentación.** Correcciones, ejemplos y traducciones del README o de `docs/`.
-- **Código.** Mirá los issues con la etiqueta [`good first issue`](https://github.com/Jorge-Guli/Legion/labels/good%20first%20issue) o [`help wanted`](https://github.com/Jorge-Guli/Legion/labels/help%20wanted). Comentá en el issue que lo tomás para no duplicar trabajo.
+By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-**Vulnerabilidades de seguridad:** no abras un issue público. Seguí [SECURITY.md](SECURITY.md).
+## Ways to help
 
-## Preparar el entorno
+- **Try it and report bugs.** Download the installer from [Releases](https://github.com/Jorge-Guli/Legion/releases) and open a [bug issue](https://github.com/Jorge-Guli/Legion/issues/new/choose) with the steps to reproduce it.
+- **Suggest improvements.** For small, concrete ideas, open a feature issue. For big ideas or questions, use [Discussions](https://github.com/Jorge-Guli/Legion/discussions) before writing code.
+- **Documentation.** Fixes, examples and translations of the README or `docs/` (most of `docs/` is only in Spanish today; English versions are welcome).
+- **Code.** Look at issues labeled [`good first issue`](https://github.com/Jorge-Guli/Legion/labels/good%20first%20issue) or [`help wanted`](https://github.com/Jorge-Guli/Legion/labels/help%20wanted). Comment on the issue that you are taking it, so work is not duplicated.
 
-Requisitos:
+**Security vulnerabilities:** do not open a public issue. Follow [SECURITY.md](SECURITY.md).
 
-- Windows 10/11 (Legion es una app de Windows; el daemon y los tests también corren en otros sistemas, pero la app y el instalador se prueban en Windows).
-- **Node.js `>= 22.5.0`** (usa `node:sqlite`).
-- **pnpm `>= 9`** (`npm install -g pnpm` o `corepack enable`).
+## Setting up
+
+Requirements:
+
+- Windows 10/11 (Legion is a Windows app; the daemon and the tests also run on other systems, but the app and the installer are tested on Windows).
+- **Node.js `>= 22.5.0`** (it uses `node:sqlite`).
+- **pnpm `>= 9`** (`npm install -g pnpm` or `corepack enable`).
 - Git.
 
 ```powershell
-git clone https://github.com/<tu-usuario>/Legion.git
+git clone https://github.com/<your-user>/Legion.git
 cd Legion
 pnpm install
 pnpm qwen
 pnpm dev
 ```
 
-`pnpm qwen` baja Qwen Code a `packages/core/vendor/qwen` (una sola vez); hace falta para correr turnos reales con cuentas de API, no para los tests.
+`pnpm qwen` downloads Qwen Code into `packages/core/vendor/qwen` (only once); it is needed to run real turns with API accounts, not for the tests.
 
-Para no tocar tu instalación de Legion mientras desarrollás, usá otro puerto y otra carpeta de datos:
+To avoid touching your Legion install while you develop, use another port and another data folder:
 
 ```powershell
 $env:LEGION_PORT = "4781"; $env:LEGION_DATA_DIR = "$env:TEMP\legion-dev"; pnpm dev
 ```
 
-Si `pnpm dev` falla con `Error: Electron uninstall`, corré `node apps/desktop/node_modules/electron/install.js`.
+If `pnpm dev` fails with `Error: Electron uninstall`, run `node apps/desktop/node_modules/electron/install.js`.
 
-## Antes de mandar un PR
+## Before sending a PR
 
-Corré lo mismo que corre la CI:
+Run the same checks as CI:
 
 ```powershell
 pnpm typecheck
@@ -50,33 +54,33 @@ pnpm test
 pnpm build
 ```
 
-> En Windows PowerShell 5.1 encadená comandos con `;`, no con `&&`.
+> In Windows PowerShell 5.1, chain commands with `;`, not `&&`.
 
-## Reglas del proyecto
+## Project rules
 
-Las reglas completas están en [AGENTS.md](AGENTS.md) (valen igual para personas y para agentes de IA). Las más importantes:
+The full rules are in [AGENTS.md](AGENTS.md) (they apply to people and AI agents alike). The most important ones:
 
-- **Sin addons nativos.** Nada de `better-sqlite3`, `sqlite3`, `node-gyp` ni paquetes que compilen C++. SQLite va con `node:sqlite`.
-- **Solo CLIs oficiales.** Nada de proxies OAuth, extracción de tokens ni APIs no documentadas. Los PRs que lo hagan se cierran.
-- **Límites entre paquetes.** `@legion/shared` no depende de nada de Node, Electron ni DOM; `@legion/core` nunca importa Electron ni `@legion/desktop`; la app habla con el daemon solo por HTTP y WebSocket.
-- **Diferencias entre CLIs solo en `packages/core/src/adapters/`.** El traspaso de contexto (`prompt-builder.ts`) es igual para todos.
-- **Claves cifradas.** Nunca devolver claves de API por la API local (solo `hasApiKey`).
-- **No editar a mano** `packages/core/vendor/freellmapi/server.mjs`: es un bundle generado (ver `docs/freellmapi.md`).
-- **Licencias.** Toda dependencia nueva que termine en el instalador debe ser compatible con Apache-2.0 y figurar en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **No native addons.** No `better-sqlite3`, `sqlite3`, `node-gyp` or packages that compile C++. SQLite goes through `node:sqlite`.
+- **Official CLIs only.** No OAuth proxies, token extraction or undocumented APIs. PRs that do this are closed.
+- **Package boundaries.** `@legion/shared` depends on nothing from Node, Electron or the DOM; `@legion/core` never imports Electron or `@legion/desktop`; the app talks to the daemon only over HTTP and WebSocket.
+- **CLI differences only in `packages/core/src/adapters/`.** The context handoff (`prompt-builder.ts`) is the same for every CLI.
+- **Encrypted keys.** Never return API keys through the local API (only `hasApiKey`).
+- **Do not hand-edit** `packages/core/vendor/freellmapi/server.mjs`: it is a generated bundle (see `docs/freellmapi.md`).
+- **Licenses.** Every new dependency that ends up in the installer must be compatible with Apache-2.0 and be listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Flujo de trabajo
+## Workflow
 
-1. Hacé un fork y creá una rama desde `main` con un nombre descriptivo (`fix/carga-de-sesiones`, `feat/exportar-chat`).
-2. Hacé cambios chicos y enfocados: un PR, un tema.
-3. Sumá o actualizá tests (Vitest, en `packages/core/src/__tests__/`) cuando cambies lógica del daemon.
-4. Actualizá la documentación (`README.md`, `docs/`) si cambia el comportamiento.
-5. Abrí el PR contra `main` y completá la plantilla. La CI tiene que pasar.
-6. Alguien del equipo lo revisa; puede pedir cambios. Una vez aprobado, se integra.
+1. Fork the repo and create a branch from `main` with a descriptive name (`fix/session-loading`, `feat/export-chat`).
+2. Keep changes small and focused: one PR, one topic.
+3. Add or update tests (Vitest, in `packages/core/src/__tests__/`) when you change daemon logic.
+4. Update the docs (`README.md`, `README.es.md`, `docs/`) if behavior changes. If you can only write in one language, that is fine: say so in the PR and the other version will be updated.
+5. Open the PR against `main` and fill in the template. CI must pass.
+6. A maintainer reviews it and may ask for changes. Once approved, it gets merged.
 
 ### Commits
 
-Mensajes cortos, en español o inglés, que digan qué cambia y por qué. El estilo del repo es `Área: qué cambió` (por ejemplo `FreeLLMAPI: primero los proveedores con clave`) o `Fix: ...` / `Docs: ...`.
+Short messages, in English or Spanish, that say what changes and why. The repo style is `Area: what changed` (for example `FreeLLMAPI: keyed providers first`) or `Fix: ...` / `Docs: ...`.
 
-## Licencia de las contribuciones
+## License of contributions
 
-Legion usa la [Licencia Apache 2.0](LICENSE). Al mandar un PR aceptás que tu contribución se publique bajo esa misma licencia (sección 5 de la licencia).
+Legion uses the [Apache License 2.0](LICENSE). By sending a PR you agree that your contribution is published under that same license (section 5 of the license).
