@@ -35,6 +35,7 @@ This file defines non-negotiable engineering constraints for AI coding agents an
 
 - Legion stores **accounts** (connections to official CLIs, table `agents`) and **sessions** (conversations per project: `chat_sessions`, `chat_messages`, `cli_sessions`). Agents, tools and subagents belong to each CLI; Legion must not re-implement them (no specialists, swarm, delegation or MCP server).
 - A session has a current account, model and permission mode that the user can change at any time. Each account keeps its own CLI session id per conversation in `cli_sessions` and resumes it when the user returns to it.
+- Sessions without a project live in the internal **Chats** workspace (`legion-chats`, folder `<dataDir>/chats`, ensured at daemon start, cannot be deleted). Listing sessions never creates one.
 - The context handoff (`buildSessionContext` in `prompt-builder.ts`) is plain text in the prompt and must stay **provider-agnostic**: no per-CLI logic. Per-CLI differences live only in `src/adapters/`.
 - Different sessions run in parallel; turns in the same session are queued (`SessionService.enqueue`). A session with a running turn cannot be deleted.
 

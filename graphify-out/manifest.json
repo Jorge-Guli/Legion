@@ -35,13 +35,13 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/renderer/src/components/SessionChat.tsx": {
-    "mtime": 1797081357.261714,
-    "ast_hash": "4943dfefa5a7a89392b2d48649ef62ce",
+    "mtime": 1797082695.6023371,
+    "ast_hash": "0264228c4e9b36322fe99f820d05487d",
     "semantic_hash": ""
   },
   "apps/desktop/src/renderer/src/components/Sidebar.tsx": {
-    "mtime": 1797080898.2237945,
-    "ast_hash": "75f381b121a04db716562bfedab35643",
+    "mtime": 1797082729.722131,
+    "ast_hash": "27ef8c15232c8d0ca73d0a86218cd65f",
     "semantic_hash": ""
   },
   "apps/desktop/src/renderer/src/env.d.ts": {
@@ -50,8 +50,8 @@
     "semantic_hash": "de6c64f507b233ffeee6eaa591c48e69"
   },
   "apps/desktop/src/renderer/src/lib/api.ts": {
-    "mtime": 1797080752.501817,
-    "ast_hash": "4a403802e65f4fe1b34e0a80fbf92e72",
+    "mtime": 1797082636.994923,
+    "ast_hash": "c5a21426476ff2c8fb89b4869fb5bb89",
     "semantic_hash": ""
   },
   "apps/desktop/src/renderer/src/lib/features.ts": {
@@ -65,8 +65,8 @@
     "semantic_hash": "7239ee95c787d89f9c5dc9e6f92c11fd"
   },
   "apps/desktop/src/renderer/src/store/useLegionStore.ts": {
-    "mtime": 1797080752.511836,
-    "ast_hash": "caa0ac7ec7c86b9ec4f0d76621ca1111",
+    "mtime": 1797082643.980735,
+    "ast_hash": "11093af3e7002f8757fa143fec34917d",
     "semantic_hash": ""
   },
   "apps/desktop/tsconfig.json": {
@@ -115,8 +115,8 @@
     "semantic_hash": ""
   },
   "packages/core/src/__tests__/server.test.ts": {
-    "mtime": 1797080690.683402,
-    "ast_hash": "1f2afae49db9dbd5537dacac3e80694f",
+    "mtime": 1797082574.1011715,
+    "ast_hash": "1e727f0276048c4b02f3c82aece7a15f",
     "semantic_hash": ""
   },
   "packages/core/src/__tests__/session-context.test.ts": {
@@ -125,9 +125,9 @@
     "semantic_hash": "c18b222dfb8208ac95c932ede63f5181"
   },
   "packages/core/src/__tests__/sessions.test.ts": {
-    "mtime": 1796952995.3976097,
-    "ast_hash": "65a6046dab135a68534a21e6d0009b3d",
-    "semantic_hash": "65a6046dab135a68534a21e6d0009b3d"
+    "mtime": 1797082590.212154,
+    "ast_hash": "c46ef81ad52165e1eef8b83094fea7c7",
+    "semantic_hash": ""
   },
   "packages/core/src/adapters/acp-client.ts": {
     "mtime": 1796704758.8157663,
@@ -190,13 +190,13 @@
     "semantic_hash": ""
   },
   "packages/core/src/db/repositories.ts": {
-    "mtime": 1797080710.1509106,
-    "ast_hash": "c897f3c1b499c3aa459690d07231b1a0",
+    "mtime": 1797082553.0966723,
+    "ast_hash": "b8e0f16716e8b98bd6b3bc39e1068af1",
     "semantic_hash": ""
   },
   "packages/core/src/index.ts": {
-    "mtime": 1797018511.5450583,
-    "ast_hash": "f7c6813d701e4e684e3799b6003cec1b",
+    "mtime": 1797082560.9773,
+    "ast_hash": "dc2ad0176cb66235b82910ab9be764c4",
     "semantic_hash": ""
   },
   "packages/core/src/security/crypto.ts": {
@@ -205,8 +205,8 @@
     "semantic_hash": "2e03eb516d67164d18ee57a39c0bae47"
   },
   "packages/core/src/server/http-server.ts": {
-    "mtime": 1797018547.083349,
-    "ast_hash": "6eeee77ae5ca9f8a78518c780d8959a6",
+    "mtime": 1797082570.9587874,
+    "ast_hash": "920926b9facf0603e748280400ad2f3b",
     "semantic_hash": ""
   },
   "packages/core/src/services/account-info-service.ts": {
@@ -235,8 +235,8 @@
     "semantic_hash": "dc66c2fe1623a13f80b65c178939c35d"
   },
   "packages/core/src/services/session-service.ts": {
-    "mtime": 1797001381.0820804,
-    "ast_hash": "9c8737d96dc5bc8507cc8b9377b7fed4",
+    "mtime": 1797082560.976796,
+    "ast_hash": "9ca4516683597cca7968b7bceeafd401",
     "semantic_hash": ""
   },
   "packages/core/src/services/skills-service.ts": {
@@ -260,8 +260,8 @@
     "semantic_hash": "c61b4016079796a02c608bb069f72000"
   },
   "packages/shared/src/index.ts": {
-    "mtime": 1797080624.4770753,
-    "ast_hash": "f86a97fb08b4229c2dee190ba7704d65",
+    "mtime": 1797082553.0392418,
+    "ast_hash": "b8adb72395a584f8a22d5f5c376be1cf",
     "semantic_hash": ""
   },
   "packages/shared/src/presets.ts": {
@@ -295,13 +295,13 @@
     "semantic_hash": "5dc7bed068c3b01dd6831dd86d30d060"
   },
   "AGENTS.md": {
-    "mtime": 1797029345.7761588,
-    "ast_hash": "b7b6dc05c7c35ffd4ff91f10757ec09d",
+    "mtime": 1797082882.8575833,
+    "ast_hash": "2be074cc1311f836927cbf9e9b98f598",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797081176.3963573,
-    "ast_hash": "b5e2e22eefdc464086b444f1bf98a4b0",
+    "mtime": 1797082882.856583,
+    "ast_hash": "95d9cf7dde2e13b1e6ad7b632f4c0ad7",
     "semantic_hash": ""
   },
   "apps/desktop/src/renderer/index.html": {
@@ -310,8 +310,8 @@
     "semantic_hash": "312d3fe58d2e308968457d274b8779e0"
   },
   "docs/arquitectura.md": {
-    "mtime": 1797081176.3963573,
-    "ast_hash": "5eec1d60f9e3140d32a2133f6a365d40",
+    "mtime": 1797082882.856583,
+    "ast_hash": "4f7bcb5557534553f1e0dd81a18ce2a4",
     "semantic_hash": ""
   },
   "docs/freellmapi.md": {
@@ -427,6 +427,26 @@
   "docs/superpowers/specs/2026-12-12-pantalla-configuracion-design.md": {
     "mtime": 1797080383.604497,
     "ast_hash": "caadf238522cfeb2f578822b261b5ea6",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/renderer/src/components/sidebar/SessionRow.tsx": {
+    "mtime": 1797082706.2309165,
+    "ast_hash": "a4f9bfc133f82452e032d29fa3996b88",
+    "semantic_hash": ""
+  },
+  "packages/shared/src/chats.ts": {
+    "mtime": 1797082553.0392418,
+    "ast_hash": "2baee405e560c30ced20a977682ae745",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-12-12-sidebar-sesiones-y-chats.md": {
+    "mtime": 1797082337.3565652,
+    "ast_hash": "e7690dfb62134d27443329f866395e73",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-12-12-sidebar-sesiones-y-chats-design.md": {
+    "mtime": 1797082277.5760005,
+    "ast_hash": "d1fabeb8d5d01742e497392c8021426e",
     "semantic_hash": ""
   }
 }

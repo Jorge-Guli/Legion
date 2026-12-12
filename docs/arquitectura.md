@@ -194,8 +194,10 @@ flowchart TB
 
 Una sola ventana con dos vistas (`view` en el store):
 
-- **Trabajo:** a la izquierda los proyectos (`Sidebar`); a la derecha el chat de la sesión (`SessionChat`). La cuenta se elige con `AccountPicker`: favoritas ★, recientes y el resto agrupado (CLI, Gratis, Agregadores y APIs, Custom), con búsqueda sin mayúsculas ni acentos y manejo por teclado. No oculta ninguna cuenta.
+- **Trabajo:** a la izquierda (`Sidebar`) el botón **Nueva sesión**, **Chats** (sesiones sin proyecto) y los proyectos, cada uno plegable con sus sesiones (la más reciente primero, con indicador de trabajo y de respuesta pendiente); a la derecha el chat de la sesión (`SessionChat`), sin pestañas. La cuenta se elige con `AccountPicker`: favoritas ★, recientes y el resto agrupado (CLI, Gratis, Agregadores y APIs, Custom), con búsqueda sin mayúsculas ni acentos y manejo por teclado. No oculta ninguna cuenta.
 - **Configuración** (botón ⚙): `SettingsView` con Cuentas (tabla con búsqueda, filtros, "Alimenta a Gratis" y detalle), FreeLLMAPI (lo que era el modal de la cuenta Gratis) y Skills del proyecto. Volver o `Esc` regresa a la misma sesión; la vista de trabajo queda montada para no perder el borrador.
+
+Chats es un workspace interno (`legion-chats`, `CHATS_WORKSPACE_ID` en `@legion/shared`) que el daemon asegura al arrancar en `<dataDir>/chats`; no se puede borrar. El renderer carga todas las sesiones con `GET /api/sessions`; listar sesiones nunca crea una.
 
 La lógica de agrupar, ordenar y buscar cuentas, y qué cuenta alimenta a Gratis (`PLATFORM_BY_PRESET`), vive en `@legion/shared` (`accounts.ts`), así el core y la UI usan la misma regla.
 

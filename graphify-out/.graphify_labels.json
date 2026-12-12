@@ -9,7 +9,7 @@
   "7": "core/package.json",
   "8": "src/types.ts",
   "9": "core/src/index.ts",
-  "10": "session-service.ts",
+  "10": "cli-commands.ts",
   "11": "DeepSeek Harness (`@deepseek-ai/dsh`)",
   "12": "compilerOptions",
   "13": "compilerOptions",
@@ -32,6 +32,8 @@
   "30": "Review Focus",
   "31": "accounts.test.ts",
   "32": "Instalador de Windows",
+  "33": "Panel izquierdo con sesiones, y sesiones sin proyecto (\"Chats\")",
   "34": "build-core.mjs",
-  "35": "Grafo del código (graphify)"
+  "35": "Grafo del código (graphify)",
+  "36": "Review Focus"
 }
