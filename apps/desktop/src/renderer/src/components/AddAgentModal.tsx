@@ -126,10 +126,14 @@ export function AddAgentModal({ isOpen, onClose, agent = null }: AddAgentModalPr
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        // Antes que la pantalla de Configuración (fase de captura), para que Esc cierre solo el modal.
+        e.preventDefault();
+        onClose();
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [isOpen, onClose]);
 
   useEffect(() => {

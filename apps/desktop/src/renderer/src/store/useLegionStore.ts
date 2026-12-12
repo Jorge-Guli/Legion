@@ -14,7 +14,15 @@ import {
 } from '@legion/shared';
 import { create } from 'zustand';
 import { api, type DiscoverModelsResponse, getWsUrl, type SessionPatch } from '../lib/api';
+export type SettingsSection = 'accounts' | 'freellmapi' | 'skills';
+
 export interface LegionState {
+  /** Pantalla de trabajo o de Configuración (misma ventana). */
+  view: 'work' | 'settings';
+  settingsSection: SettingsSection;
+  openSettings: (section?: SettingsSection) => void;
+  closeSettings: () => void;
+  toggleFavorite: (id: string) => Promise<void>;
   workspaces: Workspace[];
   activeWorkspaceId: string | null;
   /** Cuentas conectadas (Claude Code, Antigravity, OpenCode...). */
@@ -205,6 +213,21 @@ function connectWebSocket(set: SetState, get: () => LegionState): void {
 }
 
 export const useLegionStore = create<LegionState>((set, get) => ({
+  view: 'work',
+  settingsSection: 'accounts',
+  openSettings: (section) => set((state) => ({ view: 'settings', settingsSection: section ?? state.settingsSection })),
+  closeSettings: () => set({ view: 'work' }),
+  toggleFavorite: async (id) => {
+    const agent = get().agents.find((a) => a.id === id);
+    if (!agent) return;
+    set({ error: null });
+    try {
+      const updated = await api.updateAgent(id, { favorite: !agent.favorite });
+      set((state) => ({ agents: upsertById(state.agents, updated) }));
+    } catch (err) {
+      set({ error: errorText(err) });
+    }
+  },
   workspaces: [],
   activeWorkspaceId: null,
   agents: [],

@@ -181,6 +181,7 @@ export const api = {
       baseUrl?: string | null;
       apiKey?: string | null;
       endpointPreset?: EndpointPreset | null;
+      favorite?: boolean;
       status?: AgentStatus;
       lastError?: string | null;
     }
