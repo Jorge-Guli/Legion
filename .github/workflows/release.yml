@@ -97,7 +97,7 @@ jobs:
       - name: Subir ejecutables para firmar
         if: env.SIGN == 'true'
         id: upload-app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: legion-exe-unsigned
           path: ${{ runner.temp }}/to-sign/
@@ -149,7 +149,7 @@ jobs:
       - name: Subir instalador para firmar
         if: env.SIGN == 'true'
         id: upload-installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: legion-setup-unsigned
           path: apps/desktop/release/Legion-Setup-${{ steps.version.outputs.version }}.exe
@@ -189,7 +189,7 @@ jobs:
           "SHA-256: ``$hash``" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Guardar instalador como artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Legion-Setup-${{ steps.version.outputs.version }}
           path: dist-final/
