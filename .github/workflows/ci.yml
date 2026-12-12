@@ -46,3 +46,7 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      # Typecheck, tests y build pueden pasar con la interfaz en blanco (React empaquetado dos veces).
+      - name: Revisar bundle de la interfaz
+        run: node apps/desktop/scripts/check-renderer-bundle.mjs
