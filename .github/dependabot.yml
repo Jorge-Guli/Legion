@@ -9,6 +9,10 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 5
+    ignore:
+      # Legion soporta Node >= 22.5 (engines): los tipos no pasan de 22.x.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       minor-y-patch:
         update-types: [minor, patch]
