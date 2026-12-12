@@ -1,8 +1,25 @@
 import { useMemo, useState } from 'react';
-import { FolderPlus, Folder, GitBranch, Loader2, Settings, Shield, Terminal } from 'lucide-react';
-import { useLegionStore } from '../store/useLegionStore';
+import {
+  ChevronDown,
+  ChevronRight,
+  FolderPlus,
+  Folder,
+  GitBranch,
+  Loader2,
+  MessageSquarePlus,
+  Plus,
+  Settings,
+  Shield,
+  Terminal,
+} from 'lucide-react';
+import { CHATS_WORKSPACE_ID, countPendingApprovals, isChatsWorkspace, type ChatSession } from '@legion/shared';
+import { selectActiveSession, useLegionStore } from '../store/useLegionStore';
+import { SessionRow } from './sidebar/SessionRow';
 
-/** Panel izquierdo de la pantalla de trabajo: proyectos. Cuentas, FreeLLMAPI y skills están en Configuración. */
+/**
+ * Panel izquierdo de la pantalla de trabajo: Chats (sesiones sin proyecto) y proyectos con sus sesiones.
+ * Cuentas, FreeLLMAPI y skills están en Configuración.
+ */
 export function Sidebar() {
   const workspaces = useLegionStore((s) => s.workspaces);
   const activeWorkspaceId = useLegionStore((s) => s.activeWorkspaceId);
@@ -11,6 +28,15 @@ export function Sidebar() {
   const selectWorkspace = useLegionStore((s) => s.selectWorkspace);
   const addWorkspace = useLegionStore((s) => s.addWorkspace);
   const openSettings = useLegionStore((s) => s.openSettings);
+  const sessions = useLegionStore((s) => s.sessions);
+  const activeSession = useLegionStore(selectActiveSession);
+  const messages = useLegionStore((s) => s.messages);
+  const expanded = useLegionStore((s) => s.expandedWorkspaces);
+  const toggleExpanded = useLegionStore((s) => s.toggleWorkspaceExpanded);
+  const selectSession = useLegionStore((s) => s.selectSession);
+  const createSession = useLegionStore((s) => s.createSession);
+  const updateSession = useLegionStore((s) => s.updateSession);
+  const deleteSession = useLegionStore((s) => s.deleteSession);
 
   const [showManualWs, setShowManualWs] = useState(false);
   const [manualPath, setManualPath] = useState('');
@@ -18,6 +44,32 @@ export function Sidebar() {
 
   /** Proyectos con alguna sesión trabajando. */
   const busyWorkspaces = useMemo(() => new Set(Object.values(busy)), [busy]);
+  /** Sesiones por proyecto, la más reciente primero. */
+  const sessionsByWorkspace = useMemo(() => {
+    const map = new Map<string, ChatSession[]>();
+    for (const s of [...sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
+      const list = map.get(s.workspaceId) ?? [];
+      list.push(s);
+      map.set(s.workspaceId, list);
+    }
+    return map;
+  }, [sessions]);
+  const pendingInActive = useMemo(() => countPendingApprovals(messages) > 0, [messages]);
+  const projects = useMemo(() => workspaces.filter((w) => !isChatsWorkspace(w)), [workspaces]);
+
+  const renderSessions = (list: ChatSession[]) =>
+    list.map((s) => (
+      <SessionRow
+        key={s.id}
+        session={s}
+        active={s.id === activeSession?.id}
+        busy={Boolean(busy[s.id])}
+        pending={s.id === activeSession?.id && pendingInActive}
+        onSelect={() => void selectSession(s.id)}
+        onRename={(title) => void updateSession(s.id, { title })}
+        onDelete={() => void deleteSession(s.id)}
+      />
+    ));
 
   const handleAddWorkspaceClick = async () => {
     if (!window.legion?.selectFolder) {
@@ -76,12 +128,28 @@ export function Sidebar() {
             <Settings className="h-4 w-4" />
           </button>
         </div>
-
+        <button
+          type="button"
+          onClick={() => void createSession(CHATS_WORKSPACE_ID)}
+          className="inline-flex items-center justify-center gap-1.5 rounded-md border border-zinc-700/80 bg-zinc-900 px-2 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+        >
+          <MessageSquarePlus className="h-3.5 w-3.5 text-indigo-400" /> Nueva sesión
+        </button>
       </div>
 
       {/* Scrollable Sidebar Body */}
       <div className="flex min-h-0 flex-1 flex-col divide-y divide-zinc-800/70 overflow-y-auto">
-        {/* 1. Workspaces */}
+        {/* Chats: sesiones sin proyecto */}
+        <section className="p-3">
+          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Chats</div>
+          {(sessionsByWorkspace.get(CHATS_WORKSPACE_ID) ?? []).length === 0 ? (
+            <p className="px-2 text-[11px] text-zinc-500">Sin chats todavía.</p>
+          ) : (
+            <div className="space-y-0.5">{renderSessions(sessionsByWorkspace.get(CHATS_WORKSPACE_ID) ?? [])}</div>
+          )}
+        </section>
+
+        {/* Proyectos con sus sesiones */}
         <section className="p-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -146,35 +214,42 @@ export function Sidebar() {
             </form>
           )}
 
-          {workspaces.length === 0 ? (
+          {projects.length === 0 ? (
             <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-900/30 p-3 text-center text-xs text-zinc-500">
-              Agregá una carpeta para comenzar.
+              Agregá una carpeta para trabajar en un proyecto.
             </div>
           ) : (
-            <div className="space-y-1.5">
-              {workspaces.map((ws) => {
+            <div className="space-y-1">
+              {projects.map((ws) => {
                 const isActive = ws.id === activeWorkspaceId;
+                const open = Boolean(expanded[ws.id]);
+                const list = sessionsByWorkspace.get(ws.id) ?? [];
                 return (
-                  <button
-                    key={ws.id}
-                    type="button"
-                    onClick={() => void selectWorkspace(ws.id)}
-                    className={`w-full rounded-lg border px-2.5 py-2 text-left transition ${
-                      isActive
-                        ? 'border-indigo-500/50 bg-zinc-900 shadow-sm'
-                        : 'border-zinc-800/80 bg-zinc-900/30 hover:border-zinc-700 hover:bg-zinc-900/70'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        {busyWorkspaces.has(ws.id) && (
-                          <Loader2
-                            aria-label="Trabajando"
-                            className="h-3 w-3 shrink-0 animate-spin text-indigo-300"
-                          />
-                        )}
+                  <div key={ws.id}>
+                    <div
+                      className={`group flex items-center gap-1 rounded-md px-1 py-1 transition ${
+                        isActive ? 'bg-zinc-900' : 'hover:bg-zinc-900/60'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(ws.id)}
+                        aria-label={open ? 'Plegar' : 'Desplegar'}
+                        className="rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+                      >
+                        {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void selectWorkspace(ws.id)}
+                        title={ws.path}
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      >
                         <span className="truncate text-xs font-semibold text-zinc-100">{ws.name}</span>
-                      </span>
+                        {!open && busyWorkspaces.has(ws.id) && (
+                          <Loader2 aria-label="Trabajando" className="h-3 w-3 shrink-0 animate-spin text-indigo-300" />
+                        )}
+                      </button>
                       {ws.mode === 'git' ? (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
                           <GitBranch className="h-2.5 w-2.5" />
@@ -186,11 +261,26 @@ export function Sidebar() {
                           Carpeta
                         </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => void createSession(ws.id)}
+                        title="Nueva sesión en este proyecto"
+                        aria-label="Nueva sesión en este proyecto"
+                        className="rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                    <p className="mt-1 truncate font-mono text-[10px] text-zinc-500">
-                      {ws.path}
-                    </p>
-                  </button>
+                    {open && (
+                      <div className="ml-4 mt-0.5 space-y-0.5 border-l border-zinc-800/80 pl-1.5">
+                        {list.length === 0 ? (
+                          <p className="px-2 py-1 text-[11px] text-zinc-500">Sin sesiones.</p>
+                        ) : (
+                          renderSessions(list)
+                        )}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type AgentProfile, type AgentProvider, type ApprovalRequest, type CliCommand, type CliModelOption, type CliQuestion, type Message } from '@legion/shared';
+import { isChatsWorkspace, type AgentProfile, type AgentProvider, type ApprovalRequest, type CliCommand, type CliModelOption, type CliQuestion, type Message } from '@legion/shared';
 import { AlertTriangle, Folder, FolderSearch, GitBranch, Gift, Loader2, Plus, Send, Square, Wifi, WifiOff, X } from 'lucide-react';
 import { selectActiveSession, useLegionStore } from '../store/useLegionStore';
 import { isVisibleAgent } from '../lib/features';
@@ -179,10 +179,8 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
   const busy = useLegionStore((s) => s.busy);
   const loading = useLegionStore((s) => s.loading);
   const wsConnected = useLegionStore((s) => s.wsConnected);
-  const selectSession = useLegionStore((s) => s.selectSession);
   const createSession = useLegionStore((s) => s.createSession);
   const updateSession = useLegionStore((s) => s.updateSession);
-  const deleteSession = useLegionStore((s) => s.deleteSession);
   const send = useLegionStore((s) => s.send);
   const setWorkspaceExtraDirs = useLegionStore((s) => s.setWorkspaceExtraDirs);
 
@@ -201,10 +199,6 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
   const workspace = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId]
-  );
-  const sessions = useMemo(
-    () => allSessions.filter((x) => x.workspaceId === activeWorkspaceId),
-    [allSessions, activeWorkspaceId]
   );
   const accounts = useMemo(() => agents.filter(isVisibleAgent), [agents]);
   const accountById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
@@ -334,15 +328,21 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
     );
   }
 
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* Proyecto */}
+  const isChats = isChatsWorkspace(workspace);
+  const chatHeader = (
+    <>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800/80 bg-zinc-900/50 px-5 py-2.5">
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold text-zinc-100">{workspace.name}</h2>
-          <p className="truncate font-mono text-[10px] text-zinc-500">{workspace.path}</p>
+          <h2 className="truncate text-sm font-semibold text-zinc-100">
+            {isChats ? 'Chats' : workspace.name}
+            {activeSession && <span className="font-normal text-zinc-400"> · {activeSession.title}</span>}
+          </h2>
+          <p className="truncate font-mono text-[10px] text-zinc-500">
+            {isChats ? 'Sesiones sin proyecto' : workspace.path}
+          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {!isChats && (
           <span className="inline-flex items-center gap-1 rounded-full border border-zinc-700 px-2.5 py-0.5 text-[11px] text-zinc-300">
             {workspace.mode === 'git' ? (
               <>
@@ -354,6 +354,7 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
               </>
             )}
           </span>
+          )}
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] ${
               wsConnected ? 'border-emerald-500/30 text-emerald-300' : 'border-rose-500/30 text-rose-300'
@@ -374,54 +375,34 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
           )}
         </div>
       </header>
+    </>
+  );
 
-      {/* Sesiones */}
-      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-zinc-800/60 bg-zinc-950/80 px-5 py-1.5">
-        {sessions.map((s) => {
-          const selected = s.id === activeSession?.id;
-          return (
-            <div
-              key={s.id}
-              className={`group inline-flex shrink-0 items-center rounded-md text-[11px] font-medium transition ${
-                selected ? 'bg-zinc-800 text-zinc-100 ring-1 ring-zinc-600' : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
-              }`}
+  if (!activeSession) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {chatHeader}
+        <div className="flex flex-1 items-center justify-center">
+          <div className="max-w-md rounded-xl border border-zinc-800 bg-zinc-900/40 p-6 text-center">
+            <p className="text-sm font-medium text-zinc-200">
+              {isChats ? 'Todavía no hay chats' : 'Este proyecto no tiene sesiones'}
+            </p>
+            <button
+              type="button"
+              onClick={() => void createSession()}
+              className="mt-3 inline-flex items-center gap-1 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
             >
-              <button
-                type="button"
-                onClick={() => void selectSession(s.id)}
-                onDoubleClick={() => {
-                  const title = window.prompt('Nombre de la sesión', s.title);
-                  if (title && title.trim()) void updateSession(s.id, { title: title.trim() });
-                }}
-                title="Doble clic para renombrar"
-                className="inline-flex items-center gap-1.5 py-1 pl-2.5 pr-1.5"
-              >
-                {busy[s.id] && <Loader2 className="h-3 w-3 animate-spin text-indigo-300" />}
-                <span>{s.title}</span>
-              </button>
-              {selected && sessions.length > 1 && !busy[s.id] && (
-                <button
-                  type="button"
-                  aria-label="Borrar sesión"
-                  onClick={() => {
-                    if (window.confirm(`¿Borrar la sesión "${s.title}" y sus mensajes?`)) void deleteSession(s.id);
-                  }}
-                  className="mr-1 rounded p-0.5 text-zinc-500 hover:text-rose-300"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-            </div>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => void createSession()}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-dashed border-zinc-600 px-2 py-1 text-[11px] text-zinc-400 transition hover:text-zinc-200"
-        >
-          <Plus className="h-3 w-3" /> Sesión
-        </button>
+              <Plus className="h-3 w-3" /> Nueva sesión
+            </button>
+          </div>
+        </div>
       </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {chatHeader}
 
       {/* Cuenta y modelo de la sesión */}
       {activeSession && (
