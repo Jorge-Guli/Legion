@@ -77,6 +77,7 @@ jobs:
         working-directory: apps/desktop
         run: |
           pnpm exec electron-vite build
+          node scripts/check-renderer-bundle.mjs
           pnpm exec electron-builder --win --dir --publish never
 
       # --- Firma 1: Legion.exe y el desinstalador ---
