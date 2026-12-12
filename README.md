@@ -1,113 +1,117 @@
 # Legion
 
+[English](README.md) | [Español](README.es.md)
+
 [![CI](https://github.com/Jorge-Guli/Legion/actions/workflows/ci.yml/badge.svg)](https://github.com/Jorge-Guli/Legion/actions/workflows/ci.yml)
-[![Licencia: Apache 2.0](https://img.shields.io/badge/licencia-Apache%202.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/Jorge-Guli/Legion?include_prereleases&label=versi%C3%B3n)](https://github.com/Jorge-Guli/Legion/releases)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Jorge-Guli/Legion?include_prereleases&label=release)](https://github.com/Jorge-Guli/Legion/releases)
 
-> **Estado: beta.** Funciona en el día a día, pero puede tener bugs. Probalo y [contanos](https://github.com/Jorge-Guli/Legion/issues/new/choose).
+> **Status: beta.** It works for daily use, but it may have bugs. Try it and [tell us](https://github.com/Jorge-Guli/Legion/issues/new/choose).
 
-**Legion** es una app de escritorio para Windows que junta tus cuentas de IA (Claude Code, Codex, Antigravity y cualquier API compatible con OpenAI) y tus conversaciones por proyecto. En cada sesión elegís la cuenta y el modelo, y los cambiás cuando quieras: si una cuenta se queda sin cupo, pasás a otra y la conversación sigue donde quedó, sin copiar y pegar resúmenes.
+**Legion** is a Windows desktop app that brings together your AI accounts (Claude Code, Codex, Antigravity and any OpenAI-compatible API) and your conversations, organized by project. In each session you pick the account and the model, and you can switch them at any time: if an account runs out of quota, you move to another one and the conversation picks up where it left off, without copying and pasting summaries.
 
-Legion no reemplaza a los CLIs: los agentes, tools, subagentes y comandos los pone cada CLI oficial, y Legion los expone tal cual.
+Legion does not replace the CLIs: agents, tools, subagents and commands come from each official CLI, and Legion exposes them as they are.
 
----
-
-## Qué hace
-
-- **Proyectos y sesiones.** Cada proyecto es una carpeta; cada sesión, una conversación con su historial. Un proyecto puede tener varias sesiones, y sesiones distintas corren en paralelo. Las sesiones se listan bajo cada proyecto en el panel izquierdo; **Nueva sesión** abre un chat sin proyecto (en *Chats*, carpeta `<dataDir>/chats`).
-- **Cambio de cuenta sin perder el hilo.** La cuenta que entra recibe lo que no vio de la conversación (en texto plano, igual para cualquier CLI). Cada cuenta retoma su propia sesión del CLI cuando vuelve.
-- **Varias cuentas del mismo CLI.** Perfiles aislados de Claude Code (`CLAUDE_CONFIG_DIR`) y de Codex (`CODEX_HOME`), con el login y el consumo de cada una a la vista.
-- **Permisos por sesión.** Solo lectura, Puede editar o Sin preguntar, y aprobación en vivo cuando el CLI pide permiso.
-- **Modelos gratis.** Trae [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) adentro: la cuenta **Gratis (FreeLLMAPI)** con el modelo `auto` junta las capas gratis de tus cuentas de agregador (OpenRouter, Groq, Cerebras, Google AI Studio…) y cambia de proveedor antes del límite.
-- **APIs y agregadores.** Cualquier endpoint compatible con OpenAI (OpenRouter, Groq, DeepSeek, Mistral, Ollama local o cloud, `/v1` propio…) corre con [Qwen Code](https://github.com/QwenLM/qwen-code) (Apache-2.0), que viene incluido en Legion.
+> The app interface and most of the technical docs in `docs/` are in Spanish for now. Issues, discussions and pull requests are welcome in English or Spanish.
 
 ---
 
-## Instalar
+## What it does
 
-Bajá `Legion-Setup-<versión>.exe` de [Releases](https://github.com/Jorge-Guli/Legion/releases) y ejecutalo. Las versiones viejas no están firmadas: Windows SmartScreen avisa (*Más información → Ejecutar de todas formas*). Los releases nuevos se firman con SignPath (ver [Firma de código](docs/firma-de-codigo.md)). Trae la interfaz, el daemon local, FreeLLMAPI y Qwen Code; no hace falta Node instalado. Los datos quedan en `%APPDATA%\Legion` y se conservan al desinstalar.
+- **Projects and sessions.** Each project is a folder; each session is a conversation with its history. A project can have several sessions, and different sessions run in parallel. Sessions are listed under each project in the left panel; **Nueva sesión** (*New session*) opens a chat without a project (under *Chats*, folder `<dataDir>/chats`).
+- **Switch accounts without losing the thread.** The incoming account receives what it has not seen of the conversation (as plain text, the same for every CLI). Each account resumes its own CLI session when it comes back.
+- **Several accounts of the same CLI.** Isolated Claude Code (`CLAUDE_CONFIG_DIR`) and Codex (`CODEX_HOME`) profiles, with each one's login and usage in view.
+- **Per-session permissions.** Read only, Can edit or Don't ask, with live approval when the CLI asks for permission.
+- **Free models.** [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) is built in: the **Gratis (FreeLLMAPI)** account with the `auto` model pools the free tiers of your aggregator accounts (OpenRouter, Groq, Cerebras, Google AI Studio…) and switches provider before hitting the limit.
+- **APIs and aggregators.** Any OpenAI-compatible endpoint (OpenRouter, Groq, DeepSeek, Mistral, local or cloud Ollama, your own `/v1`…) runs with [Qwen Code](https://github.com/QwenLM/qwen-code) (Apache-2.0), which ships with Legion.
 
-Las cuentas de API y la cuenta Gratis andan sin instalar nada más. Para usar tus suscripciones, instalá el CLI oficial e iniciá sesión:
+---
 
-| CLI | Para qué |
+## Install
+
+Download `Legion-Setup-<version>.exe` from [Releases](https://github.com/Jorge-Guli/Legion/releases) and run it. Older versions are not signed, so Windows SmartScreen shows a warning (*More info → Run anyway*). New releases are signed with SignPath (see [Code signing](docs/firma-de-codigo.md), in Spanish). It includes the interface, the local daemon, FreeLLMAPI and Qwen Code; you do not need Node installed. Data lives in `%APPDATA%\Legion` and is kept when you uninstall.
+
+API accounts and the free account work without installing anything else. To use your subscriptions, install the official CLI and sign in:
+
+| CLI | For |
 | --- | --- |
-| `claude` | Claude Code (suscripción de Anthropic) |
-| `codex` | Codex (suscripción de OpenAI) |
+| `claude` | Claude Code (Anthropic subscription) |
+| `codex` | Codex (OpenAI subscription) |
 | `agy` | Antigravity (Google) |
 
-Legion los detecta solo (en el `PATH` y en las rutas estándar de Windows).
+Legion finds them on its own (in `PATH` and in the standard Windows locations).
 
-### Primeros pasos
+### Getting started
 
-1. **Agregá un proyecto** (una carpeta).
-2. **Agregá una cuenta**: un perfil de Claude Code o Codex, Antigravity, o una cuenta de API con su clave.
-3. **Abrí una sesión**, elegí cuenta, modelo y permisos, y escribí.
+1. **Add a project** (a folder).
+2. **Add an account**: a Claude Code or Codex profile, Antigravity, or an API account with its key.
+3. **Open a session**, choose account, model and permissions, and start typing.
 
-Para modelos gratis no hay nada que configurar adentro de FreeLLMAPI: sumá cuentas de agregador con su clave (le llegan solas) y usá la cuenta **Gratis (FreeLLMAPI)** con `auto`. Los proveedores que no piden clave (AI Horde, OVH, Kilo…) son opcionales y vienen apagados, porque ven tus prompts; se prenden en **Configuración → FreeLLMAPI** (botón ⚙, o **Modelos gratis** en el chat).
-
----
-
-## Seguridad y términos de uso
-
-- Solo se usan los **CLIs oficiales**, como procesos locales. Nada de proxies OAuth, extracción de tokens ni APIs privadas.
-- Los perfiles se aíslan con las variables oficiales de cada CLI (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
-- Qwen Code recibe el endpoint por variables de entorno de cada proceso y guarda lo suyo en `%APPDATA%\Legion\qwen`, sin tocar `~/.qwen/`.
-- Las claves se guardan cifradas con AES-256-GCM y nunca salen por la API local (solo `hasApiKey`). Qwen Code tampoco las ve: pasa por un proxy local con una clave efímera.
-- Todo escucha solo en `127.0.0.1`.
+For free models there is nothing to configure inside FreeLLMAPI: add aggregator accounts with their keys (they reach it automatically) and use the **Gratis (FreeLLMAPI)** account with `auto`. Keyless providers (AI Horde, OVH, Kilo…) are optional and off by default, because they see your prompts; you turn them on in **Configuración → FreeLLMAPI** (*Settings*, the ⚙ button, or **Modelos gratis** in the chat).
 
 ---
 
-## Contribuir
+## Security and terms of use
 
-Legion es abierto y se construye con la comunidad. Podés:
-
-- **Probarlo y reportar bugs** en [Issues](https://github.com/Jorge-Guli/Legion/issues/new/choose).
-- **Proponer ideas o hacer preguntas** en [Discussions](https://github.com/Jorge-Guli/Legion/discussions).
-- **Mandar código o documentación**: empezá por los issues [`good first issue`](https://github.com/Jorge-Guli/Legion/labels/good%20first%20issue).
-
-Leé la [guía para contribuir](CONTRIBUTING.md) y el [Código de Conducta](CODE_OF_CONDUCT.md). Las vulnerabilidades se reportan en privado: ver [SECURITY.md](SECURITY.md).
+- Only the **official CLIs** are used, as local processes. No OAuth proxies, token extraction or private APIs.
+- Profiles are isolated with each CLI's official variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
+- Qwen Code gets the endpoint through per-process environment variables and keeps its data in `%APPDATA%\Legion\qwen`, without touching `~/.qwen/`.
+- Keys are stored encrypted with AES-256-GCM and never leave through the local API (only `hasApiKey`). Qwen Code does not see them either: it goes through a local proxy with an ephemeral key.
+- Everything listens only on `127.0.0.1`.
 
 ---
 
-## Desarrollo
+## Contributing
 
-Requisitos: **Node.js `>= 22.5.0`** (por `node:sqlite`; no se usan addons nativos) y **pnpm `>= 9`**.
+Legion is open and built with the community. You can:
 
-> En Windows PowerShell 5.1 encadená comandos con `;`, no con `&&`.
+- **Try it and report bugs** in [Issues](https://github.com/Jorge-Guli/Legion/issues/new/choose).
+- **Suggest ideas or ask questions** in [Discussions](https://github.com/Jorge-Guli/Legion/discussions).
+- **Send code or docs**: start with the [`good first issue`](https://github.com/Jorge-Guli/Legion/labels/good%20first%20issue) issues.
+
+Read the [contributing guide](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Vulnerabilities are reported privately: see [SECURITY.md](SECURITY.md).
+
+---
+
+## Development
+
+Requirements: **Node.js `>= 22.5.0`** (for `node:sqlite`; no native addons are used) and **pnpm `>= 9`**.
+
+> In Windows PowerShell 5.1, chain commands with `;`, not `&&`.
 
 ```powershell
 pnpm install
-pnpm qwen       # baja Qwen Code a packages/core/vendor/qwen (una vez)
-pnpm test        # Vitest en @legion/core
+pnpm qwen       # downloads Qwen Code into packages/core/vendor/qwen (once)
+pnpm test        # Vitest in @legion/core
 pnpm typecheck
 pnpm build       # shared -> core -> desktop
-pnpm dev         # app de escritorio (levanta el daemon si no corre)
-pnpm dev:core    # solo el daemon: HTTP + WebSocket en http://127.0.0.1:4780
-pnpm dist        # instalador: apps/desktop/release/Legion-Setup-<versión>.exe
+pnpm dev         # desktop app (starts the daemon if it is not running)
+pnpm dev:core    # daemon only: HTTP + WebSocket on http://127.0.0.1:4780
+pnpm dist        # installer: apps/desktop/release/Legion-Setup-<version>.exe
 ```
 
-Variables del daemon y la app: `LEGION_PORT` (4780), `LEGION_HOST` (127.0.0.1), `LEGION_DATA_DIR` (`%APPDATA%\Legion`). Para probar sin tocar tu instalación: `LEGION_PORT=4781` y `LEGION_DATA_DIR=<carpeta temporal>`.
+Daemon and app variables: `LEGION_PORT` (4780), `LEGION_HOST` (127.0.0.1), `LEGION_DATA_DIR` (`%APPDATA%\Legion`). To test without touching your install: `LEGION_PORT=4781` and `LEGION_DATA_DIR=<temp folder>`.
 
-### Estructura
+### Layout
 
-- [`packages/shared`](packages/shared): tipos, esquemas Zod y presets de cuentas y endpoints.
-- [`packages/core`](packages/core): daemon local (Hono + `ws`), SQLite con `node:sqlite`, cifrado, adaptadores de los CLIs (`adapters/`), sesiones y traspaso de contexto (`services/`), proxy de cuentas y FreeLLMAPI integrado.
-- [`apps/desktop`](apps/desktop): Electron + React + Zustand + Tailwind. Habla con el daemon solo por HTTP y WebSocket.
+- [`packages/shared`](packages/shared): types, Zod schemas, and account and endpoint presets.
+- [`packages/core`](packages/core): local daemon (Hono + `ws`), SQLite with `node:sqlite`, encryption, CLI adapters (`adapters/`), sessions and context handoff (`services/`), account proxy and built-in FreeLLMAPI.
+- [`apps/desktop`](apps/desktop): Electron + React + Zustand + Tailwind. Talks to the daemon only over HTTP and WebSocket.
 
-Reglas de ingeniería en [AGENTS.md](AGENTS.md).
+Engineering rules in [AGENTS.md](AGENTS.md).
 
-### Documentación
+### Documentation (in Spanish)
 
-- [Arquitectura](docs/arquitectura.md): piezas, modelo de datos, un turno, adaptadores, seguridad y arranque.
-- [FreeLLMAPI integrado](docs/freellmapi.md) y [Agregadores y Modelos gratis](docs/modelos-gratis.md), con el [mapa de proveedores gratis](docs/modelos-gratis.md#mapa-de-proveedores) de FreeLLMAPI.
-- [Instalador de Windows](docs/instalador.md) y [firma de código](docs/firma-de-codigo.md) (política de firma y releases).
-- [Permisos en vivo](docs/permisos-en-vivo.md).
-- [CLI candidatos para las cuentas de API](docs/cli-candidatos.md): requisitos y evaluaciones (DeepSeek Harness).
-- [Grafo del código (graphify)](docs/graphify.md).
+- [Architecture](docs/arquitectura.md): components, data model, a turn, adapters, security and startup.
+- [Built-in FreeLLMAPI](docs/freellmapi.md) and [Aggregators and free models](docs/modelos-gratis.md), with FreeLLMAPI's [map of free providers](docs/modelos-gratis.md#mapa-de-proveedores).
+- [Windows installer](docs/instalador.md) and [code signing](docs/firma-de-codigo.md) (signing policy and releases).
+- [Live permissions](docs/permisos-en-vivo.md).
+- [Candidate CLIs for API accounts](docs/cli-candidatos.md): requirements and evaluations (DeepSeek Harness).
+- [Code graph (graphify)](docs/graphify.md).
 
-### Solución de problemas
+### Troubleshooting
 
-- **`Error: Electron uninstall` al correr `pnpm dev`:** pnpm salteó el postinstall de Electron. Corré:
+- **`Error: Electron uninstall` when running `pnpm dev`:** pnpm skipped Electron's postinstall. Run:
 
 ```powershell
 node apps/desktop/node_modules/electron/install.js
@@ -115,6 +119,6 @@ node apps/desktop/node_modules/electron/install.js
 
 ---
 
-## Licencia
+## License
 
-Legion se distribuye bajo la [Licencia Apache 2.0](LICENSE). Incluye software de terceros con sus propias licencias (FreeLLMAPI, MIT; Qwen Code, Apache-2.0; y otros): ver [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Legion is distributed under the [Apache License 2.0](LICENSE). It includes third-party software under its own licenses (FreeLLMAPI, MIT; Qwen Code, Apache-2.0; and others): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

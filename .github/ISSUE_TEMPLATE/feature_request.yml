@@ -1,33 +1,36 @@
-name: Proponer una mejora
-description: Una idea concreta para Legion.
+name: Feature request / Proponer una mejora
+description: A concrete idea for Legion. / Una idea concreta para Legion.
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Para ideas grandes o abiertas, empezá mejor por [Discussions](https://github.com/Jorge-Guli/Legion/discussions).
+        You can write in English or Spanish. For big or open-ended ideas, start in [Discussions](https://github.com/Jorge-Guli/Legion/discussions).
+        Legion does not re-implement agents, tools or subagents: those come from each official CLI (see [AGENTS.md](https://github.com/Jorge-Guli/Legion/blob/main/AGENTS.md)).
+
+        Podés escribir en español o inglés. Para ideas grandes o abiertas, empezá mejor por [Discussions](https://github.com/Jorge-Guli/Legion/discussions).
         Legion no reimplementa agentes, tools ni subagentes: eso lo pone cada CLI oficial (ver [AGENTS.md](https://github.com/Jorge-Guli/Legion/blob/main/AGENTS.md)).
   - type: textarea
     id: problema
     attributes:
-      label: Qué problema resuelve
-      description: Contá qué querés hacer y qué te lo impide hoy.
+      label: What problem does it solve / Qué problema resuelve
+      description: Tell us what you want to do and what stops you today. / Contá qué querés hacer y qué te lo impide hoy.
     validations:
       required: true
   - type: textarea
     id: propuesta
     attributes:
-      label: Propuesta
-      description: Cómo te imaginás que funcione.
+      label: Proposal / Propuesta
+      description: How you imagine it would work. / Cómo te imaginás que funcione.
     validations:
       required: true
   - type: textarea
     id: alternativas
     attributes:
-      label: Alternativas que consideraste
+      label: Alternatives you considered / Alternativas que consideraste
   - type: checkboxes
     id: ayuda
     attributes:
-      label: Colaboración
+      label: Contributing / Colaboración
       options:
-        - label: Me gustaría implementarlo yo (con guía).
+        - label: I would like to implement it myself (with guidance). / Me gustaría implementarlo yo (con guía).

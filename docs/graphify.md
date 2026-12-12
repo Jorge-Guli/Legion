@@ -11,7 +11,7 @@
 ## Qué entra
 
 - **Código** (`packages/`, `apps/`, `scripts/`): se extrae del árbol sintáctico, sin modelo de lenguaje. Cada relación es real (import, llamada, definición).
-- **Documentos** (`README.md`, `AGENTS.md`, `docs/`): conceptos y relaciones extraídos por un modelo de lenguaje, marcados como `EXTRACTED`, `INFERRED` o `AMBIGUOUS` con su confianza.
+- **Documentos** (`README.md`, `README.es.md`, `AGENTS.md`, `docs/`): conceptos y relaciones extraídos por un modelo de lenguaje, marcados como `EXTRACTED`, `INFERRED` o `AMBIGUOUS` con su confianza.
 - **Fuera:** lo que dice `.gitignore`, más `.graphifyignore` (el bundle generado de FreeLLMAPI en `packages/core/vendor/` y el lockfile).
 
 ## Consultar

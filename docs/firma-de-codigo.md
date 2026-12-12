@@ -30,7 +30,7 @@ Legion no tiene telemetría ni servidores propios: no recolecta ni envía datos 
 - **Catálogo de FreeLLMAPI.** El FreeLLMAPI incluido descarga una vez por día el catálogo público de modelos gratis desde `api.freellmapi.co`. El pedido no lleva prompts, claves ni datos de la persona.
 - **Proveedores sin clave de FreeLLMAPI** (AI Horde, OVH, Kilo…). Reciben los prompts, por eso vienen **apagados** y solo se usan si la persona los activa.
 
-El chequeo de actualizaciones de FreeLLMAPI está apagado, y los de Qwen Code (estadísticas de uso y actualización automática) también. Los CLIs oficiales que instala cada persona se rigen por las políticas de sus proveedores. Ver [Seguridad y términos de uso](../README.md#seguridad-y-términos-de-uso).
+El chequeo de actualizaciones de FreeLLMAPI está apagado, y los de Qwen Code (estadísticas de uso y actualización automática) también. Los CLIs oficiales que instala cada persona se rigen por las políticas de sus proveedores. Ver [Seguridad y términos de uso](../README.es.md#seguridad-y-términos-de-uso).
 
 ## Cómo funciona el release
 

@@ -1,74 +1,77 @@
-name: Reportar un bug
-description: Algo no funciona como debería.
+name: Bug report / Reportar un bug
+description: Something does not work as it should. / Algo no funciona como debería.
 labels: ["bug", "triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Gracias por reportarlo. Antes de seguir, buscá si ya hay un [issue igual](https://github.com/Jorge-Guli/Legion/issues).
-        **No pegues claves de API, tokens ni datos personales.** Si es un problema de seguridad, seguí [SECURITY.md](https://github.com/Jorge-Guli/Legion/blob/main/SECURITY.md).
+        Thanks for reporting it. You can write in English or Spanish. First, check whether there is already a [similar issue](https://github.com/Jorge-Guli/Legion/issues).
+        **Do not paste API keys, tokens or personal data.** If it is a security problem, follow [SECURITY.md](https://github.com/Jorge-Guli/Legion/blob/main/SECURITY.md).
+
+        Gracias por reportarlo. Podés escribir en español o inglés. Antes de seguir, buscá si ya hay un [issue igual](https://github.com/Jorge-Guli/Legion/issues).
+        **No pegues claves de API, tokens ni datos personales.** Si es un problema de seguridad, seguí [SECURITY.es.md](https://github.com/Jorge-Guli/Legion/blob/main/SECURITY.es.md).
   - type: textarea
     id: descripcion
     attributes:
-      label: Qué pasó
-      description: Describí el problema y qué esperabas que pasara.
+      label: What happened / Qué pasó
+      description: Describe the problem and what you expected. / Describí el problema y qué esperabas que pasara.
     validations:
       required: true
   - type: textarea
     id: pasos
     attributes:
-      label: Pasos para reproducirlo
+      label: Steps to reproduce / Pasos para reproducirlo
       placeholder: |
-        1. Abrí un proyecto...
-        2. Elegí la cuenta...
-        3. Escribí...
-        4. Aparece el error...
+        1. Open a project... / Abrí un proyecto...
+        2. Pick the account... / Elegí la cuenta...
+        3. Type... / Escribí...
+        4. The error shows up... / Aparece el error...
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Versión de Legion
-      description: Está en Configuración o en el nombre del instalador.
+      label: Legion version / Versión de Legion
+      description: Shown in Settings or in the installer name. / Está en Configuración o en el nombre del instalador.
       placeholder: "0.2.0"
     validations:
       required: true
   - type: dropdown
     id: instalacion
     attributes:
-      label: Cómo lo corrés
+      label: How you run it / Cómo lo corrés
       options:
-        - Instalador (Legion-Setup.exe)
-        - Desde el código (pnpm dev)
+        - Installer / Instalador (Legion-Setup.exe)
+        - From source / Desde el código (pnpm dev)
     validations:
       required: true
   - type: input
     id: windows
     attributes:
-      label: Versión de Windows
+      label: Windows version / Versión de Windows
       placeholder: "Windows 11 23H2"
     validations:
       required: true
   - type: dropdown
     id: cuenta
     attributes:
-      label: Tipo de cuenta involucrada
+      label: Account type involved / Tipo de cuenta involucrada
       multiple: true
       options:
         - Claude Code
         - Codex
         - Antigravity
-        - Gratis (FreeLLMAPI)
-        - Cuenta de API / agregador (OpenRouter, Groq, Ollama...)
-        - No aplica
+        - Free / Gratis (FreeLLMAPI)
+        - API or aggregator account / Cuenta de API o agregador (OpenRouter, Groq, Ollama...)
+        - Not applicable / No aplica
   - type: textarea
     id: logs
     attributes:
-      label: Logs o mensajes de error
-      description: Pegá el error que muestra la app o la salida de la consola. Revisá que no tenga claves.
+      label: Logs or error messages / Logs o mensajes de error
+      description: Paste the error the app shows or the console output. Make sure it has no keys. / Pegá el error que muestra la app o la salida de la consola. Revisá que no tenga claves.
       render: text
   - type: textarea
     id: extra
     attributes:
-      label: Algo más
-      description: Capturas de pantalla, si pasa siempre o a veces, etc.
+      label: Anything else / Algo más
+      description: Screenshots, whether it always happens or only sometimes, etc. / Capturas de pantalla, si pasa siempre o a veces, etc.
