@@ -251,9 +251,12 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
     setModelDraft(activeSession?.model ?? '');
   }, [activeSession?.id, activeSession?.model]);
 
+  // Mientras se ve Configuración el chat está oculto y no puede scrollear: se hace al volver.
+  const view = useLegionStore((s) => s.view);
   useEffect(() => {
+    if (view !== 'work') return;
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, sessionBusy]);
+  }, [messages.length, sessionBusy, view]);
 
   // Comandos con barra del CLI de la cuenta elegida (cambian al cambiar de cuenta).
   useEffect(() => {

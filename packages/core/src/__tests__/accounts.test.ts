@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   accountGroup,
+  countPendingApprovals,
   feedsFreeLlmApi,
   filterAccounts,
   orderPickerAccounts,
@@ -60,6 +61,14 @@ describe('filterAccounts', () => {
     expect(filterAccounts(all, 'mendez').map((a) => a.id)).toEqual(['m']);
   });
 
+  it('busca por la etiqueta que se ve (servicio o CLI), no por el proveedor interno', () => {
+    const studio = acc({ id: 'gs', name: 'Mi clave', endpointPreset: 'google_ai_studio', hasApiKey: true });
+    const list = [claude, openrouter, studio];
+    expect(filterAccounts(list, 'google ai').map((a) => a.id)).toEqual(['gs']);
+    expect(filterAccounts(list, 'claude code').map((a) => a.id)).toEqual(['claude-id']);
+    expect(filterAccounts(list, 'qwen')).toEqual([]);
+  });
+
   it('sin texto devuelve todas y sin coincidencias ninguna', () => {
     expect(filterAccounts(all, '  ')).toHaveLength(all.length);
     expect(filterAccounts(all, 'zzz')).toEqual([]);
@@ -81,5 +90,15 @@ describe('orderPickerAccounts', () => {
     const many = Array.from({ length: 8 }, (_, i) => acc({ id: `r${i}`, name: `R${i}`, endpointPreset: 'groq' }));
     const r = orderPickerAccounts(many, many.map((a) => a.id));
     expect(r.recent).toHaveLength(5);
+  });
+});
+
+describe('countPendingApprovals', () => {
+  it('cuenta solo los pedidos pendientes', () => {
+    const msg = (status: 'pending' | 'approved' | 'expired' | null) => ({
+      approval: status ? { actions: [], details: [], status } : null,
+    });
+    expect(countPendingApprovals([msg(null), msg('pending'), msg('approved'), msg('expired'), msg('pending')])).toBe(2);
+    expect(countPendingApprovals([])).toBe(0);
   });
 });

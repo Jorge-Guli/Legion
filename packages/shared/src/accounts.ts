@@ -1,4 +1,25 @@
-import type { AgentProfile, EndpointPreset } from './types.js';
+import { ENDPOINT_PRESETS } from './presets.js';
+import type { AgentProfile, AgentProvider, ApprovalRequest, EndpointPreset } from './types.js';
+
+export const PROVIDER_LABEL: Record<AgentProvider, string> = {
+  antigravity: 'Antigravity',
+  claude: 'Claude Code',
+  opencode: 'OpenCode',
+  codex: 'Codex',
+  qwen: 'Qwen Code',
+  mock: 'Mock',
+};
+
+/** Tipo de cuenta que se muestra: el servicio si tiene endpoint, el CLI si no. */
+export function accountKind(a: Pick<AgentProfile, 'provider' | 'endpointPreset'>): string {
+  if (a.endpointPreset) return ENDPOINT_PRESETS[a.endpointPreset].label;
+  return PROVIDER_LABEL[a.provider];
+}
+
+/** Pedidos de permiso, planes o preguntas que esperan respuesta del usuario. */
+export function countPendingApprovals(messages: Array<{ approval: Pick<ApprovalRequest, 'status'> | null }>): number {
+  return messages.filter((m) => m.approval?.status === 'pending').length;
+}
 
 /**
  * Plataforma de FreeLLMAPI que corresponde a cada preset de Legion. Las cuentas con estos presets
@@ -56,12 +77,15 @@ function fold(text: string): string {
   return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
-/** Busca por nombre, proveedor, preset o grupo, sin distinguir mayúsculas ni acentos. */
+/**
+ * Busca por nombre, por el tipo que se ve (servicio o CLI), por el preset y por el grupo, sin distinguir mayúsculas
+ * ni acentos. No usa el proveedor interno: todas las cuentas de API corren con Qwen y "qwen" las traería a todas.
+ */
 export function filterAccounts<T extends AgentProfile>(accounts: T[], query: string): T[] {
   const q = fold(query.trim());
   if (!q) return accounts;
   return accounts.filter((a) =>
-    [a.name, a.provider, a.endpointPreset ?? '', ACCOUNT_GROUP_LABEL[accountGroup(a)]].some((field) => fold(field).includes(q))
+    [a.name, accountKind(a), a.endpointPreset ?? '', ACCOUNT_GROUP_LABEL[accountGroup(a)]].some((field) => fold(field).includes(q))
   );
 }
 

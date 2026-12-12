@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import type { AgentProfile } from '@legion/shared';
-import { ArrowLeft, Loader2, Puzzle, Sparkles, Users } from 'lucide-react';
+import { countPendingApprovals, type AgentProfile } from '@legion/shared';
+import { ArrowLeft, BellRing, Loader2, Puzzle, Sparkles, Users } from 'lucide-react';
 import { useLegionStore, type SettingsSection } from '../../store/useLegionStore';
 import { AccountsPanel } from './AccountsPanel';
 import { FreeLlmApiPanel } from './FreeLlmApiPanel';
@@ -27,6 +27,8 @@ export function SettingsView({
   const openSettings = useLegionStore((s) => s.openSettings);
   const closeSettings = useLegionStore((s) => s.closeSettings);
   const working = useLegionStore((s) => Object.keys(s.busy).length);
+  // La sesión abierta espera un permiso, un plan o una respuesta: sin esto, el turno queda frenado sin que se note.
+  const pending = useLegionStore((s) => countPendingApprovals(s.messages));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -49,8 +51,18 @@ export function SettingsView({
           Volver
         </button>
         <h1 className="text-sm font-semibold text-zinc-100">Configuración</h1>
+        {pending > 0 && (
+          <button
+            type="button"
+            onClick={closeSettings}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-200 transition hover:bg-amber-500/20"
+          >
+            <BellRing className="h-3 w-3" />
+            La sesión espera tu respuesta
+          </button>
+        )}
         {working > 0 && (
-          <span className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-indigo-300">
+          <span className={`${pending > 0 ? '' : 'ml-auto '}inline-flex items-center gap-1.5 text-[11px] text-indigo-300`}>
             <Loader2 className="h-3 w-3 animate-spin" />
             {working === 1 ? '1 sesión trabajando' : `${working} sesiones trabajando`}
           </span>

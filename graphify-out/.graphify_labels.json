@@ -9,7 +9,7 @@
   "7": "core/package.json",
   "8": "src/types.ts",
   "9": "core/src/index.ts",
-  "10": "cli-commands.ts",
+  "10": "session-service.ts",
   "11": "DeepSeek Harness (`@deepseek-ai/dsh`)",
   "12": "compilerOptions",
   "13": "compilerOptions",

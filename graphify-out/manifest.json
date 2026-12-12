@@ -35,8 +35,8 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/renderer/src/components/SessionChat.tsx": {
-    "mtime": 1797080820.245206,
-    "ast_hash": "1ade2234f11047d69884fc396290533d",
+    "mtime": 1797081357.261714,
+    "ast_hash": "4943dfefa5a7a89392b2d48649ef62ce",
     "semantic_hash": ""
   },
   "apps/desktop/src/renderer/src/components/Sidebar.tsx": {
@@ -390,8 +390,8 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/renderer/src/components/settings/SettingsView.tsx": {
-    "mtime": 1797080882.0817187,
-    "ast_hash": "9d4d2ae0a6add80671ca0d1fdd8890bc",
+    "mtime": 1797081357.2607167,
+    "ast_hash": "cb2812c1cd2c67cb2e27130644de2be3",
     "semantic_hash": ""
   },
   "apps/desktop/src/renderer/src/components/settings/SkillsPanel.tsx": {
@@ -400,18 +400,18 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/renderer/src/lib/accountsUi.ts": {
-    "mtime": 1797080801.064539,
-    "ast_hash": "c9d7e5843c33fa336fab92eb52ea697e",
+    "mtime": 1797081344.521253,
+    "ast_hash": "4cfd622108c765c13ccc856286502b9a",
     "semantic_hash": ""
   },
   "packages/core/src/__tests__/accounts.test.ts": {
-    "mtime": 1797080603.3008516,
-    "ast_hash": "31e538439246743d77ddca4aa1e1a8ed",
+    "mtime": 1797081329.6530242,
+    "ast_hash": "e593a56e07531ccd0d3afc9603d45d7e",
     "semantic_hash": ""
   },
   "packages/shared/src/accounts.ts": {
-    "mtime": 1797080624.1626253,
-    "ast_hash": "7c20138a419c8e6b92fde908b912eebb",
+    "mtime": 1797081344.5202558,
+    "ast_hash": "26ff73200870fc7d3f1a651da0d72da0",
     "semantic_hash": ""
   },
   "docs/cli-candidatos.md": {

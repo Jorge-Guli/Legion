@@ -1,16 +1,16 @@
 # Graph Report - Legion  (2026-12-12)
 
 ## Corpus Check
-- 83 files · ~67,963 words
+- 83 files · ~68,239 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 821 nodes · 1564 edges · 35 communities (31 shown, 4 thin omitted)
+- 822 nodes · 1565 edges · 35 communities (31 shown, 4 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 16 edges (avg confidence: 0.73)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e6477351`
+- Built from commit: `865098fc`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -25,7 +25,7 @@
 - core/package.json
 - src/types.ts
 - core/src/index.ts
-- cli-commands.ts
+- session-service.ts
 - DeepSeek Harness (`@deepseek-ai/dsh`)
 - compilerOptions
 - compilerOptions
@@ -84,27 +84,27 @@
 
 ### Community 0 - "codex.ts"
 Cohesion: 0.07
-Nodes (52): AcpTurnOptions, answerPermission(), formatRpcError(), JsonRpcMessage, KIND_LABELS, lastLine(), PermissionOption, readTextFile() (+44 more)
+Nodes (53): AcpTurnOptions, answerPermission(), formatRpcError(), JsonRpcMessage, KIND_LABELS, lastLine(), PermissionOption, readTextFile() (+45 more)
 
 ### Community 1 - "createLegionHttpApp"
 Cohesion: 0.07
-Nodes (25): LegionRepository, nowIso(), parseApproval(), parseDirs(), rowToAgent(), rowToChatSession(), rowToMessage(), rowToWorkspace() (+17 more)
+Nodes (26): isSealed(), LegionRepository, nowIso(), parseApproval(), parseDirs(), rowToAgent(), rowToChatSession(), rowToMessage() (+18 more)
 
 ### Community 2 - "useLegionStore.ts"
 Cohesion: 0.06
-Nodes (57): App(), AccountInfoBlock(), barColor(), BucketRow(), formatReset(), formatTokens(), AccountPicker(), Section (+49 more)
+Nodes (55): App(), AccountInfoBlock(), barColor(), BucketRow(), formatReset(), formatTokens(), AccountPicker(), Section (+47 more)
 
 ### Community 3 - "fetch-qwen.mjs"
 Cohesion: 0.20
 Nodes (8): dependencies, here, pkgDir, QWEN_VERSION, res, root, target, version
 
 ### Community 4 - "discovery.ts"
-Cohesion: 0.06
-Nodes (42): listCodexModels(), CliProvider, CODEX_FALLBACK_MODELS, DEFAULT_QWEN_CLI, detectInstalledClis(), findInPath(), getVersion(), listAllCliModels() (+34 more)
+Cohesion: 0.07
+Nodes (36): listCodexModels(), CliProvider, CODEX_FALLBACK_MODELS, DEFAULT_QWEN_CLI, detectInstalledClis(), findInPath(), getVersion(), listAllCliModels() (+28 more)
 
 ### Community 5 - "FreeLlmApiService"
-Cohesion: 0.11
-Nodes (5): isSealed(), decryptSecret(), encryptSecret(), FreeLlmApiService, CUSTOM_PRESETS
+Cohesion: 0.08
+Nodes (10): decryptSecret(), encryptSecret(), SecretBox, DeclarativeConfig, DEFAULT_SERVER_PATH, FreeLlmApiService, freePort(), here (+2 more)
 
 ### Community 6 - "devDependencies"
 Cohesion: 0.04
@@ -116,15 +116,15 @@ Nodes (35): hono, @hono/node-server, bin, legion-core, dependencies, hono, @hono
 
 ### Community 8 - "src/types.ts"
 Cohesion: 0.06
-Nodes (39): ACCOUNT_GROUP_LABEL, accountGroup, byName(), feedsFreeLlmApi(), filterAccounts(), fold(), GROUP_ORDER, isFreeLlmApiAccount() (+31 more)
+Nodes (42): ACCOUNT_GROUP_LABEL, accountGroup, accountKind(), byName(), CUSTOM_PRESETS, feedsFreeLlmApi(), filterAccounts(), fold() (+34 more)
 
 ### Community 9 - "core/src/index.ts"
-Cohesion: 0.05
-Nodes (42): MockAdapter, MockHandler, AdapterRegistry, dataDir, dbPath, port, addApprovalColumn(), addFavoriteToAgents() (+34 more)
+Cohesion: 0.06
+Nodes (34): AdapterRegistry, dataDir, dbPath, port, addApprovalColumn(), addFavoriteToAgents(), addPoolAgentColumn(), columnsOf() (+26 more)
 
-### Community 10 - "cli-commands.ts"
-Cohesion: 0.38
-Nodes (9): describe(), frontmatter(), isDir(), listCliCommands(), listDir(), safeRead(), scanCommands(), scanSkills() (+1 more)
+### Community 10 - "session-service.ts"
+Cohesion: 0.17
+Nodes (15): describe(), frontmatter(), isDir(), listCliCommands(), listDir(), safeRead(), scanCommands(), scanSkills() (+7 more)
 
 ### Community 11 - "DeepSeek Harness (`@deepseek-ai/dsh`)"
 Cohesion: 0.07
@@ -199,24 +199,24 @@ Cohesion: 0.40
 Nodes (4): Actualizar, Consultar, Grafo del código (graphify), Qué entra
 
 ## Knowledge Gaps
-- **302 isolated node(s):** `name`, `version`, `private`, `type`, `main` (+297 more)
+- **301 isolated node(s):** `name`, `version`, `private`, `type`, `main` (+296 more)
   These have ≤1 connection - possible missing edges or undocumented components.
 - **4 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `createLegionHttpApp()` connect `createLegionHttpApp` to `core/src/index.ts`, `discovery.ts`, `FreeLlmApiService`, `core/package.json`?**
-  _High betweenness centrality (0.097) - this node is a cross-community bridge._
+- **Why does `createLegionHttpApp()` connect `createLegionHttpApp` to `core/src/index.ts`, `discovery.ts`, `core/package.json`?**
+  _High betweenness centrality (0.094) - this node is a cross-community bridge._
+- **Why does `FreeLlmApiService` connect `FreeLlmApiService` to `src/types.ts`, `core/src/index.ts`, `discovery.ts`?**
+  _High betweenness centrality (0.043) - this node is a cross-community bridge._
 - **Why does `hono` connect `core/package.json` to `createLegionHttpApp`?**
   _High betweenness centrality (0.042) - this node is a cross-community bridge._
 - **What connects `name`, `version`, `private` to the rest of the system?**
-  _302 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _301 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `codex.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.07149122807017544 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06853038245000971 - nodes in this community are weakly interconnected._
 - **Should `createLegionHttpApp` be split into smaller, more focused modules?**
-  _Cohesion score 0.06923361717882266 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06947368421052631 - nodes in this community are weakly interconnected._
 - **Should `useLegionStore.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.058496853017400964 - nodes in this community are weakly interconnected._
-- **Should `discovery.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.05573770491803279 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.059076682316118935 - nodes in this community are weakly interconnected._

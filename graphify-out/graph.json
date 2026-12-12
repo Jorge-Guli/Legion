@@ -1212,21 +1212,10 @@
       "norm_label": "accountsui.ts"
     },
     {
-      "label": "PROVIDER_LABEL",
-      "file_type": "code",
-      "source_file": "apps/desktop/src/renderer/src/lib/accountsUi.ts",
-      "source_location": "L3",
-      "_origin": "ast",
-      "id": "apps_desktop_src_renderer_src_lib_accountsui_provider_label",
-      "community": 2,
-      "community_name": "useLegionStore.ts",
-      "norm_label": "provider_label"
-    },
-    {
       "label": "STATUS_DOT_CLASS",
       "file_type": "code",
       "source_file": "apps/desktop/src/renderer/src/lib/accountsUi.ts",
-      "source_location": "L12",
+      "source_location": "L5",
       "_origin": "ast",
       "id": "apps_desktop_src_renderer_src_lib_accountsui_status_dot_class",
       "community": 2,
@@ -1237,23 +1226,12 @@
       "label": "STATUS_LABEL",
       "file_type": "code",
       "source_file": "apps/desktop/src/renderer/src/lib/accountsUi.ts",
-      "source_location": "L19",
+      "source_location": "L12",
       "_origin": "ast",
       "id": "apps_desktop_src_renderer_src_lib_accountsui_status_label",
       "community": 2,
       "community_name": "useLegionStore.ts",
       "norm_label": "status_label"
-    },
-    {
-      "label": "accountKind()",
-      "file_type": "code",
-      "source_file": "apps/desktop/src/renderer/src/lib/accountsUi.ts",
-      "source_location": "L27",
-      "_origin": "ast",
-      "id": "apps_desktop_src_renderer_src_lib_accountsui_accountkind",
-      "community": 2,
-      "community_name": "useLegionStore.ts",
-      "norm_label": "accountkind()"
     },
     {
       "label": "api.ts",
@@ -2799,7 +2777,7 @@
       "label": "acc()",
       "file_type": "code",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L10",
+      "source_location": "L11",
       "_origin": "ast",
       "id": "packages_core_src_tests_accounts_test_acc",
       "community": 31,
@@ -2810,7 +2788,7 @@
       "label": "claude",
       "file_type": "code",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L27",
+      "source_location": "L28",
       "_origin": "ast",
       "id": "packages_core_src_tests_accounts_test_claude",
       "community": 31,
@@ -2821,7 +2799,7 @@
       "label": "codex",
       "file_type": "code",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L28",
+      "source_location": "L29",
       "_origin": "ast",
       "id": "packages_core_src_tests_accounts_test_codex",
       "community": 31,
@@ -2832,7 +2810,7 @@
       "label": "openrouter",
       "file_type": "code",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L29",
+      "source_location": "L30",
       "_origin": "ast",
       "id": "packages_core_src_tests_accounts_test_openrouter",
       "community": 31,
@@ -2843,7 +2821,7 @@
       "label": "groq",
       "file_type": "code",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L30",
+      "source_location": "L31",
       "_origin": "ast",
       "id": "packages_core_src_tests_accounts_test_groq",
       "community": 31,
@@ -2854,7 +2832,7 @@
       "label": "gratis",
       "file_type": "code",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L31",
+      "source_location": "L32",
       "_origin": "ast",
       "id": "packages_core_src_tests_accounts_test_gratis",
       "community": 31,
@@ -2913,7 +2891,7 @@
       "_origin": "ast",
       "id": "packages_core_src_tests_cli_commands_test",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "cli-commands.test.ts"
     },
     {
@@ -2924,7 +2902,7 @@
       "_origin": "ast",
       "id": "packages_core_src_tests_cli_commands_test_write",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "write()"
     },
     {
@@ -3022,8 +3000,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "packages_core_src_tests_session_context_test",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "session-context.test.ts"
     },
     {
@@ -3033,8 +3011,8 @@
       "source_location": "L7",
       "_origin": "ast",
       "id": "packages_core_src_tests_session_context_test_msg",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "msg()"
     },
     {
@@ -3044,8 +3022,8 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "packages_core_src_tests_session_context_test_labelof",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "labelof()"
     },
     {
@@ -3781,8 +3759,8 @@
       "source_location": "L111",
       "_origin": "ast",
       "id": "packages_core_src_adapters_discovery_resolveqwencli",
-      "community": 0,
-      "community_name": "codex.ts",
+      "community": 4,
+      "community_name": "discovery.ts",
       "norm_label": "resolveqwencli()"
     },
     {
@@ -3946,8 +3924,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "packages_core_src_adapters_mock",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 0,
+      "community_name": "codex.ts",
       "norm_label": "mock.ts"
     },
     {
@@ -3957,8 +3935,8 @@
       "source_location": "L4",
       "_origin": "ast",
       "id": "packages_core_src_adapters_mock_mockhandler",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 0,
+      "community_name": "codex.ts",
       "norm_label": "mockhandler"
     },
     {
@@ -3968,8 +3946,8 @@
       "source_location": "L6",
       "_origin": "ast",
       "id": "packages_core_src_adapters_mock_mockadapter",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 0,
+      "community_name": "codex.ts",
       "norm_label": "mockadapter"
     },
     {
@@ -3979,8 +3957,8 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "packages_core_src_adapters_mock_mockadapter_constructor",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 0,
+      "community_name": "codex.ts",
       "norm_label": ".constructor()"
     },
     {
@@ -3990,8 +3968,8 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "packages_core_src_adapters_mock_mockadapter_sethandler",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 0,
+      "community_name": "codex.ts",
       "norm_label": ".sethandler()"
     },
     {
@@ -4012,8 +3990,8 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "packages_core_src_adapters_mock_mockadapter_parseoutput",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 0,
+      "community_name": "codex.ts",
       "norm_label": ".parseoutput()"
     },
     {
@@ -4210,8 +4188,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "packages_core_src_adapters_registry",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 0,
+      "community_name": "codex.ts",
       "norm_label": "registry.ts"
     },
     {
@@ -4243,8 +4221,8 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "packages_core_src_adapters_registry_adapterregistry_get",
-      "community": 1,
-      "community_name": "createLegionHttpApp",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": ".get()"
     },
     {
@@ -4661,8 +4639,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "packages_core_src_db_repositories",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 1,
+      "community_name": "createLegionHttpApp",
       "norm_label": "repositories.ts"
     },
     {
@@ -4694,8 +4672,8 @@
       "source_location": "L31",
       "_origin": "ast",
       "id": "packages_core_src_db_repositories_issealed",
-      "community": 5,
-      "community_name": "FreeLlmApiService",
+      "community": 1,
+      "community_name": "createLegionHttpApp",
       "norm_label": "issealed()"
     },
     {
@@ -4771,8 +4749,8 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "packages_core_src_db_repositories_legionrepository_constructor",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": ".constructor()"
     },
     {
@@ -4793,8 +4771,8 @@
       "source_location": "L115",
       "_origin": "ast",
       "id": "packages_core_src_db_repositories_legionrepository_encryptplainapikeys",
-      "community": 5,
-      "community_name": "FreeLlmApiService",
+      "community": 1,
+      "community_name": "createLegionHttpApp",
       "norm_label": ".encryptplainapikeys()"
     },
     {
@@ -4903,8 +4881,8 @@
       "source_location": "L191",
       "_origin": "ast",
       "id": "packages_core_src_db_repositories_legionrepository_getagentapikey",
-      "community": 5,
-      "community_name": "FreeLlmApiService",
+      "community": 1,
+      "community_name": "createLegionHttpApp",
       "norm_label": ".getagentapikey()"
     },
     {
@@ -5112,8 +5090,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "packages_core_src_security_crypto",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": "crypto.ts"
     },
     {
@@ -5145,8 +5123,8 @@
       "source_location": "L36",
       "_origin": "ast",
       "id": "packages_core_src_security_crypto_secretbox",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": "secretbox"
     },
     {
@@ -5156,8 +5134,8 @@
       "source_location": "L39",
       "_origin": "ast",
       "id": "packages_core_src_security_crypto_secretbox_constructor",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": ".constructor()"
     },
     {
@@ -5167,8 +5145,8 @@
       "source_location": "L46",
       "_origin": "ast",
       "id": "packages_core_src_security_crypto_secretbox_fromdatadir",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": ".fromdatadir()"
     },
     {
@@ -5398,8 +5376,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": "account-proxy.ts"
     },
     {
@@ -5409,8 +5387,8 @@
       "source_location": "L2",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_agentendpointresolver",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": "agentendpointresolver"
     },
     {
@@ -5420,8 +5398,8 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_finalerror",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": "finalerror()"
     },
     {
@@ -5431,8 +5409,8 @@
       "source_location": "L18",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_upstreamproblem",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": "upstreamproblem()"
     },
     {
@@ -5442,8 +5420,8 @@
       "source_location": "L28",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_freellmapipause",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": "freellmapipause()"
     },
     {
@@ -5453,8 +5431,8 @@
       "source_location": "L45",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_upstreammessage",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": "upstreammessage()"
     },
     {
@@ -5464,8 +5442,8 @@
       "source_location": "L64",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_passthrough",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": "passthrough()"
     },
     {
@@ -5475,8 +5453,8 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_accountproxy",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": "accountproxy"
     },
     {
@@ -5486,8 +5464,8 @@
       "source_location": "L81",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_accountproxy_constructor",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": ".constructor()"
     },
     {
@@ -5497,8 +5475,8 @@
       "source_location": "L83",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_accountproxy_takeerror",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": ".takeerror()"
     },
     {
@@ -5508,8 +5486,8 @@
       "source_location": "L90",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_accountproxy_fail",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": ".fail()"
     },
     {
@@ -5519,8 +5497,8 @@
       "source_location": "L99",
       "_origin": "ast",
       "id": "packages_core_src_services_account_proxy_accountproxy_proxyaccountchat",
-      "community": 4,
-      "community_name": "discovery.ts",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": ".proxyaccountchat()"
     },
     {
@@ -5531,7 +5509,7 @@
       "_origin": "ast",
       "id": "packages_core_src_services_cli_commands",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "cli-commands.ts"
     },
     {
@@ -5542,7 +5520,7 @@
       "_origin": "ast",
       "id": "packages_core_src_services_cli_commands_skip_dirs",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "skip_dirs"
     },
     {
@@ -5553,7 +5531,7 @@
       "_origin": "ast",
       "id": "packages_core_src_services_cli_commands_frontmatter",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "frontmatter()"
     },
     {
@@ -5564,7 +5542,7 @@
       "_origin": "ast",
       "id": "packages_core_src_services_cli_commands_describe",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "describe()"
     },
     {
@@ -5575,7 +5553,7 @@
       "_origin": "ast",
       "id": "packages_core_src_services_cli_commands_saferead",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "saferead()"
     },
     {
@@ -5586,7 +5564,7 @@
       "_origin": "ast",
       "id": "packages_core_src_services_cli_commands_listdir",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "listdir()"
     },
     {
@@ -5597,7 +5575,7 @@
       "_origin": "ast",
       "id": "packages_core_src_services_cli_commands_isdir",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "isdir()"
     },
     {
@@ -5608,7 +5586,7 @@
       "_origin": "ast",
       "id": "packages_core_src_services_cli_commands_scanskills",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "scanskills()"
     },
     {
@@ -5619,7 +5597,7 @@
       "_origin": "ast",
       "id": "packages_core_src_services_cli_commands_scancommands",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "scancommands()"
     },
     {
@@ -5630,7 +5608,7 @@
       "_origin": "ast",
       "id": "packages_core_src_services_cli_commands_listclicommands",
       "community": 10,
-      "community_name": "cli-commands.ts",
+      "community_name": "session-service.ts",
       "norm_label": "listclicommands()"
     },
     {
@@ -5640,8 +5618,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "packages_core_src_services_freellmapi_service",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": "freellmapi-service.ts"
     },
     {
@@ -5662,8 +5640,8 @@
       "source_location": "L18",
       "_origin": "ast",
       "id": "packages_core_src_services_freellmapi_service_secrets",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": "secrets"
     },
     {
@@ -5673,8 +5651,8 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "packages_core_src_services_freellmapi_service_declarativeconfig",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": "declarativeconfig"
     },
     {
@@ -5684,8 +5662,8 @@
       "source_location": "L32",
       "_origin": "ast",
       "id": "packages_core_src_services_freellmapi_service_here",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": "here"
     },
     {
@@ -5695,8 +5673,8 @@
       "source_location": "L37",
       "_origin": "ast",
       "id": "packages_core_src_services_freellmapi_service_default_server_path",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": "default_server_path"
     },
     {
@@ -5706,8 +5684,8 @@
       "source_location": "L39",
       "_origin": "ast",
       "id": "packages_core_src_services_freellmapi_service_freeport",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": "freeport()"
     },
     {
@@ -5717,8 +5695,8 @@
       "source_location": "L50",
       "_origin": "ast",
       "id": "packages_core_src_services_freellmapi_service_sleep",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": "sleep()"
     },
     {
@@ -5739,8 +5717,8 @@
       "source_location": "L74",
       "_origin": "ast",
       "id": "packages_core_src_services_freellmapi_service_freellmapiservice_constructor",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 5,
+      "community_name": "FreeLlmApiService",
       "norm_label": ".constructor()"
     },
     {
@@ -6025,8 +6003,8 @@
       "source_location": "L442",
       "_origin": "ast",
       "id": "packages_core_src_services_freellmapi_service_freellmapiservice_ensureaccount",
-      "community": 5,
-      "community_name": "FreeLlmApiService",
+      "community": 8,
+      "community_name": "src/types.ts",
       "norm_label": ".ensureaccount()"
     },
     {
@@ -6124,8 +6102,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "packages_core_src_services_prompt_builder",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "prompt-builder.ts"
     },
     {
@@ -6135,8 +6113,8 @@
       "source_location": "L8",
       "_origin": "ast",
       "id": "packages_core_src_services_prompt_builder_clip",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "clip()"
     },
     {
@@ -6146,8 +6124,8 @@
       "source_location": "L20",
       "_origin": "ast",
       "id": "packages_core_src_services_prompt_builder_buildsessioncontext",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "buildsessioncontext()"
     },
     {
@@ -6157,8 +6135,8 @@
       "source_location": "L84",
       "_origin": "ast",
       "id": "packages_core_src_services_prompt_builder_buildprompt",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "buildprompt()"
     },
     {
@@ -6168,8 +6146,8 @@
       "source_location": "L92",
       "_origin": "ast",
       "id": "packages_core_src_services_prompt_builder_isslashcommand",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "isslashcommand()"
     },
     {
@@ -6179,8 +6157,8 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "packages_core_src_services_session_service",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "session-service.ts"
     },
     {
@@ -6190,8 +6168,8 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "packages_core_src_services_session_service_permission_labels",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "permission_labels"
     },
     {
@@ -6201,8 +6179,8 @@
       "source_location": "L28",
       "_origin": "ast",
       "id": "packages_core_src_services_session_service_sessionserviceoptions",
-      "community": 9,
-      "community_name": "core/src/index.ts",
+      "community": 10,
+      "community_name": "session-service.ts",
       "norm_label": "sessionserviceoptions"
     },
     {
@@ -6223,8 +6201,8 @@
       "source_location": "L60",
       "_origin": "ast",
       "id": "packages_core_src_services_session_service_sessionservice_constructor",
-      "community": 1,
-      "community_name": "createLegionHttpApp",
+      "community": 9,
+      "community_name": "core/src/index.ts",
       "norm_label": ".constructor()"
     },
     {
@@ -6844,10 +6822,43 @@
       "norm_label": "accounts.ts"
     },
     {
+      "label": "PROVIDER_LABEL",
+      "file_type": "code",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L4",
+      "_origin": "ast",
+      "id": "packages_shared_src_accounts_provider_label",
+      "community": 8,
+      "community_name": "src/types.ts",
+      "norm_label": "provider_label"
+    },
+    {
+      "label": "accountKind()",
+      "file_type": "code",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L14",
+      "_origin": "ast",
+      "id": "packages_shared_src_accounts_accountkind",
+      "community": 8,
+      "community_name": "src/types.ts",
+      "norm_label": "accountkind()"
+    },
+    {
+      "label": "countPendingApprovals()",
+      "file_type": "code",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L20",
+      "_origin": "ast",
+      "id": "packages_shared_src_accounts_countpendingapprovals",
+      "community": 8,
+      "community_name": "src/types.ts",
+      "norm_label": "countpendingapprovals()"
+    },
+    {
       "label": "PLATFORM_BY_PRESET",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L8",
+      "source_location": "L29",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_platform_by_preset",
       "community": 8,
@@ -6858,18 +6869,18 @@
       "label": "CUSTOM_PRESETS",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L21",
+      "source_location": "L42",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_custom_presets",
-      "community": 5,
-      "community_name": "FreeLlmApiService",
+      "community": 8,
+      "community_name": "src/types.ts",
       "norm_label": "custom_presets"
     },
     {
       "label": "isFreeLlmApiAccount()",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L24",
+      "source_location": "L45",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_isfreellmapiaccount",
       "community": 8,
@@ -6880,7 +6891,7 @@
       "label": "feedsFreeLlmApi()",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L29",
+      "source_location": "L50",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_feedsfreellmapi",
       "community": 8,
@@ -6891,7 +6902,7 @@
       "label": "accountGroup",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L48",
+      "source_location": "L69",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_accountgroup",
       "community": 8,
@@ -6902,7 +6913,7 @@
       "label": "ACCOUNT_GROUP_LABEL",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L39",
+      "source_location": "L60",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_account_group_label",
       "community": 8,
@@ -6913,7 +6924,7 @@
       "label": "GROUP_ORDER",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L46",
+      "source_location": "L67",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_group_order",
       "community": 8,
@@ -6924,7 +6935,7 @@
       "label": "fold()",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L55",
+      "source_location": "L76",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_fold",
       "community": 8,
@@ -6935,7 +6946,7 @@
       "label": "filterAccounts()",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L60",
+      "source_location": "L84",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_filteraccounts",
       "community": 8,
@@ -6946,7 +6957,7 @@
       "label": "byName()",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L68",
+      "source_location": "L92",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_byname",
       "community": 8,
@@ -6957,7 +6968,7 @@
       "label": "orderPickerAccounts()",
       "file_type": "code",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L73",
+      "source_location": "L97",
       "_origin": "ast",
       "id": "packages_shared_src_accounts_orderpickeraccounts",
       "community": 8,
@@ -10215,18 +10226,6 @@
       "weight": 1.0,
       "_origin": "ast",
       "source": "apps_desktop_src_renderer_src_components_accountpicker",
-      "target": "apps_desktop_src_renderer_src_lib_accountsui_accountkind",
-      "confidence_score": 1.0
-    },
-    {
-      "relation": "imports",
-      "context": "import",
-      "confidence": "EXTRACTED",
-      "source_file": "apps/desktop/src/renderer/src/components/AccountPicker.tsx",
-      "source_location": "L4",
-      "weight": 1.0,
-      "_origin": "ast",
-      "source": "apps_desktop_src_renderer_src_components_accountpicker",
       "target": "apps_desktop_src_renderer_src_lib_accountsui_status_dot_class",
       "confidence_score": 1.0
     },
@@ -10277,18 +10276,6 @@
       "source": "apps_desktop_src_renderer_src_components_sessionchat",
       "target": "apps_desktop_src_renderer_src_components_accountpicker",
       "confidence_score": 1.0
-    },
-    {
-      "relation": "calls",
-      "context": "call",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "apps/desktop/src/renderer/src/components/AccountPicker.tsx",
-      "source_location": "L113",
-      "weight": 1.0,
-      "_origin": "ast",
-      "source": "apps_desktop_src_renderer_src_components_accountpicker_accountpicker",
-      "target": "apps_desktop_src_renderer_src_lib_accountsui_accountkind"
     },
     {
       "relation": "calls",
@@ -10629,7 +10616,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "apps/desktop/src/renderer/src/components/SessionChat.tsx",
-      "source_location": "L620",
+      "source_location": "L623",
       "weight": 1.0,
       "_origin": "ast",
       "source": "apps_desktop_src_renderer_src_components_sessionchat_sessionchat",
@@ -10641,7 +10628,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "apps/desktop/src/renderer/src/components/SessionChat.tsx",
-      "source_location": "L523",
+      "source_location": "L526",
       "weight": 1.0,
       "_origin": "ast",
       "source": "apps_desktop_src_renderer_src_components_sessionchat_sessionchat",
@@ -10653,7 +10640,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "apps/desktop/src/renderer/src/components/SessionChat.tsx",
-      "source_location": "L581",
+      "source_location": "L584",
       "weight": 1.0,
       "_origin": "ast",
       "source": "apps_desktop_src_renderer_src_components_sessionchat_sessionchat",
@@ -10797,30 +10784,6 @@
       "weight": 1.0,
       "_origin": "ast",
       "source": "apps_desktop_src_renderer_src_components_settings_accountspanel",
-      "target": "apps_desktop_src_renderer_src_lib_accountsui_accountkind",
-      "confidence_score": 1.0
-    },
-    {
-      "relation": "imports",
-      "context": "import",
-      "confidence": "EXTRACTED",
-      "source_file": "apps/desktop/src/renderer/src/components/settings/AccountsPanel.tsx",
-      "source_location": "L13",
-      "weight": 1.0,
-      "_origin": "ast",
-      "source": "apps_desktop_src_renderer_src_components_settings_accountspanel",
-      "target": "apps_desktop_src_renderer_src_lib_accountsui_provider_label",
-      "confidence_score": 1.0
-    },
-    {
-      "relation": "imports",
-      "context": "import",
-      "confidence": "EXTRACTED",
-      "source_file": "apps/desktop/src/renderer/src/components/settings/AccountsPanel.tsx",
-      "source_location": "L13",
-      "weight": 1.0,
-      "_origin": "ast",
-      "source": "apps_desktop_src_renderer_src_components_settings_accountspanel",
       "target": "apps_desktop_src_renderer_src_lib_accountsui_status_dot_class",
       "confidence_score": 1.0
     },
@@ -10907,18 +10870,6 @@
       "source": "apps_desktop_src_renderer_src_components_settings_settingsview",
       "target": "apps_desktop_src_renderer_src_components_settings_accountspanel",
       "confidence_score": 1.0
-    },
-    {
-      "relation": "calls",
-      "context": "call",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "apps/desktop/src/renderer/src/components/settings/AccountsPanel.tsx",
-      "source_location": "L198",
-      "weight": 1.0,
-      "_origin": "ast",
-      "source": "apps_desktop_src_renderer_src_components_settings_accountspanel_accountspanel",
-      "target": "apps_desktop_src_renderer_src_lib_accountsui_accountkind"
     },
     {
       "relation": "indirect_call",
@@ -11273,29 +11224,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "apps/desktop/src/renderer/src/lib/accountsUi.ts",
-      "source_location": "L27",
-      "weight": 1.0,
-      "_origin": "ast",
-      "source": "apps_desktop_src_renderer_src_lib_accountsui",
-      "target": "apps_desktop_src_renderer_src_lib_accountsui_accountkind",
-      "confidence_score": 1.0
-    },
-    {
-      "relation": "contains",
-      "confidence": "EXTRACTED",
-      "source_file": "apps/desktop/src/renderer/src/lib/accountsUi.ts",
-      "source_location": "L3",
-      "weight": 1.0,
-      "_origin": "ast",
-      "source": "apps_desktop_src_renderer_src_lib_accountsui",
-      "target": "apps_desktop_src_renderer_src_lib_accountsui_provider_label",
-      "confidence_score": 1.0
-    },
-    {
-      "relation": "contains",
-      "confidence": "EXTRACTED",
-      "source_file": "apps/desktop/src/renderer/src/lib/accountsUi.ts",
-      "source_location": "L12",
+      "source_location": "L5",
       "weight": 1.0,
       "_origin": "ast",
       "source": "apps_desktop_src_renderer_src_lib_accountsui",
@@ -11306,7 +11235,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "apps/desktop/src/renderer/src/lib/accountsUi.ts",
-      "source_location": "L19",
+      "source_location": "L12",
       "weight": 1.0,
       "_origin": "ast",
       "source": "apps_desktop_src_renderer_src_lib_accountsui",
@@ -13102,7 +13031,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L10",
+      "source_location": "L11",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_core_src_tests_accounts_test",
@@ -13113,7 +13042,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L27",
+      "source_location": "L28",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_core_src_tests_accounts_test",
@@ -13124,7 +13053,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L28",
+      "source_location": "L29",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_core_src_tests_accounts_test",
@@ -13135,7 +13064,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L31",
+      "source_location": "L32",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_core_src_tests_accounts_test",
@@ -13146,7 +13075,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L30",
+      "source_location": "L31",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_core_src_tests_accounts_test",
@@ -13157,7 +13086,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/core/src/__tests__/accounts.test.ts",
-      "source_location": "L29",
+      "source_location": "L30",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_core_src_tests_accounts_test",
@@ -24943,7 +24872,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L39",
+      "source_location": "L60",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -24954,7 +24883,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L48",
+      "source_location": "L69",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -24965,7 +24894,18 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L68",
+      "source_location": "L14",
+      "weight": 1.0,
+      "_origin": "ast",
+      "source": "packages_shared_src_accounts",
+      "target": "packages_shared_src_accounts_accountkind",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L92",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -24976,7 +24916,18 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L21",
+      "source_location": "L20",
+      "weight": 1.0,
+      "_origin": "ast",
+      "source": "packages_shared_src_accounts",
+      "target": "packages_shared_src_accounts_countpendingapprovals",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L42",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -24987,7 +24938,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L29",
+      "source_location": "L50",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -24998,7 +24949,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L60",
+      "source_location": "L84",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -25009,7 +24960,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L55",
+      "source_location": "L76",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -25020,7 +24971,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L46",
+      "source_location": "L67",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -25031,7 +24982,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L24",
+      "source_location": "L45",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -25042,7 +24993,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L73",
+      "source_location": "L97",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -25053,11 +25004,22 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L8",
+      "source_location": "L29",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
       "target": "packages_shared_src_accounts_platform_by_preset",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L4",
+      "weight": 1.0,
+      "_origin": "ast",
+      "source": "packages_shared_src_accounts",
+      "target": "packages_shared_src_accounts_provider_label",
       "confidence_score": 1.0
     },
     {
@@ -25069,7 +25031,7 @@
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
-      "target": "packages_shared_src_types",
+      "target": "packages_shared_src_presets",
       "confidence_score": 1.0
     },
     {
@@ -25081,6 +25043,30 @@
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
+      "target": "packages_shared_src_presets_endpoint_presets",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L2",
+      "weight": 1.0,
+      "_origin": "ast",
+      "source": "packages_shared_src_accounts",
+      "target": "packages_shared_src_types",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L2",
+      "weight": 1.0,
+      "_origin": "ast",
+      "source": "packages_shared_src_accounts",
       "target": "packages_shared_src_types_agentprofile",
       "confidence_score": 1.0
     },
@@ -25089,7 +25075,31 @@
       "context": "import",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L1",
+      "source_location": "L2",
+      "weight": 1.0,
+      "_origin": "ast",
+      "source": "packages_shared_src_accounts",
+      "target": "packages_shared_src_types_agentprovider",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L2",
+      "weight": 1.0,
+      "_origin": "ast",
+      "source": "packages_shared_src_accounts",
+      "target": "packages_shared_src_types_approvalrequest",
+      "confidence_score": 1.0
+    },
+    {
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L2",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts",
@@ -25109,12 +25119,24 @@
       "confidence_score": 1.0
     },
     {
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "packages/shared/src/accounts.ts",
+      "source_location": "L88",
+      "weight": 1.0,
+      "_origin": "ast",
+      "source": "packages_shared_src_accounts_filteraccounts",
+      "target": "packages_shared_src_accounts_accountkind",
+      "confidence_score": 1.0
+    },
+    {
       "relation": "references",
       "context": "call",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L33",
+      "source_location": "L54",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts_feedsfreellmapi",
@@ -25125,7 +25147,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L49",
+      "source_location": "L70",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts_accountgroup",
@@ -25137,7 +25159,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L31",
+      "source_location": "L52",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts_feedsfreellmapi",
@@ -25149,7 +25171,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L61",
+      "source_location": "L85",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts_filteraccounts",
@@ -25161,7 +25183,7 @@
       "context": "argument",
       "confidence": "INFERRED",
       "source_file": "packages/shared/src/accounts.ts",
-      "source_location": "L77",
+      "source_location": "L101",
       "weight": 1.0,
       "_origin": "ast",
       "source": "packages_shared_src_accounts_orderpickeraccounts",
@@ -27251,5 +27273,5 @@
       "source_file": "docs/arquitectura.md"
     }
   ],
-  "built_at_commit": "e64773514b65738f48684ee34cf34462b3952b6b"
+  "built_at_commit": "865098fc677530fea3b1e851a4fd9f6918a54a7b"
 }
