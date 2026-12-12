@@ -1,5 +1,11 @@
 # Legion
 
+[![CI](https://github.com/Jorge-Guli/Legion/actions/workflows/ci.yml/badge.svg)](https://github.com/Jorge-Guli/Legion/actions/workflows/ci.yml)
+[![Licencia: Apache 2.0](https://img.shields.io/badge/licencia-Apache%202.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Jorge-Guli/Legion?include_prereleases&label=versi%C3%B3n)](https://github.com/Jorge-Guli/Legion/releases)
+
+> **Estado: beta.** Funciona en el día a día, pero puede tener bugs. Probalo y [contanos](https://github.com/Jorge-Guli/Legion/issues/new/choose).
+
 **Legion** es una app de escritorio para Windows que junta tus cuentas de IA (Claude Code, Codex, Antigravity y cualquier API compatible con OpenAI) y tus conversaciones por proyecto. En cada sesión elegís la cuenta y el modelo, y los cambiás cuando quieras: si una cuenta se queda sin cupo, pasás a otra y la conversación sigue donde quedó, sin copiar y pegar resúmenes.
 
 Legion no reemplaza a los CLIs: los agentes, tools, subagentes y comandos los pone cada CLI oficial, y Legion los expone tal cual.
@@ -51,6 +57,18 @@ Para modelos gratis no hay nada que configurar adentro de FreeLLMAPI: sumá cuen
 
 ---
 
+## Contribuir
+
+Legion es abierto y se construye con la comunidad. Podés:
+
+- **Probarlo y reportar bugs** en [Issues](https://github.com/Jorge-Guli/Legion/issues/new/choose).
+- **Proponer ideas o hacer preguntas** en [Discussions](https://github.com/Jorge-Guli/Legion/discussions).
+- **Mandar código o documentación**: empezá por los issues [`good first issue`](https://github.com/Jorge-Guli/Legion/labels/good%20first%20issue).
+
+Leé la [guía para contribuir](CONTRIBUTING.md) y el [Código de Conducta](CODE_OF_CONDUCT.md). Las vulnerabilidades se reportan en privado: ver [SECURITY.md](SECURITY.md).
+
+---
+
 ## Desarrollo
 
 Requisitos: **Node.js `>= 22.5.0`** (por `node:sqlite`; no se usan addons nativos) y **pnpm `>= 9`**.
@@ -94,3 +112,9 @@ Reglas de ingeniería en [AGENTS.md](AGENTS.md).
 ```powershell
 node apps/desktop/node_modules/electron/install.js
 ```
+
+---
+
+## Licencia
+
+Legion se distribuye bajo la [Licencia Apache 2.0](LICENSE). Incluye software de terceros con sus propias licencias (FreeLLMAPI, MIT; Qwen Code, Apache-2.0; y otros): ver [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
