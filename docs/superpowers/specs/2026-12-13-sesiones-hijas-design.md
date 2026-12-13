@@ -110,10 +110,18 @@ principal que delega.
 
 ### Herramientas MCP (servidor `legion`)
 
-- `legion_listar_cuentas()` → cuentas conectadas **excepto la de la sesión principal**: `{ id, nombre, proveedor,
-  modelos: [{ id, etiqueta, gratis }], estado: ready | working | rate_limited | error }`. Los modelos salen del mismo
-  catálogo que usa el selector del chat. La descripción de la herramienta dice: "para otro modelo de tu misma cuenta
-  usá tus propios subagentes".
+- `legion_listar_cuentas({ cuenta?, buscar? })` → cuentas conectadas **excepto la del turno y la actual de la sesión
+  principal** (pueden diferir si el usuario cambió de cuenta): `[{ id, nombre, proveedor, estado, modeloPorDefecto,
+  cantidadModelos, modelos: [<id>…], error? }]`, con `estado: ready | working | rate_limited | error`. `modelos` trae
+  hasta 20 ids en el orden del catálogo (si el modelo por defecto queda más atrás, ocupa el lugar 20). Los modelos salen
+  del mismo catálogo que usa el selector del chat (`listAccountModels`), con un tope de 3 s por cuenta: si no responde,
+  esa cuenta sale sin modelos y con `error`.
+  - `cuenta`: id o nombre; devuelve solo esa cuenta con todos sus modelos `[{ id, gratis }]`. Si es la propia, el
+    mismo rechazo que `legion_abrir_sesion_hija`.
+  - `buscar`: filtra los modelos por id (texto, sin distinguir mayúsculas).
+  - La respuesta es JSON compacto: hay catálogos de cientos de modelos (Kilo, OpenRouter) y la lista completa pasaba
+    el tope de salida de los CLIs.
+  - La descripción de la herramienta dice: "para otro modelo de tu misma cuenta usá tus propios subagentes".
 - `legion_abrir_sesion_hija({ cuenta, modelo?, tarea, titulo?, permisos? })`:
   - `cuenta`: id o nombre (se resuelve sin distinguir mayúsculas; si es ambiguo, error con las opciones).
   - Rechaza la cuenta de la principal con el mensaje "es tu misma cuenta: usá tus propios subagentes".
