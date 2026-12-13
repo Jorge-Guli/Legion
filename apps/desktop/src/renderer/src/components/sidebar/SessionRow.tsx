@@ -1,5 +1,5 @@
 import { Loader2, X } from 'lucide-react';
-import type { ChatSession } from '@legion/shared';
+import { ACTIVE_CHILD_STATUSES, type ChatSession } from '@legion/shared';
 import { CHILD_STATUS_LABEL } from '../../lib/childStatus';
 
 /** Fila de una sesión en el panel izquierdo. Clic abre, doble clic renombra, ✕ borra. */
@@ -26,6 +26,8 @@ export function SessionRow({
 }) {
   const childStatus = session.childStatus;
   const waiting = pending || childStatus === 'esperando';
+  // Una hija activa tiene el lugar de escritura del proyecto y le debe un aviso a la principal: primero se detiene.
+  const activeChild = childStatus !== null && ACTIVE_CHILD_STATUSES.includes(childStatus);
   return (
     <div
       className={`group flex items-center rounded-md text-xs transition ${child ? 'ml-4 ' : ''}${
@@ -65,7 +67,18 @@ export function SessionRow({
           />
         )}
       </button>
-      {!busy && (
+      {!busy && activeChild && (
+        <button
+          type="button"
+          aria-label="Borrar sesión"
+          disabled
+          title="La sesión hija está trabajando; detenela antes de borrarla."
+          className="mr-1 hidden cursor-not-allowed rounded p-0.5 text-zinc-700 group-hover:block"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      )}
+      {!busy && !activeChild && (
         <button
           type="button"
           aria-label="Borrar sesión"

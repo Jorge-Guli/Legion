@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { WsEvent } from '@legion/shared';
 import type { RunRequest, RunResult } from '../adapters/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MockAdapter } from '../adapters/mock.js';
@@ -442,8 +443,13 @@ describe('Sesiones hijas', () => {
       g.open();
       await vi.waitFor(() => expect(t.reports()).toHaveLength(1));
       await t.idle(t.parent.id);
+      const updates: WsEvent[] = [];
+      t.core.sessions.on('ws', (e: WsEvent) => updates.push(e));
       expect(t.core.sessions.deleteSession(t.parent.id)).toBe(true);
       expect(t.core.repo.getSession(a.id)).toMatchObject({ parentSessionId: null, childStatus: 'terminada' });
+      // La UI se entera de que la hija quedó suelta.
+      const released = updates.find((e) => e.type === 'session:updated' && e.session.id === a.id);
+      expect(released).toMatchObject({ type: 'session:updated', session: { id: a.id, parentSessionId: null } });
     } finally {
       g.open();
       await t.core.close();
@@ -505,6 +511,97 @@ describe('Sesiones hijas', () => {
       await t.idle(t.parent.id);
     } finally {
       g.open();
+      await t.core.close();
+    }
+  });
+
+  it('borrar una hija activa falla; detenida se puede borrar y la cola de escritura sigue', async () => {
+    const t = await boot((req) => {
+      if (req.agent.id !== 'cl') return { text: 'ok' };
+      if (messageOf(req).startsWith('TAREA-A')) return { text: '', deniedActions: ['Edit'], deniedDetails: ['Edit (a.ts)'] };
+      return { text: 'B listo' };
+    });
+    try {
+      const a = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-A' });
+      const b = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-B' });
+      await vi.waitFor(() => expect(t.status(a.id)).toBe('esperando'));
+      await t.idle(a.id);
+      expect(t.status(b.id)).toBe('en_cola');
+      const refused = 'La sesión hija está trabajando; detenela antes de borrarla.';
+      expect(() => t.core.sessions.deleteSession(a.id)).toThrow(refused);
+      expect(() => t.core.sessions.deleteSession(b.id)).toThrow(refused);
+      expect(t.core.repo.getSession(a.id)).not.toBeNull();
+
+      expect(t.children.cancelQueued(a.id)).toBe(true);
+      expect(t.core.sessions.deleteSession(a.id)).toBe(true);
+      await vi.waitFor(() => expect(t.status(b.id)).toBe('terminada'));
+      await vi.waitFor(() => expect(t.reports().map((r) => r.content).join('\n')).toContain('B listo'));
+      await t.idle(t.parent.id);
+    } finally {
+      await t.core.close();
+    }
+  });
+
+  it('un adapter que rechaza al detenerlo termina el turno como detenida, no error', async () => {
+    const ends: { sessionId: string; outcome: string }[] = [];
+    const t = await boot(async (req) => {
+      if (req.agent.id !== 'cl') return { text: 'ok' };
+      await new Promise<void>((resolve) => req.signal!.addEventListener('abort', () => resolve()));
+      throw new Error('proceso terminado');
+    });
+    try {
+      t.core.sessions.on('turn:end', (e: { sessionId: string; outcome: string }) => ends.push(e));
+      const a = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'Larga', permissionMode: 'plan' });
+      await vi.waitFor(() => expect(t.mock.calls.some((c) => c.agent.id === 'cl')).toBe(true));
+      expect(t.core.sessions.cancelTurn(a.id)).toBe(true);
+      await vi.waitFor(() => expect(ends.find((e) => e.sessionId === a.id)?.outcome).toBe('detenida'));
+      expect(t.status(a.id)).toBe('detenida');
+      await vi.waitFor(() => expect(t.reports()).toHaveLength(1));
+      expect(t.reports()[0].content).toContain('fue detenida');
+      await t.idle(t.parent.id);
+    } finally {
+      await t.core.close();
+    }
+  });
+
+  it('tras 10 turnos de aviso seguidos sin mensaje del usuario, guarda el aviso pero no corre otro turno', async () => {
+    const PAUSED = 'Legion pausó los avisos automáticos: escribí algo para seguir.';
+    const t = await boot(() => ({ text: 'ok' }));
+    try {
+      // Nueve turnos de aviso ya pasaron (se cuentan desde la base, no desde memoria).
+      for (let i = 0; i < 9; i++) {
+        t.core.repo.createMessage({ sessionId: t.parent.id, role: 'user', content: `aviso ${i}`, origin: 'child_report' });
+        t.core.repo.createMessage({ sessionId: t.parent.id, role: 'assistant', content: 'visto', accountId: 'ag' });
+      }
+      const parentCalls = () => t.mock.calls.filter((c) => c.agent.id === 'ag').length;
+      const paused = () =>
+        t.core.repo.listMessages(t.parent.id).filter((m) => m.role === 'system' && m.content === PAUSED);
+      const finish = async (task: string) => {
+        const child = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task, permissionMode: 'plan' });
+        await vi.waitFor(() => expect(t.status(child.id)).toBe('terminada'));
+        await vi.waitFor(() => expect(t.reports().some((r) => r.content.includes(child.title))).toBe(true));
+        await t.idle(t.parent.id);
+      };
+
+      await finish('Décima');
+      expect(parentCalls()).toBe(1);
+      expect(paused()).toHaveLength(0);
+
+      await finish('Undécima');
+      expect(parentCalls()).toBe(1);
+      expect(paused()).toHaveLength(1);
+      await finish('Duodécima');
+      expect(parentCalls()).toBe(1);
+      expect(paused()).toHaveLength(1);
+      expect(t.reports()).toHaveLength(12);
+
+      // Un mensaje del usuario reinicia la cuenta.
+      await t.core.sessions.send(t.parent.id, { message: 'sigo' });
+      expect(parentCalls()).toBe(2);
+      await finish('Después');
+      expect(parentCalls()).toBe(3);
+      expect(paused()).toHaveLength(1);
+    } finally {
       await t.core.close();
     }
   });

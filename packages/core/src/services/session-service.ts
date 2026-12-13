@@ -287,12 +287,23 @@ export class SessionService extends EventEmitter {
     const session = this.repo.getSession(id);
     if (!session) return false;
     if (this.repo.busySessions.has(id)) throw new Error('La sesión tiene un turno en curso; esperá a que termine.');
-    if (this.repo.listChildSessions(id).some((c) => c.childStatus && ACTIVE_CHILD_STATUSES.includes(c.childStatus))) {
+    // Una hija activa tiene (o espera) el lugar de escritura del proyecto y le debe un aviso a la principal.
+    if (session.childStatus && ACTIVE_CHILD_STATUSES.includes(session.childStatus)) {
+      throw new Error('La sesión hija está trabajando; detenela antes de borrarla.');
+    }
+    const children = this.repo.listChildSessions(id);
+    if (children.some((c) => c.childStatus && ACTIVE_CHILD_STATUSES.includes(c.childStatus))) {
       throw new Error('La sesión tiene sesiones hijas trabajando; esperá a que terminen o detenelas.');
     }
     const deleted = this.repo.deleteSession(id);
-    if (deleted) this.emitWs({ type: 'session:deleted', sessionId: id, workspaceId: session.workspaceId });
-    return deleted;
+    if (!deleted) return false;
+    this.emitWs({ type: 'session:deleted', sessionId: id, workspaceId: session.workspaceId });
+    // ON DELETE SET NULL suelta a las hijas en la base: la UI tiene que enterarse.
+    for (const child of children) {
+      const released = this.repo.getSession(child.id);
+      if (released) this.emitWs({ type: 'session:updated', session: released });
+    }
+    return true;
   }
 
   /**
@@ -554,7 +565,8 @@ export class SessionService extends EventEmitter {
     } catch (err) {
       finalStatus = 'error';
       finalError = err instanceof Error ? err.message : String(err);
-      outcome = 'error';
+      // Algunos adapters rechazan al cortarles el proceso: si el usuario lo detuvo, el turno quedó detenido.
+      outcome = controller.signal.aborted ? 'detenida' : 'error';
       outcomeText = finalError;
       throw err;
     } finally {

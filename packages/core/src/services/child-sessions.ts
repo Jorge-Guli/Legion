@@ -16,6 +16,9 @@ export const MAX_ACTIVE_CHILDREN = 5;
 export const CHILD_SUMMARY_REQUEST = 'Al terminar, cerrá con un resumen de lo que hiciste y lo que quedó pendiente.';
 export const SAME_ACCOUNT_ERROR = 'Es tu misma cuenta: para otro modelo de tu cuenta usá tus propios subagentes.';
 export const NO_GRANDCHILDREN_ERROR = 'Las sesiones hijas no pueden abrir hijas.';
+/** Turnos de aviso seguidos, sin un mensaje del usuario en el medio, antes de pausar los avisos automáticos. */
+export const MAX_REPORT_TURNS_IN_A_ROW = 10;
+export const REPORTS_PAUSED_MESSAGE = 'Legion pausó los avisos automáticos: escribí algo para seguir.';
 
 const PERMISSION_RANK: Record<PermissionMode, number> = { plan: 0, auto: 1, bypass: 2 };
 
@@ -356,6 +359,12 @@ export class ChildSessionService {
     const result = clip(text.trim() || '(sin texto)', CONTEXT_MESSAGE_MAX_CHARS);
     const report = `[Legion] La sesión hija "${child.title}" (${label}) ${REPORT_VERB[outcome]}.\nResultado:\n${result}`;
 
+    // Sin nadie que escriba, los avisos no encadenan turnos para siempre: se guardan y la principal espera al usuario.
+    if (!this.reportQueued.has(parentId) && this.reportTurnsInARow(parentId) >= MAX_REPORT_TURNS_IN_A_ROW) {
+      this.pauseReports(parentId, report);
+      return;
+    }
+
     const pending = this.pendingReports.get(parentId) ?? [];
     pending.push(report);
     this.pendingReports.set(parentId, pending);
@@ -381,6 +390,36 @@ export class ChildSessionService {
         this.sessions.emitWs({ type: 'message:created', message });
       });
     });
+  }
+
+  /** Avisos (`child_report`) desde el último mensaje del usuario en la principal, contados desde la base. */
+  private reportTurnsInARow(parentId: string): number {
+    let count = 0;
+    const messages = this.repo.listMessages(parentId);
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.role !== 'user') continue;
+      if (m.origin === 'child_report') count++;
+      else if (!m.origin) break;
+    }
+    return count;
+  }
+
+  /** Guarda el aviso sin turno y, una sola vez hasta que el usuario escriba, avisa que los avisos están pausados. */
+  private pauseReports(parentId: string, report: string): void {
+    const message = this.repo.createMessage({ sessionId: parentId, role: 'user', content: report, origin: 'child_report' });
+    this.sessions.emitWs({ type: 'message:created', message });
+    const messages = this.repo.listMessages(parentId);
+    let lastUser = -1;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'user' && !messages[i].origin) {
+        lastUser = i;
+        break;
+      }
+    }
+    if (messages.slice(lastUser + 1).some((m) => m.role === 'system' && m.content === REPORTS_PAUSED_MESSAGE)) return;
+    const notice = this.repo.createMessage({ sessionId: parentId, role: 'system', content: REPORTS_PAUSED_MESSAGE });
+    this.sessions.emitWs({ type: 'message:created', message: notice });
   }
 
   private setStatus(id: string, status: ChildStatus): ChatSession | null {
