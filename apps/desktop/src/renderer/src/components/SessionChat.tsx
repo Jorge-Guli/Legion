@@ -319,6 +319,7 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
   };
 
   const labelFor = (m: Message): string => {
+    if (m.origin === 'parent_task') return 'Tarea de la principal';
     if (m.role === 'user') return 'Vos';
     const name = m.accountId ? (accountById.get(m.accountId)?.name ?? m.accountId) : 'Asistente';
     return m.model ? `${name} · ${m.model}` : name;

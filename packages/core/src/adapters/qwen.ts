@@ -34,7 +34,6 @@ export const QWEN_SETTINGS = {
   skills: { disabledLevels: ['user'] },
 };
 
-/** Modo de Legion → modo de Qwen. "auto" de Qwen usa un clasificador con el modelo (pedidos extra): no se usa. */
 /** Tope por defecto de la espera al MCP: si no queda listo, el turno sigue sin esperar más. */
 export const QWEN_MCP_READY_TIMEOUT_MS = 5000;
 const QWEN_MCP_POLL_MS = 100;
@@ -62,6 +61,7 @@ export async function waitForQwenMcp(
   }
 }
 
+/** Modo de Legion → modo de Qwen. "auto" de Qwen usa un clasificador con el modelo (pedidos extra): no se usa. */
 export function qwenMode(mode: PermissionMode | undefined): string {
   if (mode === 'plan') return 'plan';
   if (mode === 'bypass') return 'yolo';
