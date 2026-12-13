@@ -307,6 +307,31 @@ export class SessionService extends EventEmitter {
   }
 
   /**
+   * Mueve una sesión (con sus hijas) a otro proyecto; Chats es "sin proyecto". Devuelve null si la sesión o el
+   * proyecto no existen. Los CLIs retoman desde la conversación en texto: sus sesiones quedaron en la carpeta vieja.
+   */
+  moveSession(id: string, workspaceId: string): ChatSession | null {
+    const session = this.repo.getSession(id);
+    if (!session || !this.repo.getWorkspace(workspaceId)) return null;
+    if (session.workspaceId === workspaceId) return session;
+    if (session.parentSessionId) {
+      throw new Error('Una sesión hija trabaja en el proyecto de su principal: mové la principal.');
+    }
+    const busy = (s: ChatSession) => this.repo.busySessions.has(s.id) || this.isQueuedOrRunning(s.id);
+    if (busy(session)) throw new Error('La sesión tiene un turno en curso; esperá a que termine.');
+    const children = this.repo.listChildSessions(id);
+    if (children.some((c) => busy(c) || (c.childStatus && ACTIVE_CHILD_STATUSES.includes(c.childStatus)))) {
+      throw new Error('La sesión tiene sesiones hijas trabajando; esperá a que terminen o detenelas.');
+    }
+    this.repo.moveSessions([id, ...children.map((c) => c.id)], workspaceId);
+    for (const moved of [id, ...children.map((c) => c.id)]) {
+      const updated = this.repo.getSession(moved);
+      if (updated) this.emitWs({ type: 'session:updated', session: updated });
+    }
+    return this.repo.getSession(id);
+  }
+
+  /**
    * Turno que lanza Legion (no el usuario): queda marcado con su origen y puede llevar contexto extra.
    * El texto puede ser una función: se evalúa cuando el turno sale de la cola (p. ej. para juntar avisos).
    */

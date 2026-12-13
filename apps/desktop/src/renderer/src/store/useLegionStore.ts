@@ -58,6 +58,7 @@ export interface LegionState {
   /** Crea una sesión en el proyecto dado (por defecto el activo) y la abre. */
   createSession: (workspaceId?: string) => Promise<void>;
   updateSession: (sessionId: string, patch: SessionPatch) => Promise<void>;
+  moveSession: (sessionId: string, workspaceId: string) => Promise<void>;
   deleteSession: (sessionId: string) => Promise<void>;
   send: (sessionId: string, message: string) => Promise<void>;
   addAgent: (input: {
@@ -400,6 +401,18 @@ export const useLegionStore = create<LegionState>((set, get) => ({
       set((state) => ({
         sessions: upsertById(state.sessions, session),
       }));
+    } catch (err) {
+      set({ error: errorText(err) });
+    }
+  },
+
+  moveSession: async (sessionId, workspaceId) => {
+    const wasActive = selectActiveSession(get())?.id === sessionId;
+    try {
+      const session = await api.moveSession(sessionId, workspaceId);
+      set((state) => ({ sessions: upsertById(state.sessions, session) }));
+      // La sesión abierta se sigue viendo en su proyecto nuevo.
+      if (wasActive) await get().selectSession(sessionId);
     } catch (err) {
       set({ error: errorText(err) });
     }

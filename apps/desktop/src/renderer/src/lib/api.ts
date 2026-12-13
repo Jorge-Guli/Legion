@@ -251,6 +251,15 @@ export const api = {
     return data.session;
   },
 
+  /** Pasa la sesión (con sus hijas) a otro proyecto; Chats es "sin proyecto". */
+  async moveSession(id: string, workspaceId: string): Promise<ChatSession> {
+    const data = await request<{ session: ChatSession }>(`/api/sessions/${encodeURIComponent(id)}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId }),
+    });
+    return data.session;
+  },
+
   deleteSession(id: string): Promise<{ deleted: boolean }> {
     return request<{ deleted: boolean }>(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },

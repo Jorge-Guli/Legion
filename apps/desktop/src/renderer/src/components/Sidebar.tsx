@@ -35,6 +35,7 @@ export function Sidebar() {
   const selectSession = useLegionStore((s) => s.selectSession);
   const createSession = useLegionStore((s) => s.createSession);
   const updateSession = useLegionStore((s) => s.updateSession);
+  const moveSession = useLegionStore((s) => s.moveSession);
   const deleteSession = useLegionStore((s) => s.deleteSession);
 
   const [showManualWs, setShowManualWs] = useState(false);
@@ -69,6 +70,11 @@ export function Sidebar() {
         top.push(s);
       }
     }
+    // Destinos para "Mover a…": los otros proyectos y, al final, Chats (sin proyecto).
+    const moveTargetsFor = (s: ChatSession) => [
+      ...projects.filter((w) => w.id !== s.workspaceId).map((w) => ({ id: w.id, name: w.name })),
+      ...(s.workspaceId === CHATS_WORKSPACE_ID ? [] : [{ id: CHATS_WORKSPACE_ID, name: 'Chats (sin proyecto)' }]),
+    ];
     const row = (s: ChatSession, child: boolean) => (
       <SessionRow
         key={s.id}
@@ -79,6 +85,8 @@ export function Sidebar() {
         pending={s.id === activeSession?.id && pendingInActive}
         onSelect={() => void selectSession(s.id)}
         onRename={(title) => void updateSession(s.id, { title })}
+        moveTargets={child ? undefined : moveTargetsFor(s)}
+        onMove={(workspaceId) => void moveSession(s.id, workspaceId)}
         onDelete={() => void deleteSession(s.id)}
       />
     );

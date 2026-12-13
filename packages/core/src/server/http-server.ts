@@ -260,6 +260,17 @@ export function createLegionHttpApp(
     }
   });
 
+  app.post('/api/sessions/:id/move', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { workspaceId?: unknown };
+    if (typeof body.workspaceId !== 'string' || !body.workspaceId) return c.json({ error: 'Falta workspaceId' }, 400);
+    try {
+      const session = sessions.moveSession(c.req.param('id'), body.workspaceId);
+      return session ? c.json({ session }) : c.json({ error: 'Session or workspace not found' }, 404);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 409);
+    }
+  });
+
   app.post('/api/sessions/:id/cancel', (c) => {
     const id = c.req.param('id');
     const cancelled = sessions.cancelTurn(id) || Boolean(children?.cancelQueued(id));

@@ -430,6 +430,27 @@ export class LegionRepository {
     return this.db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(id).changes > 0;
   }
 
+  /**
+   * Pasa las sesiones a otro proyecto y olvida sus sesiones de los CLIs: cada CLI guarda las suyas por carpeta
+   * (Claude por proyecto, Qwen solo retoma con el cwd exacto), así que en la carpeta nueva arrancan de cero.
+   */
+  moveSessions(ids: string[], workspaceId: string): void {
+    const now = nowIso();
+    const move = this.db.prepare('UPDATE chat_sessions SET workspace_id = ?, updated_at = ? WHERE id = ?');
+    const forget = this.db.prepare('DELETE FROM cli_sessions WHERE session_id = ?');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const id of ids) {
+        move.run(workspaceId, now, id);
+        forget.run(id);
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
   /** Id de sesión del CLI de esta cuenta dentro de la conversación (para retomarla). */
   getCliSessionId(sessionId: string, accountId: string): string | null {
     const row = this.db

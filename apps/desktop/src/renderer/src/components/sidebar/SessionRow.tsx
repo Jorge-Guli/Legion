@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { Loader2, Pencil, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { FolderInput, Loader2, Pencil, X } from 'lucide-react';
 import { ACTIVE_CHILD_STATUSES, type ChatSession } from '@legion/shared';
 import { CHILD_STATUS_LABEL } from '../../lib/childStatus';
 
-/** Fila de una sesión en el panel izquierdo. Clic abre, doble clic (o el lápiz) renombra, ✕ borra. */
+/** Fila de una sesión en el panel izquierdo. Clic abre, doble clic (o el lápiz) renombra, la carpeta mueve, ✕ borra. */
 export function SessionRow({
   session,
   active,
@@ -12,6 +12,8 @@ export function SessionRow({
   child = false,
   onSelect,
   onRename,
+  moveTargets,
+  onMove,
   onDelete,
 }: {
   session: ChatSession;
@@ -23,6 +25,9 @@ export function SessionRow({
   child?: boolean;
   onSelect: () => void;
   onRename: (title: string) => void;
+  /** Proyectos a los que se puede mover (sin el actual). Sin lista (hijas), no se mueve. */
+  moveTargets?: { id: string; name: string }[];
+  onMove?: (workspaceId: string) => void;
   onDelete: () => void;
 }) {
   const childStatus = session.childStatus;
@@ -32,6 +37,24 @@ export function SessionRow({
   // Electron no implementa window.prompt: el nombre se edita en la misma fila.
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(session.title);
+  const [moving, setMoving] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // El menú se cierra al hacer clic afuera o con Escape.
+  useEffect(() => {
+    if (!moving) return;
+    const onDown = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMoving(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoving(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moving]);
   const startEditing = () => {
     setDraft(session.title);
     setEditing(true);
@@ -66,7 +89,7 @@ export function SessionRow({
 
   return (
     <div
-      className={`group flex items-center rounded-md text-xs transition ${child ? 'ml-4 ' : ''}${
+      className={`group relative flex items-center rounded-md text-xs transition ${child ? 'ml-4 ' : ''}${
         active ? 'bg-zinc-800 text-zinc-100 ring-1 ring-zinc-600' : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
       }`}
     >
@@ -109,6 +132,46 @@ export function SessionRow({
       >
         <Pencil className="h-3 w-3" />
       </button>
+      {moveTargets && onMove && !busy && (
+        <div ref={menuRef} className="relative">
+          <button
+            type="button"
+            aria-label="Mover a otro proyecto"
+            title="Mover a…"
+            aria-expanded={moving}
+            onClick={() => setMoving((v) => !v)}
+            className={`rounded p-0.5 text-zinc-500 hover:text-zinc-200 ${moving ? 'block text-zinc-200' : 'hidden group-hover:block'}`}
+          >
+            <FolderInput className="h-3 w-3" />
+          </button>
+          {moving && (
+            <div
+              role="menu"
+              className="absolute right-0 top-5 z-30 w-52 rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-xl"
+            >
+              <p className="px-2.5 pb-1 pt-0.5 text-[10px] uppercase tracking-wide text-zinc-500">Mover a</p>
+              {moveTargets.length === 0 ? (
+                <p className="px-2.5 py-1 text-[11px] text-zinc-500">No hay otros proyectos.</p>
+              ) : (
+                moveTargets.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoving(false);
+                      onMove(t.id);
+                    }}
+                    className="block w-full truncate px-2.5 py-1 text-left text-[11px] text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+                  >
+                    {t.name}
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {!busy && activeChild && (
         <button
           type="button"
