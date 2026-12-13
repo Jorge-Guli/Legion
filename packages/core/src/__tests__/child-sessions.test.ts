@@ -307,6 +307,129 @@ describe('Sesiones hijas', () => {
     }
   });
 
+  it('una hija que escribe conserva su lugar mientras espera un permiso; la siguiente arranca cuando termina', async () => {
+    const g = gate();
+    const order: string[] = [];
+    const t = await boot(async (req) => {
+      if (req.agent.id !== 'cl') return { text: 'ok' };
+      if (req.grant?.length) {
+        order.push('start A-grant');
+        await g.promise;
+        order.push('end A-grant');
+        return { text: 'A listo' };
+      }
+      const msg = messageOf(req);
+      if (msg.startsWith('TAREA-A')) return { text: '', deniedActions: ['Edit'], deniedDetails: ['Edit (a.ts)'] };
+      order.push('start B');
+      return { text: 'B listo' };
+    });
+    try {
+      const a = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-A' });
+      const b = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-B' });
+      await vi.waitFor(() => expect(t.status(a.id)).toBe('esperando'));
+      await t.idle(a.id);
+      expect(t.status(b.id)).toBe('en_cola');
+      expect(order).not.toContain('start B');
+
+      const approval = t.core.repo.listMessages(a.id).find((m) => m.approval?.status === 'pending')!;
+      void t.core.sessions.answerApproval(approval.id, true);
+      await vi.waitFor(() => expect(order).toContain('start A-grant'));
+      expect(t.status(a.id)).toBe('corriendo');
+      expect(t.status(b.id)).toBe('en_cola');
+
+      g.open();
+      await vi.waitFor(() => expect(t.status(b.id)).toBe('terminada'));
+      expect(t.status(a.id)).toBe('terminada');
+      expect(order).toEqual(['start A-grant', 'end A-grant', 'start B']);
+      await vi.waitFor(() => expect(t.reports().map((r) => r.content).join('\n')).toContain('B listo'));
+      await t.idle(t.parent.id);
+    } finally {
+      g.open();
+      await t.core.close();
+    }
+  });
+
+  it('detener una hija que quedó esperando un permiso: vence el pedido, avisa y libera el lugar', async () => {
+    const t = await boot((req) => {
+      if (req.agent.id !== 'cl') return { text: 'ok' };
+      if (messageOf(req).startsWith('TAREA-A')) return { text: '', deniedActions: ['Edit'], deniedDetails: ['Edit (a.ts)'] };
+      return { text: 'B listo' };
+    });
+    try {
+      const a = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-A' });
+      const b = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-B' });
+      await vi.waitFor(() => expect(t.status(a.id)).toBe('esperando'));
+      await t.idle(a.id);
+      expect(t.children.cancelQueued(a.id)).toBe(true);
+      expect(t.status(a.id)).toBe('detenida');
+      const approval = t.core.repo.listMessages(a.id).find((m) => m.approval)!;
+      expect(approval.approval?.status).toBe('expired');
+      await vi.waitFor(() => expect(t.status(b.id)).toBe('terminada'));
+      await vi.waitFor(() => expect(t.reports().map((r) => r.content).join('\n')).toContain('B listo'));
+      const all = t.reports().map((r) => r.content).join('\n');
+      expect(all).toContain(`"${a.title}" (Claude · sonnet) fue detenida.`);
+      await t.idle(t.parent.id);
+      expect(t.children.cancelQueued(a.id)).toBe(false);
+    } finally {
+      await t.core.close();
+    }
+  });
+
+  it('rechazar el permiso de una hija la detiene, avisa y libera el lugar', async () => {
+    const t = await boot((req) => {
+      if (req.agent.id !== 'cl') return { text: 'ok' };
+      if (messageOf(req).startsWith('TAREA-A')) return { text: '', deniedActions: ['Edit'], deniedDetails: ['Edit (a.ts)'] };
+      return { text: 'B listo' };
+    });
+    try {
+      const a = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-A' });
+      const b = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-B' });
+      await vi.waitFor(() => expect(t.status(a.id)).toBe('esperando'));
+      await t.idle(a.id);
+      expect(t.status(b.id)).toBe('en_cola');
+      const approval = t.core.repo.listMessages(a.id).find((m) => m.approval?.status === 'pending')!;
+      await t.core.sessions.answerApproval(approval.id, false);
+      expect(t.status(a.id)).toBe('detenida');
+      await vi.waitFor(() => expect(t.status(b.id)).toBe('terminada'));
+      await vi.waitFor(() => expect(t.reports().map((r) => r.content).join('\n')).toContain('B listo'));
+      const all = t.reports().map((r) => r.content).join('\n');
+      expect(all).toContain(`"${a.title}" (Claude · sonnet) fue detenida.\nResultado:\nSe rechazó el permiso para: Edit (a.ts).`);
+      await t.idle(t.parent.id);
+    } finally {
+      await t.core.close();
+    }
+  });
+
+  it('si una hija en cola no puede arrancar, queda con error y la cola sigue', async () => {
+    const g = gate();
+    const t = await boot(async (req) => {
+      if (req.agent.id === 'cl' && messageOf(req).startsWith('TAREA-A')) await g.promise;
+      return { text: `listo ${messageOf(req).split('\n')[0]}` };
+    });
+    try {
+      const a = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-A' });
+      const b = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-B' });
+      const c = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'TAREA-C' });
+      const original = t.core.repo.setChildStatus.bind(t.core.repo);
+      vi.spyOn(t.core.repo, 'setChildStatus').mockImplementation((id, status) => {
+        if (id === b.id && status === 'corriendo') throw new Error('falla al arrancar');
+        return original(id, status);
+      });
+      g.open();
+      await vi.waitFor(() => expect(t.status(c.id)).toBe('terminada'));
+      expect(t.status(a.id)).toBe('terminada');
+      expect(t.status(b.id)).toBe('error');
+      expect(t.mock.calls.some((call) => messageOf(call).startsWith('TAREA-B'))).toBe(false);
+      await vi.waitFor(() => expect(t.reports().map((r) => r.content).join('\n')).toContain('listo TAREA-C'));
+      expect(t.reports().map((r) => r.content).join('\n')).toContain(`"${b.title}" (Claude · sonnet) falló.\nResultado:\nfalla al arrancar`);
+      await t.idle(t.parent.id);
+    } finally {
+      g.open();
+      vi.restoreAllMocks();
+      await t.core.close();
+    }
+  });
+
   it('borrar la principal con una hija activa falla; con la hija terminada la deja suelta', async () => {
     const g = gate();
     const t = await boot(async (req) => {

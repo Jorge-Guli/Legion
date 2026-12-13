@@ -179,13 +179,21 @@ export class ChildSessionService {
     });
   }
 
-  /** Saca de la cola de escritura una hija que todavía no arrancó (`detenida`) y avisa a la principal. */
+  /**
+   * Detiene una hija sin turno vivo: la que todavía no arrancó (`en_cola`) o la que quedó `esperando` un permiso que
+   * nadie contestó. Queda `detenida`, el pedido pendiente vence, avisa a la principal y libera su lugar de escritura.
+   */
   cancelQueued(childId: string): boolean {
     const child = this.repo.getSession(childId);
-    if (!child?.parentSessionId || child.childStatus !== 'en_cola') return false;
-    const stopped = this.setStatus(childId, 'detenida') ?? child;
-    const account = child.accountId ? this.repo.getAgent(child.accountId) : null;
-    this.queueReport(stopped, 'detenida', '', child.accountId ?? '', child.model ?? account?.model ?? null);
+    if (!child?.parentSessionId) return false;
+    const idleWaiting = child.childStatus === 'esperando' && !this.sessions.isQueuedOrRunning(childId);
+    if (child.childStatus !== 'en_cola' && !idleWaiting) return false;
+    this.stop(child, '');
+    for (const message of this.repo.listMessages(childId)) {
+      if (message.approval?.status !== 'pending') continue;
+      const expired = this.repo.setApprovalStatus(message.id, 'expired');
+      if (expired) this.sessions.emitWs({ type: 'message:updated', message: expired });
+    }
     return true;
   }
 
@@ -236,40 +244,74 @@ export class ChildSessionService {
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const run = (): Promise<void> => {
-      const child = this.repo.getSession(childId);
-      if (!child || (child.childStatus !== 'en_cola' && child.childStatus !== 'corriendo')) {
+      try {
+        const child = this.repo.getSession(childId);
+        if (!child || (child.childStatus !== 'en_cola' && child.childStatus !== 'corriendo')) {
+          release();
+          return held;
+        }
+        this.releases.set(childId, release);
+        if (child.childStatus === 'en_cola') this.setStatus(childId, 'corriendo');
+        this.start(childId);
+      } catch (err) {
+        // Si no pudo arrancar, la hija queda con error y el lugar pasa a la siguiente: la cola nunca se traba.
+        this.releases.delete(childId);
+        this.safely(() => this.failStart(childId, err));
         release();
-        return held;
       }
-      this.releases.set(childId, release);
-      if (child.childStatus === 'en_cola') this.setStatus(childId, 'corriendo');
-      this.start(childId);
       return held;
     };
     const tail = this.writeQueues.get(workspaceId);
-    const slot: Promise<void> = (tail ? tail.then(run) : run()).then(() => {
+    const cleanup = () => {
       if (this.writeQueues.get(workspaceId) === slot) this.writeQueues.delete(workspaceId);
+    };
+    const slot: Promise<void> = (tail ? tail.then(run) : run()).then(cleanup, (err) => {
+      console.error('[legion] sesiones hijas: cola de escritura:', err);
+      cleanup();
     });
     this.writeQueues.set(workspaceId, slot);
   }
 
+  /** Libera el lugar de escritura de la hija, si lo tiene. */
+  private releaseSlot(childId: string): void {
+    const release = this.releases.get(childId);
+    if (!release) return;
+    this.releases.delete(childId);
+    release();
+  }
+
+  /** La hija queda `detenida`, avisa a la principal y libera su lugar de escritura. */
+  private stop(child: ChatSession, text: string): void {
+    const stopped = this.setStatus(child.id, 'detenida') ?? child;
+    const account = child.accountId ? this.repo.getAgent(child.accountId) : null;
+    this.queueReport(stopped, 'detenida', text, child.accountId ?? '', child.model ?? account?.model ?? null);
+    this.releaseSlot(child.id);
+  }
+
+  private failStart(childId: string, err: unknown): void {
+    const child = this.repo.getSession(childId);
+    if (!child?.parentSessionId || !isActive(child.childStatus)) return;
+    const failed = this.setStatus(childId, 'error') ?? child;
+    const account = child.accountId ? this.repo.getAgent(child.accountId) : null;
+    const reason = err instanceof Error ? err.message : String(err);
+    this.queueReport(failed, 'error', reason, child.accountId ?? '', child.model ?? account?.model ?? null);
+  }
+
   private onTurnEnd(event: TurnEndEvent): void {
-    // El lugar de escritura se libera al terminar el turno, aunque quede esperando un permiso.
-    const release = this.releases.get(event.sessionId);
-    if (release) {
-      this.releases.delete(event.sessionId);
-      release();
-    }
     const child = this.repo.getSession(event.sessionId);
-    if (!child?.parentSessionId) return;
     // Solo avisa la tarea delegada (o el turno que saca a la hija de `esperando`); los turnos manuales posteriores no.
-    if (child.childStatus !== 'corriendo' && child.childStatus !== 'esperando') return;
+    if (!child?.parentSessionId || (child.childStatus !== 'corriendo' && child.childStatus !== 'esperando')) {
+      this.releaseSlot(event.sessionId);
+      return;
+    }
+    // Esperando un permiso, la hija conserva su lugar de escritura: al aprobar sigue escribiendo.
     if (event.outcome === 'esperando') {
       this.setStatus(child.id, 'esperando');
       return;
     }
     const updated = this.setStatus(child.id, event.outcome) ?? child;
     this.queueReport(updated, event.outcome, event.text, event.accountId, event.model);
+    this.releaseSlot(child.id);
   }
 
   /** Permisos en vivo: mientras el CLI de la hija espera una respuesta, la hija está `esperando`. */
@@ -285,9 +327,14 @@ export class ChildSessionService {
       }
       return;
     }
+    if (child.childStatus !== 'esperando' || approval.status === 'pending') return;
+    // Rechazado un pedido que no es en vivo: no hay turno que siga, así que la hija se detiene.
+    if (!approval.live && approval.status === 'rejected') {
+      this.stop(child, `Se rechazó el permiso para: ${approval.details.join(', ') || approval.actions.join(', ')}.`);
+      return;
+    }
     // Respondido en vivo, o aprobado un pedido que relanza el turno: la hija vuelve a trabajar.
-    const resumed = approval.status !== 'pending' && (approval.live || approval.status === 'approved');
-    if (resumed && child.childStatus === 'esperando') this.setStatus(child.id, 'corriendo');
+    if (approval.live || approval.status === 'approved') this.setStatus(child.id, 'corriendo');
   }
 
   private queueReport(
