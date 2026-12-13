@@ -57,11 +57,24 @@ export function Sidebar() {
   const pendingInActive = useMemo(() => countPendingApprovals(messages) > 0, [messages]);
   const projects = useMemo(() => workspaces.filter((w) => !isChatsWorkspace(w)), [workspaces]);
 
-  const renderSessions = (list: ChatSession[]) =>
-    list.map((s) => (
+  const renderSessions = (list: ChatSession[]) => {
+    const ids = new Set(list.map((s) => s.id));
+    const childrenOf = new Map<string, ChatSession[]>();
+    const top: ChatSession[] = [];
+    for (const s of list) {
+      if (s.parentSessionId && ids.has(s.parentSessionId)) {
+        const kids = childrenOf.get(s.parentSessionId) ?? [];
+        kids.push(s);
+        childrenOf.set(s.parentSessionId, kids);
+      } else {
+        top.push(s);
+      }
+    }
+    const row = (s: ChatSession, child: boolean) => (
       <SessionRow
         key={s.id}
         session={s}
+        child={child}
         active={s.id === activeSession?.id}
         busy={Boolean(busy[s.id])}
         pending={s.id === activeSession?.id && pendingInActive}
@@ -69,7 +82,9 @@ export function Sidebar() {
         onRename={(title) => void updateSession(s.id, { title })}
         onDelete={() => void deleteSession(s.id)}
       />
-    ));
+    );
+    return top.flatMap((s) => [row(s, false), ...(childrenOf.get(s.id) ?? []).map((c) => row(c, true))]);
+  };
 
   const handleAddWorkspaceClick = async () => {
     if (!window.legion?.selectFolder) {

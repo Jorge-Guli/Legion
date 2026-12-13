@@ -5,6 +5,7 @@ import { selectActiveSession, useLegionStore } from '../store/useLegionStore';
 import { isVisibleAgent } from '../lib/features';
 import { AccountPicker } from './AccountPicker';
 import { api } from '../lib/api';
+import { CHILD_STATUS_LABEL, isChildStoppable } from '../lib/childStatus';
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
@@ -182,6 +183,7 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
   const createSession = useLegionStore((s) => s.createSession);
   const updateSession = useLegionStore((s) => s.updateSession);
   const send = useLegionStore((s) => s.send);
+  const selectSession = useLegionStore((s) => s.selectSession);
   const setWorkspaceExtraDirs = useLegionStore((s) => s.setWorkspaceExtraDirs);
 
   const [input, setInput] = useState('');
@@ -244,6 +246,11 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
   }, [accountId, isEndpointAccount]);
 
   const sessionBusy = Boolean(activeSession && busy[activeSession.id]);
+  const parentSession = activeSession?.parentSessionId
+    ? (allSessions.find((s) => s.id === activeSession.parentSessionId) ?? null)
+    : null;
+  const childSessions = activeSession ? allSessions.filter((s) => s.parentSessionId === activeSession.id) : [];
+  const canStopChild = Boolean(activeSession && isChildStoppable(activeSession.childStatus));
 
   useEffect(() => {
     setModelDraft(activeSession?.model ?? '');
@@ -551,6 +558,52 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
         </div>
       )}
 
+      {/* Hija: de quién es la tarea */}
+      {activeSession?.parentSessionId && (
+        <div className="shrink-0 border-b border-zinc-800/80 bg-zinc-900/30 px-5 py-2 text-xs">
+          <div className="flex items-center gap-2">
+            {parentSession ? (
+              <button
+                type="button"
+                onClick={() => void selectSession(parentSession.id)}
+                className="truncate text-left font-medium text-indigo-300 hover:underline"
+              >
+                Tarea de «{parentSession.title}»
+              </button>
+            ) : (
+              <span className="truncate font-medium text-zinc-300">Tarea de otra sesión</span>
+            )}
+            {activeSession.childStatus && (
+              <span className="shrink-0 text-[10px] text-zinc-500">· {CHILD_STATUS_LABEL[activeSession.childStatus]}</span>
+            )}
+          </div>
+          {activeSession.childTask && (
+            <details className="mt-1 text-zinc-400">
+              <summary className="cursor-pointer text-[11px] text-zinc-500">Ver la tarea</summary>
+              <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[12px]">{activeSession.childTask}</p>
+            </details>
+          )}
+        </div>
+      )}
+
+      {/* Principal: sus hijas */}
+      {childSessions.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-zinc-800/80 bg-zinc-900/30 px-5 py-2 text-[11px]">
+          <span className="text-zinc-500">Hijas:</span>
+          {childSessions.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => void selectSession(c.id)}
+              className="max-w-[16rem] truncate rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-0.5 text-zinc-300 hover:border-indigo-500/60"
+            >
+              {c.title}
+              {c.childStatus && <span className="text-zinc-500"> · {CHILD_STATUS_LABEL[c.childStatus]}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Conversación */}
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
         {messages.length === 0 && !sessionBusy ? (
@@ -606,6 +659,19 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
                     )}
                   </div>
                   <span className="text-[10px] text-amber-400/70">{formatTime(msg.createdAt)}</span>
+                </div>
+              );
+            }
+            if (msg.origin === 'child_report') {
+              return (
+                <div key={msg.id} className="flex justify-start">
+                  <div className="max-w-[82%] rounded-xl border border-sky-500/30 bg-sky-950/25 px-4 py-2.5 text-xs leading-relaxed">
+                    <div className="mb-1 flex items-center justify-between gap-4 text-[10px]">
+                      <span className="font-semibold text-sky-300">Aviso de Legion</span>
+                      <span className="text-zinc-500">{formatTime(msg.createdAt)}</span>
+                    </div>
+                    <p className="whitespace-pre-wrap break-words text-[13px] text-zinc-100">{msg.content}</p>
+                  </div>
                 </div>
               );
             }
@@ -709,7 +775,7 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
             }
             className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent px-1.5 py-1 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none disabled:opacity-50"
           />
-          {sessionBusy && activeSession ? (
+          {(sessionBusy || canStopChild) && activeSession ? (
             <button
               type="button"
               title="Detiene el turno en curso (como Esc en el CLI)"
