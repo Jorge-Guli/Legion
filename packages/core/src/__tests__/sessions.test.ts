@@ -661,3 +661,33 @@ describe('Sesiones: resultado del turno, MCP y turnos internos', () => {
     }
   });
 });
+
+describe('Sesiones: turn:end cuando el turno falla antes de lanzar el CLI', () => {
+  it('emite error una vez y el error sigue llegando a quien llamó', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { core, ws } = await boot(async () => {
+      await gate;
+      return { text: 'ok' };
+    });
+    try {
+      const [account] = core.repo.listAgents();
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      const events: Array<Record<string, unknown>> = [];
+      core.sessions.on('turn:end', (e) => events.push(e));
+      const first = core.sessions.send(session.id, { message: 'uno' });
+      const queued = core.sessions.enqueueInternal(session.id, 'dos', { origin: 'parent_task' });
+      const rejected = queued.then(() => null, (e: Error) => e.message);
+      await sleep(20); // el primer turno ya está dentro del CLI
+      core.repo.updateSession(session.id, { accountId: null });
+      release();
+      await first;
+      expect(await rejected).toBe('Elegí una cuenta para esta sesión.');
+      expect(events.filter((e) => e.outcome === 'error')).toHaveLength(1);
+      expect(events).toHaveLength(2);
+      expect(events[1]).toMatchObject({ sessionId: session.id, outcome: 'error', accountId: '' });
+    } finally {
+      await core.close();
+    }
+  });
+});

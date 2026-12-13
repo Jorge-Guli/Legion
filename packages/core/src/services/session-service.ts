@@ -336,12 +336,8 @@ export class SessionService extends EventEmitter {
     if (session) this.emitWs({ type: 'session:updated', session });
   }
 
-  private async runTurn(
-    sessionId: string,
-    text: string,
-    grant?: string[],
-    opts: { origin?: MessageOrigin; extraContext?: string } = {}
-  ): Promise<{ userMessage: Message; replyMessage: Message }> {
+  /** Todo lo previo al CLI: resuelve sesión, cuenta y proyecto, arma el contexto y registra el mensaje del usuario. */
+  private prepareTurn(sessionId: string, text: string, opts: { origin?: MessageOrigin; extraContext?: string }) {
     // Leer la sesión al momento del turno: la cuenta/modelo pueden haber cambiado mientras esperaba en cola.
     const session = this.repo.getSession(sessionId);
     if (!session) throw new Error(`Session not found: ${sessionId}`);
@@ -376,6 +372,31 @@ export class SessionService extends EventEmitter {
       ...(opts.origin ? { origin: opts.origin } : {}),
     });
     this.emitWs({ type: 'message:created', message: userMessage });
+    return { session, workspace, account, model, cliSessionId, context, userMessage };
+  }
+
+  private async runTurn(
+    sessionId: string,
+    text: string,
+    grant?: string[],
+    opts: { origin?: MessageOrigin; extraContext?: string } = {}
+  ): Promise<{ userMessage: Message; replyMessage: Message }> {
+    let prepared: ReturnType<SessionService['prepareTurn']>;
+    try {
+      prepared = this.prepareTurn(sessionId, text, opts);
+    } catch (err) {
+      // Falló antes de lanzar el CLI (cuenta o sesión borradas mientras esperaba en cola...): quien espera el fin igual se entera.
+      const known = this.repo.getSession(sessionId);
+      this.emit('turn:end', {
+        sessionId,
+        outcome: 'error' as TurnOutcome,
+        text: err instanceof Error ? err.message : String(err),
+        accountId: known?.accountId ?? '',
+        model: known?.model ?? null,
+      });
+      throw err;
+    }
+    const { session, workspace, account, model, cliSessionId, context, userMessage } = prepared;
 
     this.beginAccountTurn(account.id);
     const liveIds: string[] = [];
