@@ -14,6 +14,7 @@ function msg(from: string, content: string): Message {
     accountId: from === 'human' ? null : from,
     model: null,
     approval: null,
+    origin: null,
     content,
     createdAt: new Date(1_700_000_000_000 + seq * 1000).toISOString(),
   };

@@ -96,11 +96,33 @@ export interface ChatSession {
   /** Modelo elegido (null = el modelo por defecto de la cuenta). */
   model: string | null;
   permissionMode: PermissionMode;
+  /** Sesión principal que abrió a esta como hija (null = sesión normal o hija suelta). */
+  parentSessionId: string | null;
+  /** Tarea que recibió la hija. */
+  childTask: string | null;
+  /** Estado de la hija (null = no es hija). */
+  childStatus: ChildStatus | null;
   /** Hay un turno en curso. */
   busy: boolean;
   createdAt: string;
   updatedAt: string;
 }
+
+export type ChildStatus =
+  | 'en_cola'
+  | 'corriendo'
+  | 'esperando'
+  | 'terminada'
+  | 'error'
+  | 'limite'
+  | 'detenida'
+  | 'interrumpida';
+
+/** Estados en los que la hija todavía no terminó. */
+export const ACTIVE_CHILD_STATUSES: readonly ChildStatus[] = ['en_cola', 'corriendo', 'esperando'];
+
+/** Origen de un mensaje que no escribió el usuario: aviso de una hija o la tarea que recibió. */
+export type MessageOrigin = 'child_report' | 'parent_task';
 
 export type MessageRole = 'user' | 'assistant' | 'system';
 
@@ -115,6 +137,7 @@ export interface Message {
   content: string;
   /** Pedido de permiso del CLI que el usuario aprueba o rechaza desde Legion. */
   approval: ApprovalRequest | null;
+  origin: MessageOrigin | null;
   createdAt: string;
 }
 

@@ -114,6 +114,7 @@ function migrateSchema(db: DatabaseSync): void {
   replacePoolWithFreeLlmApi(db);
   moveEndpointAccountsToQwen(db);
   addFavoriteToAgents(db);
+  addChildSessions(db);
 }
 
 const LEGACY_TABLES = [
@@ -443,6 +444,31 @@ function addFavoriteToAgents(db: DatabaseSync): void {
     }
     db.exec("UPDATE agents SET favorite = 1 WHERE provider IN ('claude', 'codex', 'antigravity') OR endpoint_preset = 'freellmapi'");
     db.exec('PRAGMA user_version = 11;');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/**
+ * user_version 12: sesiones hijas. Una sesión puede tener una principal (`parent_session_id`, se suelta si la
+ * principal se borra), la tarea que se le dio y su estado; los mensajes pueden llevar un origen (aviso de la hija).
+ */
+function addChildSessions(db: DatabaseSync): void {
+  const userVersion = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+  if (userVersion >= 12) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const sessionColumns = new Set((db.prepare('PRAGMA table_info(chat_sessions)').all() as Array<{ name: string }>).map((c) => c.name));
+    if (!sessionColumns.has('parent_session_id')) {
+      db.exec('ALTER TABLE chat_sessions ADD COLUMN parent_session_id TEXT REFERENCES chat_sessions(id) ON DELETE SET NULL');
+    }
+    if (!sessionColumns.has('child_task')) db.exec('ALTER TABLE chat_sessions ADD COLUMN child_task TEXT');
+    if (!sessionColumns.has('child_status')) db.exec('ALTER TABLE chat_sessions ADD COLUMN child_status TEXT');
+    const messageColumns = new Set((db.prepare('PRAGMA table_info(chat_messages)').all() as Array<{ name: string }>).map((c) => c.name));
+    if (!messageColumns.has('origin')) db.exec('ALTER TABLE chat_messages ADD COLUMN origin TEXT');
+    db.exec('PRAGMA user_version = 12;');
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');

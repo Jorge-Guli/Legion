@@ -123,7 +123,7 @@ describe('Database & LegionRepository', () => {
     const tables = db2.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'router_%'").all();
     expect(tables).toEqual([]);
     expect(repo2.getAgent(pool.id)?.provider).toBe('qwen');
-    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(11);
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(12);
     db2.close();
   });
 
@@ -149,7 +149,7 @@ describe('Database & LegionRepository', () => {
     expect(repo2.getCliSessionId(s.id, api.id)).toBeNull();
     expect(repo2.getCliSessionId(s.id, plain.id)).toBe('oc-2');
     expect(repo2.getCliSessionId(s.id, claude.id)).toBe('cl-1');
-    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(11);
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(12);
     db2.close();
   });
 
@@ -171,12 +171,59 @@ describe('Database & LegionRepository', () => {
     const repo2 = new LegionRepository(db2);
     for (const a of [claude, codex, agy, free]) expect(repo2.getAgent(a.id)?.favorite).toBe(true);
     for (const a of [oc, or]) expect(repo2.getAgent(a.id)?.favorite).toBe(false);
-    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(11);
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(12);
 
     const nueva = repo2.createAgent({ name: 'Groq', provider: 'qwen', model: 'auto', endpointPreset: 'groq' });
     expect(nueva.favorite).toBe(false);
     expect(repo2.updateAgent(nueva.id, { favorite: true })?.favorite).toBe(true);
     db2.close();
+  });
+
+  it('migración v12 agrega parent_session_id, child_task, child_status y origin', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'legion-db-')), 'legion.db');
+    const db = openDatabase(file);
+    db.exec('ALTER TABLE chat_sessions DROP COLUMN parent_session_id;');
+    db.exec('ALTER TABLE chat_sessions DROP COLUMN child_task;');
+    db.exec('ALTER TABLE chat_sessions DROP COLUMN child_status;');
+    db.exec('ALTER TABLE chat_messages DROP COLUMN origin;');
+    db.exec('PRAGMA user_version = 11;');
+    db.close();
+
+    const db2 = openDatabase(file);
+    expect((db2.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(12);
+    const names = (t: string) => (db2.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name: string }>).map((c) => c.name);
+    expect(names('chat_sessions')).toEqual(expect.arrayContaining(['parent_session_id', 'child_task', 'child_status']));
+    expect(names('chat_messages')).toContain('origin');
+    db2.close();
+  });
+
+  it('borrar la principal deja la hija suelta', () => {
+    const db = openDatabase(':memory:');
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo12', mode: 'git', defaultBranch: 'main' });
+    const principal = repo.createSession({ workspaceId: ws.id });
+    const hija = repo.createSession({ workspaceId: ws.id, parentSessionId: principal.id, childTask: 'tarea', childStatus: 'en_cola' });
+    expect(repo.getSession(hija.id)).toMatchObject({ parentSessionId: principal.id, childTask: 'tarea', childStatus: 'en_cola' });
+    repo.deleteSession(principal.id);
+    expect(repo.getSession(hija.id)?.parentSessionId).toBeNull();
+    db.close();
+  });
+
+  it('origin y estado de hija ida y vuelta', () => {
+    const db = openDatabase(':memory:');
+    const repo = new LegionRepository(db);
+    const ws = repo.createWorkspace({ name: 'demo', path: '/tmp/demo12b', mode: 'git', defaultBranch: 'main' });
+    const principal = repo.createSession({ workspaceId: ws.id });
+    const otra = repo.createSession({ workspaceId: ws.id });
+    const h1 = repo.createSession({ workspaceId: ws.id, parentSessionId: principal.id, childStatus: 'en_cola' });
+    const h2 = repo.createSession({ workspaceId: ws.id, parentSessionId: principal.id });
+    repo.createSession({ workspaceId: ws.id, parentSessionId: otra.id });
+    expect(repo.createMessage({ sessionId: principal.id, role: 'user', content: 'x', origin: 'child_report' }).origin).toBe('child_report');
+    expect(repo.createMessage({ sessionId: principal.id, role: 'user', content: 'y' }).origin).toBeNull();
+    expect(repo.setChildStatus(h1.id, 'corriendo')?.childStatus).toBe('corriendo');
+    expect(repo.listChildSessions(principal.id).map((s) => s.id)).toEqual([h1.id, h2.id]);
+    expect(repo.getSession(principal.id)).toMatchObject({ parentSessionId: null, childTask: null, childStatus: null });
+    db.close();
   });
 
   it('limpia respuestas guardadas como JSON crudo del CLI', () => {

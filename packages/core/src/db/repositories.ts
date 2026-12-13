@@ -6,8 +6,10 @@ import type {
   AgentProvider,
   AgentStatus,
   ChatSession,
+  ChildStatus,
   EndpointPreset,
   Message,
+  MessageOrigin,
   MessageRole,
   PermissionMode,
   ApprovalRequest,
@@ -72,6 +74,9 @@ function rowToChatSession(row: Record<string, unknown>, busy: boolean): ChatSess
     accountId: row.account_id === null ? null : String(row.account_id),
     model: row.model === null ? null : String(row.model),
     permissionMode: row.permission_mode as PermissionMode,
+    parentSessionId: row.parent_session_id == null ? null : String(row.parent_session_id),
+    childTask: row.child_task == null ? null : String(row.child_task),
+    childStatus: row.child_status == null ? null : (String(row.child_status) as ChildStatus),
     busy,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -88,6 +93,7 @@ function rowToMessage(row: Record<string, unknown>): Message {
     model: row.model === null || row.model === undefined ? null : String(row.model),
     content: String(row.content),
     approval: parseApproval(row.approval),
+    origin: row.origin == null ? null : (String(row.origin) as MessageOrigin),
     createdAt: String(row.created_at),
   };
 }
@@ -348,6 +354,9 @@ export class LegionRepository {
     accountId?: string | null;
     model?: string | null;
     permissionMode?: PermissionMode;
+    parentSessionId?: string | null;
+    childTask?: string | null;
+    childStatus?: ChildStatus | null;
   }): ChatSession {
     const id = randomUUID();
     const now = nowIso();
@@ -356,7 +365,7 @@ export class LegionRepository {
     ).n;
     this.db
       .prepare(
-        'INSERT INTO chat_sessions (id, workspace_id, title, account_id, model, permission_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO chat_sessions (id, workspace_id, title, account_id, model, permission_mode, parent_session_id, child_task, child_status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .run(
         id,
@@ -365,6 +374,9 @@ export class LegionRepository {
         input.accountId ?? null,
         input.model ?? null,
         input.permissionMode ?? 'auto',
+        input.parentSessionId ?? null,
+        input.childTask ?? null,
+        input.childStatus ?? null,
         now,
         now
       );
@@ -399,6 +411,19 @@ export class LegionRepository {
       this.db.prepare(`UPDATE chat_sessions SET ${fields.join(', ')} WHERE id = ?`).run(...values);
     }
     return this.getSession(id);
+  }
+
+  setChildStatus(id: string, status: ChildStatus): ChatSession | null {
+    this.db.prepare('UPDATE chat_sessions SET child_status = ?, updated_at = ? WHERE id = ?').run(status, nowIso(), id);
+    return this.getSession(id);
+  }
+
+  /** Hijas de una sesión, en orden de creación. */
+  listChildSessions(parentId: string): ChatSession[] {
+    const rows = this.db
+      .prepare('SELECT * FROM chat_sessions WHERE parent_session_id = ? ORDER BY created_at ASC, rowid ASC')
+      .all(parentId) as Record<string, unknown>[];
+    return rows.map((r) => this.toSession(r));
   }
 
   deleteSession(id: string): boolean {
@@ -444,11 +469,12 @@ export class LegionRepository {
     accountId?: string | null;
     model?: string | null;
     approval?: ApprovalRequest | null;
+    origin?: MessageOrigin | null;
   }): Message {
     const id = randomUUID();
     this.db
       .prepare(
-        'INSERT INTO chat_messages (id, session_id, role, account_id, model, content, approval, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO chat_messages (id, session_id, role, account_id, model, content, approval, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .run(
         id,
@@ -458,6 +484,7 @@ export class LegionRepository {
         input.model ?? null,
         input.content,
         input.approval ? JSON.stringify(input.approval) : null,
+        input.origin ?? null,
         nowIso()
       );
     return this.getMessage(id)!;
