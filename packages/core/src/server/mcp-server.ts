@@ -106,6 +106,7 @@ export function registerMcpRoute(app: Hono, deps: McpRouteDeps): void {
       }
       return children.open({
         parentSessionId: ctx.sessionId,
+        callerAccountId: ctx.accountId,
         account,
         task,
         model: optionalString(args, 'modelo') ?? null,

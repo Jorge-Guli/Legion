@@ -28,6 +28,11 @@ const REPORT_VERB: Record<Exclude<TurnOutcome, 'esperando'>, string> = {
 
 export interface OpenChildInput {
   parentSessionId: string;
+  /**
+   * Cuenta que corre el turno que pide la hija (la del token del MCP). Puede no ser la cuenta actual de la sesión si el
+   * usuario la cambió a mitad del turno; ninguna de las dos se acepta.
+   */
+  callerAccountId?: string;
   /** Id o nombre de la cuenta (sin distinguir mayúsculas). */
   account: string;
   model?: string | null;
@@ -123,7 +128,7 @@ export class ChildSessionService {
     if (!parent) throw new Error(`Session not found: ${input.parentSessionId}`);
     if (parent.parentSessionId) throw new Error(NO_GRANDCHILDREN_ERROR);
     const account = resolveAccount(this.repo.listAgents(), input.account);
-    if (account.id === parent.accountId) throw new Error(SAME_ACCOUNT_ERROR);
+    if (account.id === parent.accountId || account.id === input.callerAccountId) throw new Error(SAME_ACCOUNT_ERROR);
     const active = this.repo.listChildSessions(parent.id).filter((c) => isActive(c.childStatus)).length;
     if (active >= MAX_ACTIVE_CHILDREN) {
       throw new Error(`Ya hay ${MAX_ACTIVE_CHILDREN} sesiones hijas activas en esta sesión.`);

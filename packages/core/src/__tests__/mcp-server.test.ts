@@ -197,6 +197,29 @@ describe('Servidor MCP de Legion', () => {
     }
   });
 
+  it('la cuenta del turno sigue siendo la propia aunque el usuario cambie la cuenta de la sesión a mitad del turno', async () => {
+    let own: any;
+    let switched: any;
+    let t!: Awaited<ReturnType<typeof boot>>;
+    t = await boot(async (req) => {
+      if (req.mcp && !own) {
+        t.core.sessions.updateSession(t.parent.id, { accountId: 'cl' });
+        own = await callTool(req, 'legion_abrir_sesion_hija', { cuenta: 'Antigravity', tarea: 'x' });
+        switched = await callTool(req, 'legion_abrir_sesion_hija', { cuenta: 'Claude', tarea: 'y' });
+      }
+      return { text: 'ok' };
+    });
+    try {
+      await t.core.sessions.send(t.parent.id, { message: 'hola' });
+      const same = 'Es tu misma cuenta: para otro modelo de tu cuenta usá tus propios subagentes.';
+      expect(own).toEqual({ content: [{ type: 'text', text: same }], isError: true });
+      expect(switched).toEqual({ content: [{ type: 'text', text: same }], isError: true });
+      expect(t.core.repo.listChildSessions(t.parent.id)).toHaveLength(0);
+    } finally {
+      await t.core.close();
+    }
+  });
+
   it('legion_estado_hijas lista la hija con estado y resultado', async () => {
     let state: any;
     const t = await boot(async (req) => {
