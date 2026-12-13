@@ -21,6 +21,7 @@ Legion does not replace the CLIs: agents, tools, subagents and commands come fro
 - **Projects and sessions.** Each project is a folder; each session is a conversation with its history. A project can have several sessions, and different sessions run in parallel. Sessions are listed under each project in the left panel; **Nueva sesión** (*New session*) opens a chat without a project (under *Chats*, folder `<dataDir>/chats`).
 - **Switch accounts without losing the thread.** The incoming account receives what it has not seen of the conversation (as plain text, the same for every CLI). Each account resumes its own CLI session when it comes back.
 - **Several accounts of the same CLI.** Isolated Claude Code (`CLAUDE_CONFIG_DIR`) and Codex (`CODEX_HOME`) profiles, with each one's login and usage in view.
+- **Child sessions with another account.** In a session you can ask in plain language for a task to be done by another account ("in a child session, use the Gratis account to build the landing page"). The model opens the child, which runs in the background in the same project; when it finishes, Legion tells the main session, which sums up the result for you. Children are nested under their main session. Another model of the same account is not a child: the CLI handles that with its own subagents.
 - **Per-session permissions.** Read only, Can edit or Don't ask, with live approval when the CLI asks for permission.
 - **Free models.** [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) is built in: the **Gratis (FreeLLMAPI)** account with the `auto` model pools the free tiers of your aggregator accounts (OpenRouter, Groq, Cerebras, Google AI Studio…) and switches provider before hitting the limit.
 - **APIs and aggregators.** Any OpenAI-compatible endpoint (OpenRouter, Groq, DeepSeek, Mistral, local or cloud Ollama, your own `/v1`…) runs with [Qwen Code](https://github.com/QwenLM/qwen-code) (Apache-2.0), which ships with Legion.
@@ -39,12 +40,16 @@ API accounts and the free account work without installing anything else. To use 
 | `codex` | Codex (OpenAI subscription) |
 | `agy` | Antigravity (Google) |
 
-Legion finds them on its own (in `PATH` and in the standard Windows locations).
+Legion finds which CLIs are installed on its own (in `PATH` and in the standard Windows locations) and shows it in **Configuración → Cuentas** (*Settings → Accounts*). That does not create accounts: installing a CLI or signing in to it does not add it to Legion. You add each account once, by hand (step 2 below).
+
+> The first time you open Legion, with no accounts, it creates a few sample ones (Antigravity and two Claude Code profiles). After that Legion never adds accounts on its own: if you later install Codex or sign in to another CLI, add the account yourself.
 
 ### Getting started
 
 1. **Add a project** (a folder).
-2. **Add an account**: a Claude Code or Codex profile, Antigravity, or an API account with its key.
+2. **Add an account** in **Configuración → Cuentas → Agregar cuenta** (*Settings → Accounts → Add account*): a Claude Code or Codex profile, Antigravity, or an API account with its key.
+   - **Codex:** leave the folder (`CODEX_HOME`) empty to use the login you already have in `~/.codex`. A folder of its own is a separate profile: the **Iniciar sesión OAuth** (*Sign in*) button opens a terminal with `codex login` for that profile.
+   - **Claude Code:** the folder (`CLAUDE_CONFIG_DIR`) picks the profile: `~/.claude` is the usual one; another folder is another account.
 3. **Open a session**, choose account, model and permissions, and start typing.
 
 For free models there is nothing to configure inside FreeLLMAPI: add aggregator accounts with their keys (they reach it automatically) and use the **Gratis (FreeLLMAPI)** account with `auto`. Keyless providers (AI Horde, OVH, Kilo…) are optional and off by default, because they see your prompts; you turn them on in **Configuración → FreeLLMAPI** (*Settings*, the ⚙ button, or **Modelos gratis** in the chat).
