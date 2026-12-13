@@ -90,7 +90,7 @@ pnpm qwen       # downloads Qwen Code into packages/core/vendor/qwen (once)
 pnpm test        # Vitest in @legion/core
 pnpm typecheck
 pnpm build       # shared -> core -> desktop
-pnpm dev         # desktop app (starts the daemon if it is not running)
+pnpm dev         # builds shared and core, then opens the app (starts the daemon if it is not running)
 pnpm dev:core    # daemon only: HTTP + WebSocket on http://127.0.0.1:4780
 pnpm dist        # installer: apps/desktop/release/Legion-Setup-<version>.exe
 ```
@@ -116,7 +116,7 @@ Engineering rules in [AGENTS.md](AGENTS.md).
 
 ### Troubleshooting
 
-- **`Error: Electron uninstall` when running `pnpm dev`:** pnpm skipped Electron's postinstall. Run:
+- **`Error: Electron uninstall` when running `pnpm dev`:** the Electron binary is missing (Electron 45 downloads it on first use, and `pnpm dev` asks for it before starting). If it still shows up, run:
 
 ```powershell
 node apps/desktop/node_modules/electron/install.js

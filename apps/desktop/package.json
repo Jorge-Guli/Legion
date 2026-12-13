@@ -6,7 +6,7 @@
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "node -e \"require('electron')\" && electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
     "dist": "electron-vite build && electron-builder --win --publish never"

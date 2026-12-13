@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "description": "Legion: app de escritorio para Windows que junta tus cuentas de IA y tus conversaciones por proyecto",
   "scripts": {
-    "dev": "pnpm --filter @legion/desktop dev",
+    "dev": "pnpm --filter @legion/shared build && pnpm --filter @legion/core build && pnpm --filter @legion/desktop dev",
     "qwen": "node scripts/fetch-qwen.mjs",
     "dev:core": "pnpm --filter @legion/core dev",
     "build": "pnpm --filter @legion/shared build && pnpm --filter @legion/core build && pnpm --filter @legion/desktop build",

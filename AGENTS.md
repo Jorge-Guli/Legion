@@ -123,7 +123,7 @@ pnpm build
 ```
 
 Root scripts in `package.json`:
-- `pnpm dev`: `pnpm --filter @legion/desktop dev`
+- `pnpm dev`: builds `@legion/shared` and `@legion/core`, then `pnpm --filter @legion/desktop dev` (which first runs `require('electron')`: Electron 45 downloads its binary on first use, and electron-vite does not)
 - `pnpm dev:core`: `pnpm --filter @legion/core dev`
 - `pnpm build`: `pnpm --filter @legion/shared build && pnpm --filter @legion/core build && pnpm --filter @legion/desktop build`
 - `pnpm typecheck`: `pnpm -r typecheck`

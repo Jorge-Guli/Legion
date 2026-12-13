@@ -36,13 +36,15 @@ pnpm dev
 
 `pnpm qwen` downloads Qwen Code into `packages/core/vendor/qwen` (only once); it is needed to run real turns with API accounts, not for the tests.
 
-To avoid touching your Legion install while you develop, use another port and another data folder:
+`pnpm dev` builds `@legion/shared` and the daemon (`@legion/core`) before opening the app, and the first time it downloads the Electron binary (Electron 45 no longer downloads it on install). Every `pnpm dev` uses your freshly built daemon code.
+
+If a Legion is already running (for example the installed one), `pnpm dev` uses **that** daemon on port 4780 instead of yours, and your daemon changes do not show. For that, and to keep your data untouched, use another port and another data folder:
 
 ```powershell
 $env:LEGION_PORT = "4781"; $env:LEGION_DATA_DIR = "$env:TEMP\legion-dev"; pnpm dev
 ```
 
-If `pnpm dev` fails with `Error: Electron uninstall`, run `node apps/desktop/node_modules/electron/install.js`.
+If `Error: Electron uninstall` still shows up, run `node apps/desktop/node_modules/electron/install.js`.
 
 ## Before sending a PR
 
