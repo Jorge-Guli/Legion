@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentProfile } from '@legion/shared';
 import { AntigravityAdapter } from '../adapters/antigravity.js';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { runAcpTurn, toLivePermission } from '../adapters/acp-client.js';
 import { buildAppServerArgs, CodexAdapter, codexPolicy, parseCodexModel } from '../adapters/codex.js';
 import { tmpdir } from 'node:os';
@@ -770,7 +770,11 @@ describe('MCP de Legion en cada CLI', () => {
     const oldPath = process.env.PATH;
     try {
       process.env.PATH = `${bin};${oldPath}`;
-      expect(resolveExecutable('codex')?.toLowerCase()).toBe(join(nativeDir, 'codex.exe').toLowerCase());
+      // En CI tmpdir() puede venir en formato corto 8.3 (RUNNER~1) y where.exe devuelve la ruta larga.
+      const found = resolveExecutable('codex');
+      expect(found && realpathSync.native(found).toLowerCase()).toBe(
+        realpathSync.native(join(nativeDir, 'codex.exe')).toLowerCase()
+      );
     } finally {
       process.env.PATH = oldPath;
     }
