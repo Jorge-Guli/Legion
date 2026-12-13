@@ -621,7 +621,7 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
             if (msg.role === 'system') {
               const suggested = suggestedMode(msg.content);
               const isLast = index === messages.length - 1;
-              const retryText = [...messages.slice(0, index)].reverse().find((m) => m.role === 'user')?.content;
+              const retryText = [...messages.slice(0, index)].reverse().find((m) => m.role === 'user' && m.origin !== 'child_report')?.content;
               const canRetry =
                 activeSession && isLast && suggested && retryText && activeSession.permissionMode !== suggested && canSend;
               return (
