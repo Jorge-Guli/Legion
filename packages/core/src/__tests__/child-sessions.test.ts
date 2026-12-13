@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MockAdapter } from '../adapters/mock.js';
 import { AdapterRegistry } from '../adapters/registry.js';
 import { startLegionCore } from '../index.js';
-import { ChildSessionService, clampPermission, resolveAccount } from '../services/child-sessions.js';
+import { clampPermission, resolveAccount } from '../services/child-sessions.js';
 
 const tempDirs: string[] = [];
 
@@ -49,7 +49,7 @@ async function boot(handler: Handler) {
   core.repo.createAgent({ id: 'cl', name: 'Claude', provider: 'mock', model: 'sonnet' });
   core.repo.createAgent({ id: 'cx', name: 'Codex', provider: 'mock', model: 'gpt' });
   const parent = core.repo.createSession({ workspaceId: ws.id, accountId: 'ag', permissionMode: 'auto' });
-  const children = new ChildSessionService(core.repo, core.sessions);
+  const children = core.children;
   const reports = () => core.repo.listMessages(parent.id).filter((m) => m.origin === 'child_report');
   const status = (id: string) => core.repo.getSession(id)?.childStatus;
   const idle = (id: string) => vi.waitFor(() => expect(core.sessions.isQueuedOrRunning(id)).toBe(false));

@@ -153,6 +153,16 @@ sequenceDiagram
 - **Sesiones en paralelo:** sesiones distintas corren a la vez; los turnos de una misma sesión van en cola. Una sesión con un turno en curso no se puede borrar.
 - **Detener:** `POST /api/sessions/:id/cancel` aborta el proceso del CLI.
 
+### Sesiones hijas
+
+El modelo de una sesión puede delegar una tarea a **otra** cuenta conectada. Para otro modelo de su misma cuenta usa los subagentes de su propio CLI; Legion no los reimplementa. Diseño completo: [sesiones hijas](superpowers/specs/2026-12-13-sesiones-hijas-design.md).
+
+1. En cada turno de una sesión principal, `SessionService` emite un token (`McpTokens`) atado a `{sessionId, accountId}` y el adaptador le pasa al CLI el servidor MCP `legion` (`http://127.0.0.1:<puerto>/mcp`, `Authorization: Bearer <token>`). El token vence al terminar el turno. Las hijas y las cuentas opencode no lo reciben.
+2. `/mcp` (`server/mcp-server.ts`) es JSON-RPC 2.0 sobre POST, sin estado, hecho a mano: `initialize`, `ping`, `tools/list`, `tools/call`. Tiene tres herramientas: `legion_listar_cuentas` (las otras cuentas, con modelos de `listAccountModels` y estado; nunca claves), `legion_abrir_sesion_hija` y `legion_estado_hijas`. La sesión que llama sale del token, nunca de los argumentos.
+3. `ChildSessionService` crea la hija en el mismo proyecto, con permisos que nunca superan a los de la principal. Las hijas que escriben van de a una por proyecto (`en_cola`); las `plan` corren enseguida. Tope: 5 activas por principal; las hijas no abren hijas.
+4. Al terminar el turno de la tarea delegada, Legion le manda a la principal un turno con el resultado (último mensaje de la hija, recortado). Los avisos que llegan mientras la principal está ocupada van juntos.
+5. `POST /api/sessions/:id/cancel` también detiene una hija en cola o esperando un permiso. Al arrancar, el daemon marca `interrumpida` las hijas que quedaron activas.
+
 ## 4. Adaptadores (lo único que cambia por CLI)
 
 | CLI | Adaptador | Protocolo | Permisos en vivo | Aislamiento de cuentas |
@@ -207,6 +217,7 @@ La lógica de agrupar, ordenar y buscar cuentas, y qué cuenta alimenta a Gratis
 - **Claves de las cuentas:** cifradas con `SecretBox` (AES-256-GCM, `<dataDir>/.legion.key`). La API devuelve solo `hasApiKey`.
 - **Secretos de FreeLLMAPI** (su clave de cifrado, la contraseña de su panel, las claves que ya se le pasaron): cifrados con la misma `SecretBox`, en `<dataDir>/freellmapi/*.enc`.
 - **Proxy de cuentas:** exige la clave efímera del daemon. Un navegador no puede mandar `Authorization` (CORS lo bloquea), así que una página web no puede usar las claves.
+- **MCP de Legion (`/mcp`):** exige el token de un turno vivo; sin él o vencido responde 401. Solo expone id, nombre, proveedor, modelos y estado de las cuentas.
 - **Sin OAuth falso ni clientes no documentados:** todo pasa por los CLIs oficiales (AGENTS.md §6).
 
 ## 7. Arranque

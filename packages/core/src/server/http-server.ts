@@ -17,7 +17,7 @@ import {
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { WebSocket, WebSocketServer } from 'ws';
-import { detectInstalledClis, listAllCliModels, listCliModels } from '../adapters/discovery.js';
+import { detectInstalledClis, listAllCliModels } from '../adapters/discovery.js';
 import { listEndpointModels } from '../services/model-catalog.js';
 import type { LegionRepository } from '../db/repositories.js';
 import type { AccountProxy, AgentEndpointResolver } from '../services/account-proxy.js';
@@ -25,6 +25,10 @@ import { isFreeLlmApiAccount, type FreeLlmApiService } from '../services/freellm
 import { AccountInfoService } from '../services/account-info-service.js';
 import { SkillsService } from '../services/skills-service.js';
 import type { SessionService } from '../services/session-service.js';
+import { listAccountModels } from '../services/account-models.js';
+import type { ChildSessionService } from '../services/child-sessions.js';
+import type { McpTokens } from '../services/mcp-tokens.js';
+import { registerMcpRoute } from './mcp-server.js';
 
 export interface LegionHttpApp {
   app: Hono;
@@ -41,9 +45,13 @@ export function createLegionHttpApp(
     /** URL y clave actuales de una cuenta (la de FreeLLMAPI cambia con su puerto). */
     resolveEndpoint?: AgentEndpointResolver;
     freellmapi?: FreeLlmApiService;
+    /** Sesiones hijas: las usan el MCP de Legion (`/mcp`) y la cancelación de una hija en cola. */
+    children?: ChildSessionService;
+    /** Tokens por turno del MCP de Legion; sin ellos no se registra `/mcp`. */
+    mcpTokens?: McpTokens;
   } = {}
 ): LegionHttpApp {
-  const { proxyToken, freellmapi } = opts;
+  const { proxyToken, freellmapi, children, mcpTokens } = opts;
   const resolveEndpoint: AgentEndpointResolver =
     opts.resolveEndpoint ??
     ((agentId) => {
@@ -125,22 +133,7 @@ export function createLegionHttpApp(
     const agent = repo.getAgent(c.req.param('id'));
     if (!agent) return c.json({ error: 'Agent not found' }, 404);
     const refresh = c.req.query('refresh') === 'true';
-    if (agent.baseUrl) {
-      const endpoint = resolveEndpoint(agent.id);
-      if (!endpoint) {
-        const state = freellmapi?.status();
-        return c.json({ models: [], error: state?.error ?? 'FreeLLMAPI todavía está arrancando.' });
-      }
-      const result = await listEndpointModels({
-        baseUrl: endpoint.baseUrl,
-        apiKey: endpoint.apiKey,
-        preset: agent.endpointPreset,
-        refresh,
-      });
-      return c.json(result);
-    }
-    if (agent.provider === 'mock' || agent.provider === 'qwen') return c.json({ models: [] });
-    return c.json({ models: (await listCliModels(agent.provider, { refresh })).models });
+    return c.json(await listAccountModels(agent, { resolveEndpoint, freellmapi, refresh }));
   });
 
   app.get('/api/agents', (c) => {
@@ -268,7 +261,8 @@ export function createLegionHttpApp(
   });
 
   app.post('/api/sessions/:id/cancel', (c) => {
-    const cancelled = sessions.cancelTurn(c.req.param('id'));
+    const id = c.req.param('id');
+    const cancelled = sessions.cancelTurn(id) || Boolean(children?.cancelQueued(id));
     return c.json({ cancelled });
   });
 
@@ -318,6 +312,16 @@ export function createLegionHttpApp(
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
     }
   });
+
+  // MCP de Legion: los CLIs de una sesión principal abren sesiones hijas con otra cuenta.
+  if (children && mcpTokens) {
+    registerMcpRoute(app, {
+      tokens: mcpTokens,
+      children,
+      repo,
+      listModels: (agent) => listAccountModels(agent, { resolveEndpoint, freellmapi }),
+    });
+  }
 
   // Proxy de las cuentas con endpoint: lo usan los CLIs que lanza Legion, con la clave efímera del daemon.
   app.post('/v1/accounts/:id/chat/completions', async (c) => {

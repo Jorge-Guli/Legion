@@ -91,8 +91,8 @@ describe('HTTP API Server', () => {
       });
       expect(chatRes.replyMessage).toMatchObject({ role: 'assistant', accountId: 'claude-dev-1', model: 'sonnet' });
 
-      // El MCP integrado y los endpoints de agentes/swarm ya no existen
-      expect((await fetch(`${base}/mcp`, { method: 'POST' })).status).toBe(404);
+      // `/mcp` es solo el MCP de sesiones hijas, con el token de un turno vivo; los endpoints de agentes/swarm ya no existen
+      expect((await fetch(`${base}/mcp`, { method: 'POST' })).status).toBe(401);
       expect((await fetch(`${base}/api/specialists`)).status).toBe(404);
     } finally {
       await core.close();

@@ -33,7 +33,7 @@ This file defines non-negotiable engineering constraints for AI coding agents an
 
 ## 3. Product Model: Accounts + Sessions (keep it small)
 
-- Legion stores **accounts** (connections to official CLIs, table `agents`) and **sessions** (conversations per project: `chat_sessions`, `chat_messages`, `cli_sessions`). Agents, tools and subagents belong to each CLI; Legion must not re-implement them (no specialists, swarm, delegation or MCP server).
+- Legion stores **accounts** (connections to official CLIs, table `agents`) and **sessions** (conversations per project: `chat_sessions`, `chat_messages`, `cli_sessions`). Agents, tools and subagents belong to each CLI; Legion must not re-implement them (no specialists or swarm). The only exception is the `legion` MCP server at `/mcp` (`src/server/mcp-server.ts`), with exactly three tools (`legion_listar_cuentas`, `legion_abrir_sesion_hija`, `legion_estado_hijas`), so a main session can open **child sessions with another account** (`ChildSessionService`). Another model of the same account is the CLI's own subagents, never a child session. `/mcp` requires the per-turn token of a live main-session turn (401 otherwise), takes the calling session from that token only, and never exposes API keys. Child sessions and opencode accounts get no MCP (no grandchildren).
 - A session has a current account, model and permission mode that the user can change at any time. Each account keeps its own CLI session id per conversation in `cli_sessions` and resumes it when the user returns to it.
 - Sessions without a project live in the internal **Chats** workspace (`legion-chats`, folder `<dataDir>/chats`, ensured at daemon start, cannot be deleted). Listing sessions never creates one.
 - The context handoff (`buildSessionContext` in `prompt-builder.ts`) is plain text in the prompt and must stay **provider-agnostic**: no per-CLI logic. Per-CLI differences live only in `src/adapters/`.
@@ -59,7 +59,7 @@ Respect strict dependency direction: `@legion/shared` <- `@legion/core` and `@le
   - Zero Node-only (`node:*`), Electron, or DOM dependencies.
   - Must build cleanly before `@legion/core` and `@legion/desktop`.
 - **`packages/core` (`@legion/core`)**
-  - Local daemon (`src/cli.ts`, `src/index.ts`), Hono HTTP + `ws` server (`src/server/http-server.ts`), `node:sqlite` persistence (`src/db/database.ts`, `src/db/repositories.ts`), local `AES-256-GCM` encryption (`src/security/crypto.ts`), official CLI adapters (`src/adapters/`), and services (`src/services/`: `session-service.ts`, `prompt-builder.ts`, `account-proxy.ts`, `freellmapi-service.ts`, `account-info-service.ts`, `skills-service.ts`).
+  - Local daemon (`src/cli.ts`, `src/index.ts`), Hono HTTP + `ws` server (`src/server/http-server.ts`, plus the `legion` MCP endpoint in `src/server/mcp-server.ts`), `node:sqlite` persistence (`src/db/database.ts`, `src/db/repositories.ts`), local `AES-256-GCM` encryption (`src/security/crypto.ts`), official CLI adapters (`src/adapters/`), and services (`src/services/`: `session-service.ts`, `prompt-builder.ts`, `account-proxy.ts`, `freellmapi-service.ts`, `account-info-service.ts`, `skills-service.ts`, `child-sessions.ts`, `mcp-tokens.ts`, `account-models.ts`).
   - Depends on `@legion/shared` (`workspace:*`). Must **never** import `@legion/desktop` or Electron APIs.
 
 - **`apps/desktop` (`@legion/desktop`)**
