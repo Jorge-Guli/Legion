@@ -605,4 +605,52 @@ describe('Sesiones hijas', () => {
       await t.core.close();
     }
   });
+
+  it('un aviso pausado mientras la principal responde se guarda después de esa respuesta y el modelo lo ve', async () => {
+    const PAUSED = 'Legion pausó los avisos automáticos: escribí algo para seguir.';
+    const g = gate();
+    const t = await boot(async (req) => {
+      if (req.agent.id === 'ag' && messageOf(req).includes('Tarea diez')) {
+        await g.promise;
+        return { text: 'visto diez' };
+      }
+      return { text: 'ok' };
+    });
+    try {
+      for (let i = 0; i < 9; i++) {
+        t.core.repo.createMessage({ sessionId: t.parent.id, role: 'user', content: `aviso ${i}`, origin: 'child_report' });
+        t.core.repo.createMessage({ sessionId: t.parent.id, role: 'assistant', content: 'visto', accountId: 'ag' });
+      }
+      const parentCalls = () => t.mock.calls.filter((c) => c.agent.id === 'ag');
+
+      // El décimo turno de aviso queda corriendo.
+      const ten = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'Tarea diez', permissionMode: 'plan' });
+      await vi.waitFor(() => expect(t.status(ten.id)).toBe('terminada'));
+      await vi.waitFor(() => expect(parentCalls()).toHaveLength(1));
+
+      // Otra hija termina mientras tanto: su aviso se pausa, pero no antes de la respuesta en curso.
+      const eleven = t.children.open({ parentSessionId: t.parent.id, account: 'Claude', task: 'Tarea once', permissionMode: 'plan' });
+      await vi.waitFor(() => expect(t.status(eleven.id)).toBe('terminada'));
+      expect(t.reports().some((r) => r.content.includes('Tarea once'))).toBe(false);
+
+      g.open();
+      await vi.waitFor(() => expect(t.reports().some((r) => r.content.includes('Tarea once'))).toBe(true));
+      await t.idle(t.parent.id);
+      expect(parentCalls()).toHaveLength(1);
+
+      const messages = t.core.repo.listMessages(t.parent.id);
+      const reply = messages.findIndex((m) => m.role === 'assistant' && m.content === 'visto diez');
+      const report = messages.findIndex((m) => m.origin === 'child_report' && m.content.includes('Tarea once'));
+      expect(reply).toBeGreaterThan(-1);
+      expect(report).toBeGreaterThan(reply);
+      expect(messages.filter((m) => m.role === 'system' && m.content === PAUSED)).toHaveLength(1);
+
+      // Cuando el usuario escribe, el aviso pausado llega al modelo.
+      await t.core.sessions.send(t.parent.id, { message: 'sigo' });
+      expect(parentCalls()).toHaveLength(2);
+      expect(parentCalls()[1].prompt).toContain('Tarea once');
+    } finally {
+      await t.core.close();
+    }
+  });
 });

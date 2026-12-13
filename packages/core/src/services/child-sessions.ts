@@ -116,6 +116,11 @@ export class ChildSessionService {
   private readonly pendingReports = new Map<string, string[]>();
   /** Principales con un turno de aviso ya encolado (los avisos nuevos se suman a ese). */
   private readonly reportQueued = new Set<string>();
+  /**
+   * Avisos pausados que llegaron con la principal respondiendo: se guardan al terminar ese turno, después de su
+   * respuesta, porque el contexto da por visto todo lo anterior a la última respuesta de la cuenta.
+   */
+  private readonly heldReports = new Map<string, string[]>();
 
   constructor(
     private readonly repo: LegionRepository,
@@ -306,6 +311,7 @@ export class ChildSessionService {
   }
 
   private onTurnEnd(event: TurnEndEvent): void {
+    this.flushHeldReports(event.sessionId);
     const child = this.repo.getSession(event.sessionId);
     // Solo avisa la tarea delegada (o el turno que saca a la hija de `esperando`); los turnos manuales posteriores no.
     if (!child?.parentSessionId || (child.childStatus !== 'corriendo' && child.childStatus !== 'esperando')) {
@@ -361,7 +367,13 @@ export class ChildSessionService {
 
     // Sin nadie que escriba, los avisos no encadenan turnos para siempre: se guardan y la principal espera al usuario.
     if (!this.reportQueued.has(parentId) && this.reportTurnsInARow(parentId) >= MAX_REPORT_TURNS_IN_A_ROW) {
-      this.pauseReports(parentId, report);
+      if (this.sessions.isQueuedOrRunning(parentId)) {
+        const held = this.heldReports.get(parentId) ?? [];
+        held.push(report);
+        this.heldReports.set(parentId, held);
+      } else {
+        this.pauseReports(parentId, report);
+      }
       return;
     }
 
@@ -403,6 +415,15 @@ export class ChildSessionService {
       else if (!m.origin) break;
     }
     return count;
+  }
+
+  /** Guarda los avisos pausados que esperaban el fin del turno de la principal. */
+  private flushHeldReports(parentId: string): void {
+    const held = this.heldReports.get(parentId);
+    if (!held) return;
+    this.heldReports.delete(parentId);
+    if (!this.repo.getSession(parentId)) return;
+    for (const report of held) this.pauseReports(parentId, report);
   }
 
   /** Guarda el aviso sin turno y, una sola vez hasta que el usuario escriba, avisa que los avisos están pausados. */
