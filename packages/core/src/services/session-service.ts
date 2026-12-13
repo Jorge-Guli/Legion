@@ -295,13 +295,18 @@ export class SessionService extends EventEmitter {
     return deleted;
   }
 
-  /** Turno que lanza Legion (no el usuario): queda marcado con su origen y puede llevar contexto extra. */
+  /**
+   * Turno que lanza Legion (no el usuario): queda marcado con su origen y puede llevar contexto extra.
+   * El texto puede ser una función: se evalúa cuando el turno sale de la cola (p. ej. para juntar avisos).
+   */
   enqueueInternal(
     sessionId: string,
-    text: string,
+    text: string | (() => string),
     opts: { origin: MessageOrigin; extraContext?: string }
   ): Promise<{ userMessage: Message; replyMessage: Message }> {
-    return this.enqueue(sessionId, () => this.runTurn(sessionId, text, undefined, opts));
+    return this.enqueue(sessionId, () =>
+      this.runTurn(sessionId, typeof text === 'function' ? text() : text, undefined, opts)
+    );
   }
 
   /** Hay un turno en curso o esperando en la cola de la sesión. */
@@ -348,19 +353,12 @@ export class SessionService extends EventEmitter {
     const model = session.model || account.model;
 
     const cliSessionId = this.repo.getCliSessionId(session.id, account.id);
-    const accounts = new Map(this.repo.listAgents().map((a) => [a.id, a]));
     // El contexto se arma ANTES de registrar el mensaje actual para no duplicarlo.
     const context = buildSessionContext({
       messages: this.repo.listMessages(session.id),
       accountId: account.id,
       hasSession: Boolean(cliSessionId),
-      labelOf: (m) => {
-        if (m.origin === 'child_report') return 'Legion';
-        if (m.origin === 'parent_task') return 'tarea delegada';
-        if (m.role === 'user') return 'usuario';
-        const name = m.accountId ? (accounts.get(m.accountId)?.name ?? m.accountId) : 'asistente';
-        return m.model ? `${name} · ${m.model}` : name;
-      },
+      labelOf: messageLabeler(this.repo.listAgents()),
     });
 
     const userMessage = this.repo.createMessage({
@@ -625,6 +623,18 @@ export class SessionService extends EventEmitter {
     // Un error o límite siempre se refleja; `ready` solo cuando ninguna otra sesión usa la cuenta.
     if (status !== 'ready' || remaining === 0) this.setAgentStatus(accountId, status, lastError);
   }
+}
+
+/** Etiqueta de cada mensaje en el contexto que recibe otra cuenta (usuario, cuenta · modelo, Legion...). */
+export function messageLabeler(accounts: AgentProfile[]): (m: Message) => string {
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  return (m) => {
+    if (m.origin === 'child_report') return 'Legion';
+    if (m.origin === 'parent_task') return 'tarea delegada';
+    if (m.role === 'user') return 'usuario';
+    const name = m.accountId ? (byId.get(m.accountId)?.name ?? m.accountId) : 'asistente';
+    return m.model ? `${name} · ${m.model}` : name;
+  };
 }
 
 /**
