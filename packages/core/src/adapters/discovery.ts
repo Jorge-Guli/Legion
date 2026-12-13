@@ -52,8 +52,12 @@ export function resolveExecutable(provider: CliProvider): string | null {
   }
 
   if (provider === 'codex') {
-    // npm instala codex.cmd (wrapper de node); con shell:true lo maneja spawnInteractive/spawnCommand.
-    return findInPath(process.platform === 'win32' ? ['codex.cmd', 'codex.exe', 'codex'] : ['codex']);
+    if (process.platform !== 'win32') return findInPath(['codex']);
+    // npm instala codex.cmd (wrapper de node) y el codex.exe nativo dentro de node_modules. Se prefiere el
+    // nativo: con el .cmd hace falta shell:true y cmd.exe rompe las comillas y llaves de `-c` (MCP de Legion).
+    const found = findInPath(['codex.cmd', 'codex.exe', 'codex']);
+    if (found && /\.(cmd|ps1)$|[\\/]codex$/i.test(found)) return codexNativeExe(dirname(found)) ?? found;
+    return found;
   }
 
   // opencode: on Windows, npm installs opencode.ps1/opencode.cmd wrapper + native opencode.exe inside node_modules
@@ -73,6 +77,18 @@ export function resolveExecutable(provider: CliProvider): string | null {
   }
 
   return findInPath(['opencode']);
+}
+
+/** codex.exe nativo que instala npm junto al wrapper (paquete opcional por plataforma de @openai/codex). */
+function codexNativeExe(binDir: string): string | null {
+  const [pkg, triple] = process.arch === 'arm64' ? ['codex-win32-arm64', 'aarch64-pc-windows-msvc'] : ['codex-win32-x64', 'x86_64-pc-windows-msvc'];
+  const codexDir = join(binDir, 'node_modules', '@openai', 'codex');
+  const candidates = [
+    join(codexDir, 'node_modules', '@openai', pkg, 'vendor', triple, 'bin', 'codex.exe'),
+    join(binDir, 'node_modules', '@openai', pkg, 'vendor', triple, 'bin', 'codex.exe'),
+    join(codexDir, 'vendor', triple, 'codex', 'codex.exe'),
+  ];
+  return candidates.find((p) => existsSync(p)) ?? null;
 }
 
 function getVersion(executablePath: string): string | null {

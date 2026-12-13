@@ -40,6 +40,14 @@ export interface LivePermissionDecision {
   message?: string;
 }
 
+/**
+ * Herramienta del servidor MCP de Legion: `legion_*` (nombre propio) o `mcp__legion__*` (nombre con el
+ * servidor). Cada adapter la aplica solo al campo de su CLI que identifica el servidor sin dudas.
+ */
+export function isLegionTool(name: string): boolean {
+  return /^legion_/.test(name) || /^mcp__legion__/.test(name);
+}
+
 export interface RunResult {
   text: string;
   externalSessionId: string | null;

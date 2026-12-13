@@ -4,6 +4,7 @@ import { resolveExecutable, spawnInteractive, type InteractiveProcess } from './
 import {
   detectRateLimit,
   extractJsonRecords,
+  isLegionTool,
   isRateLimitText,
   type AgentAdapter,
   type CommandCatalog,
@@ -37,6 +38,32 @@ export function parseCodexModel(spec: string | null | undefined): { model?: stri
     return { modelProvider: trimmed.slice(0, slash), model: trimmed.slice(slash + 1) };
   }
   return { model: trimmed };
+}
+
+/** `-c` de Codex para el MCP de Legion del turno (forma verificada con Codex 0.160). */
+function codexMcpArgs(mcp: RunRequest['mcp']): string[] {
+  if (!mcp) return [];
+  const key = `mcp_servers.${mcp.name}`;
+  return ['-c', `${key}.url=${JSON.stringify(mcp.url)}`, '-c', `${key}.http_headers={Authorization=${JSON.stringify(`Bearer ${mcp.token}`)}}`];
+}
+
+/** Args de `codex app-server`. Las comillas y llaves de `-c` exigen lanzar el codex.exe nativo, sin shell. */
+export function buildAppServerArgs(req: RunRequest): string[] {
+  return ['app-server', ...codexMcpArgs(req.mcp)];
+}
+
+/** Wrapper de npm (.cmd/.bat): corre con shell y cmd.exe rompe las comillas y llaves de `-c`. */
+function isShellScript(command: string): boolean {
+  return /\.(cmd|bat|ps1)$/i.test(command);
+}
+
+/** Nombre de la herramienta MCP en un pedido de aprobación de Codex (`mcpServer/elicitation/request`). */
+function mcpToolOf(params: Record<string, unknown>, running: Map<string, { server: string; tool: string }>): string | null {
+  const fromMessage = typeof params.message === 'string' ? /run tool "([^"]+)"/.exec(params.message)?.[1] : undefined;
+  if (fromMessage) return fromMessage;
+  const server = String(params.serverName ?? '');
+  const tools = new Set([...running.values()].filter((c) => c.server === server).map((c) => c.tool));
+  return tools.size === 1 ? [...tools][0] : null;
 }
 
 export class CodexAdapter implements AgentAdapter {
@@ -122,6 +149,7 @@ export class CodexAdapter implements AgentAdapter {
   ): Promise<RunResult> {
     const pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>();
     const fileChanges = new Map<string, string[]>();
+    const mcpCalls = new Map<string, { server: string; tool: string }>();
     let nextId = 1;
     let proc: InteractiveProcess | null = null;
     let exited = false;
@@ -192,7 +220,22 @@ export class CodexAdapter implements AgentAdapter {
         });
         return { answers };
       }
-      if (method === 'mcpServer/elicitation/request') return { action: 'decline' };
+      if (method === 'mcpServer/elicitation/request') {
+        const meta = (params._meta ?? {}) as Record<string, unknown>;
+        // Otros pedidos de servidores MCP (formularios): Legion no los muestra.
+        if (meta.codex_approval_kind !== 'mcp_tool_call') return { action: 'decline' };
+        const server = String(params.serverName ?? '');
+        const tool = mcpToolOf(params, mcpCalls);
+        // El usuario pidió usar Legion en el chat: sus herramientas no piden permiso.
+        if (autoApprove || (server === 'legion' && tool && isLegionTool(tool))) return { action: 'accept', content: {} };
+        const message = typeof params.message === 'string' ? params.message.trim() : '';
+        const decision = await ask({
+          kind: 'tool',
+          toolName: tool ? `mcp__${server}__${tool}` : `mcp__${server}`,
+          details: [`MCP ${server}${tool ? ` (${tool})` : ''}${message ? ` — ${short(message)}` : ''}`],
+        });
+        return decision.approve ? { action: 'accept', content: {} } : { action: 'decline' };
+      }
       throw new Error(`Legion no soporta ${method}`);
     };
 
@@ -225,6 +268,10 @@ export class CodexAdapter implements AgentAdapter {
       if (method === 'item/agentMessage/delta' && typeof params.delta === 'string') deltas += params.delta;
       else if (method === 'item/started' || method === 'item/completed') {
         const item = (params.item ?? {}) as Record<string, unknown>;
+        if (item.type === 'mcpToolCall') {
+          if (method === 'item/started') mcpCalls.set(String(item.id ?? ''), { server: String(item.server ?? ''), tool: String(item.tool ?? '') });
+          else mcpCalls.delete(String(item.id ?? ''));
+        }
         if (item.type === 'fileChange' && Array.isArray(item.changes)) {
           fileChanges.set(
             String(item.id ?? ''),
@@ -250,7 +297,10 @@ export class CodexAdapter implements AgentAdapter {
 
     let stderrOut = '';
     try {
-      proc = spawnInteractive(this.command(), ['app-server'], { cwd: req.cwd, env: this.env(req), signal: req.signal }, onLine);
+      const command = this.command();
+      // Sin el codex.exe nativo (solo el wrapper de npm) la sesión sigue sin el MCP de Legion.
+      const args = buildAppServerArgs(isShellScript(command) ? { ...req, mcp: undefined } : req);
+      proc = spawnInteractive(command, args, { cwd: req.cwd, env: this.env(req), signal: req.signal }, onLine);
       const done = proc.done.then(
         (out) => {
           exited = true;

@@ -1,5 +1,5 @@
 import { executeCliAdapter, extractDeniedActions, extractDeniedDetails, extractSessionIdFromRecords, resolveResponseText } from './cli-base.js';
-import { runAcpTurn } from './acp-client.js';
+import { acpMcpServers, runAcpTurn } from './acp-client.js';
 import { resolveExecutable } from './discovery.js';
 import { detectRateLimit, type CommandCatalog, extractJsonRecords, type AgentAdapter, type CommandSpec, type RunRequest, type RunResult } from './types.js';
 
@@ -103,6 +103,7 @@ export class AntigravityAdapter implements AgentAdapter {
       modeId: req.permissionMode === 'plan' ? 'plan' : 'auto',
       modelId: req.agent.model || null,
       extraDirs: req.extraDirs,
+      mcpServers: acpMcpServers(req.mcp),
       autoApprove: req.permissionMode === 'bypass',
       onPermissionRequest: req.onPermissionRequest,
     });

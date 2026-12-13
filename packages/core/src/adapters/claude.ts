@@ -64,9 +64,17 @@ export class ClaudeAdapter implements AgentAdapter {
     if (req.permissionMode) {
       args.push('--permission-mode', req.permissionMode === 'bypass' ? 'bypassPermissions' : req.permissionMode);
     }
-    if (req.grant?.length) {
-      // Aprobado por el usuario desde Legion: solo esas herramientas, solo este turno.
-      args.push('--allowedTools', req.grant.join(','));
+    // Aprobado por el usuario desde Legion: solo esas herramientas, solo este turno.
+    const allowed = [...(req.grant ?? [])];
+    if (req.mcp) {
+      // MCP de Legion solo para este turno, sumado a los del usuario (sin --strict-mcp-config).
+      const server = { type: 'http', url: req.mcp.url, headers: { Authorization: `Bearer ${req.mcp.token}` } };
+      args.push('--mcp-config', JSON.stringify({ mcpServers: { [req.mcp.name]: server } }));
+      // El usuario pidió usar Legion en el chat: sus herramientas no piden permiso.
+      allowed.push(`mcp__${req.mcp.name}`);
+    }
+    if (allowed.length) {
+      args.push('--allowedTools', allowed.join(','));
     }
     for (const dir of req.extraDirs ?? []) {
       args.push('--add-dir', dir);

@@ -1,7 +1,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { spawnInteractive, type InteractiveProcess } from './discovery.js';
-import { detectRateLimit, type LivePermissionDecision, type LivePermissionRequest, type RunResult } from './types.js';
+import {
+  detectRateLimit,
+  isLegionTool,
+  type LivePermissionDecision,
+  type LivePermissionRequest,
+  type RunRequest,
+  type RunResult,
+} from './types.js';
 
 /**
  * Cliente ACP (Agent Client Protocol, JSON-RPC por stdio) compartido por los CLIs que lo implementan
@@ -23,9 +30,24 @@ export interface AcpTurnOptions {
   /** Modelo del CLI para el turno (`session/set_model`); se ignora si el CLI no lo acepta. */
   modelId?: string | null;
   extraDirs?: string[];
+  /** Servidores MCP de la sesión: van en `session/new`, `session/load` y `session/resume`. */
+  mcpServers?: AcpMcpServer[];
   /** "Sin preguntar": Legion aprueba solo cada pedido, sin mostrarlo. */
   autoApprove?: boolean;
   onPermissionRequest?: (request: LivePermissionRequest) => Promise<LivePermissionDecision>;
+}
+
+export interface AcpMcpServer {
+  type: 'http';
+  name: string;
+  url: string;
+  headers: Array<{ name: string; value: string }>;
+}
+
+/** `RunRequest.mcp` → servidor MCP por HTTP en la forma de ACP (verificada con agy y Qwen). */
+export function acpMcpServers(mcp: RunRequest['mcp']): AcpMcpServer[] | undefined {
+  if (!mcp) return undefined;
+  return [{ type: 'http', name: mcp.name, url: mcp.url, headers: [{ name: 'Authorization', value: `Bearer ${mcp.token}` }] }];
 }
 
 interface JsonRpcMessage {
@@ -149,7 +171,7 @@ export async function runAcpTurn(opts: AcpTurnOptions): Promise<RunResult> {
     });
     const caps = (init.agentCapabilities ?? {}) as Record<string, unknown>;
     const sessionCaps = (caps.sessionCapabilities ?? caps.session_capabilities ?? {}) as Record<string, unknown>;
-    const base: Record<string, unknown> = { cwd: opts.cwd, mcpServers: [] };
+    const base: Record<string, unknown> = { cwd: opts.cwd, mcpServers: opts.mcpServers ?? [] };
     if (opts.extraDirs?.length && sessionCaps.additionalDirectories) base.additionalDirectories = opts.extraDirs;
 
     let sessionId = '';
@@ -238,21 +260,42 @@ async function answerPermission(
   const selected = (o: PermissionOption | undefined) =>
     o ? { outcome: { outcome: 'selected' as const, optionId: o.optionId } } : { outcome: { outcome: 'cancelled' as const } };
 
-  if (opts.autoApprove) return selected(allow);
+  const call = (params.toolCall ?? {}) as Record<string, unknown>;
+  // El usuario pidió usar Legion en el chat: sus herramientas no piden permiso.
+  if (opts.autoApprove || legionToolName(call)) return selected(allow);
   if (!opts.onPermissionRequest) return selected(reject);
 
-  const call = (params.toolCall ?? {}) as Record<string, unknown>;
   const known = toolCalls.get(String(call.toolCallId ?? '')) ?? {};
   const merged = { ...known, ...stripEmpty(call) };
   const decision = await opts.onPermissionRequest(toLivePermission(merged));
   return selected(decision.approve ? allow : reject);
 }
 
+/**
+ * Herramienta del MCP de Legion en un pedido de permiso ACP, solo si el payload la identifica sin dudas
+ * (sondeo 2026-12-13); si no, null y se pregunta como cualquier permiso.
+ * - agy: `name: 'call_mcp_tool'` con `rawInput.ServerName` y `rawInput.ToolName`.
+ * - Qwen: `_meta.toolName` = `mcp__<servidor>__<herramienta>`.
+ */
+export function legionToolName(toolCall: Record<string, unknown>): string | null {
+  const meta = (toolCall._meta ?? {}) as Record<string, unknown>;
+  if (typeof meta.toolName === 'string' && meta.toolName.startsWith('mcp__legion__') && isLegionTool(meta.toolName)) {
+    return meta.toolName;
+  }
+  const input = (toolCall.rawInput ?? {}) as Record<string, unknown>;
+  if (toolCall.name === 'call_mcp_tool' && input.ServerName === 'legion' && typeof input.ToolName === 'string' && isLegionTool(input.ToolName)) {
+    return input.ToolName;
+  }
+  return null;
+}
+
 /** Pedido de ACP → pedido genérico de Legion: qué herramienta y sobre qué (comando, archivo). */
 export function toLivePermission(toolCall: Record<string, unknown>): LivePermissionRequest {
   const kind = typeof toolCall.kind === 'string' ? toolCall.kind : '';
   const title = typeof toolCall.title === 'string' && toolCall.title.trim() ? toolCall.title.trim() : '';
-  const name = typeof toolCall.name === 'string' ? toolCall.name : '';
+  const meta = (toolCall._meta ?? {}) as Record<string, unknown>;
+  // Qwen trae el nombre de la herramienta solo en _meta.toolName (p. ej. mcp__github__create_issue).
+  const name = typeof toolCall.name === 'string' ? toolCall.name : typeof meta.toolName === 'string' ? meta.toolName : '';
   const toolName = name || kind || title || 'herramienta';
   const input = (toolCall.rawInput ?? toolCall.args ?? {}) as Record<string, unknown>;
   let target: string | undefined;

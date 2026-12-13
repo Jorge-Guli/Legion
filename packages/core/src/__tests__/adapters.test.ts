@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import type { AgentProfile } from '@legion/shared';
 import { AntigravityAdapter } from '../adapters/antigravity.js';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { runAcpTurn, toLivePermission } from '../adapters/acp-client.js';
-import { CodexAdapter, codexPolicy, parseCodexModel } from '../adapters/codex.js';
+import { buildAppServerArgs, CodexAdapter, codexPolicy, parseCodexModel } from '../adapters/codex.js';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ClaudeAdapter, toLiveRequest } from '../adapters/claude.js';
-import { parseAgyModelsOutput, parseOpenCodeModelsOutput } from '../adapters/discovery.js';
+import { parseAgyModelsOutput, parseOpenCodeModelsOutput, resolveExecutable } from '../adapters/discovery.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { QWEN_SETTINGS, QwenAdapter, qwenMode } from '../adapters/qwen.js';
-import { isRateLimitText } from '../adapters/types.js';
+import { isLegionTool, isRateLimitText } from '../adapters/types.js';
 
 describe('Adapters', () => {
   it('runs Qwen Code with the endpoint only in env and its own QWEN_HOME', () => {
@@ -705,4 +706,203 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     expect(parseCodexModel('default')).toEqual({});
     expect(codexPolicy('auto')).toEqual({ sandbox: 'workspace-write', approvalPolicy: 'on-request' });
   });
+});
+
+describe('MCP de Legion en cada CLI', () => {
+  const MCP = { name: 'legion' as const, url: 'http://127.0.0.1:4780/mcp', token: 't' };
+  const agent = (provider: 'claude' | 'codex' | 'antigravity' | 'qwen', extra: { baseUrl?: string } = {}): AgentProfile => ({
+    id: `${provider}-1`, name: provider, provider, model: '', configDir: null, baseUrl: null, hasApiKey: false,
+    endpointPreset: null, status: 'ready' as const, lastError: null, favorite: false, createdAt: '', updatedAt: '', ...extra,
+  });
+
+  it('isLegionTool reconoce solo las herramientas del servidor legion', () => {
+    expect(isLegionTool('legion_listar_cuentas')).toBe(true);
+    expect(isLegionTool('mcp__legion__legion_abrir_sesion_hija')).toBe(true);
+    expect(isLegionTool('Bash')).toBe(false);
+    expect(isLegionTool('mcp__legionx__legion_listar_cuentas')).toBe(false);
+    expect(isLegionTool('mcp__github__legion_listar_cuentas')).toBe(false);
+  });
+
+  it('Claude agrega --mcp-config con headers y permite mcp__legion', () => {
+    const adapter = new ClaudeAdapter('C:/fake/claude.exe');
+    const base = { agent: agent('claude'), prompt: 'x', cwd: 'C:/repo', permissionMode: 'auto' as const };
+    const args = adapter.buildCommand({ ...base, mcp: MCP, grant: ['Bash'] }).args;
+    const i = args.indexOf('--mcp-config');
+    expect(i).toBeGreaterThan(-1);
+    expect(JSON.parse(args[i + 1])).toEqual({
+      mcpServers: { legion: { type: 'http', url: MCP.url, headers: { Authorization: 'Bearer t' } } },
+    });
+    const allowed = args[args.indexOf('--allowedTools') + 1].split(',');
+    expect(allowed).toEqual(expect.arrayContaining(['Bash', 'mcp__legion']));
+    expect(args).not.toContain('--strict-mcp-config');
+
+    const onlyMcp = adapter.buildCommand({ ...base, mcp: MCP }).args;
+    expect(onlyMcp[onlyMcp.indexOf('--allowedTools') + 1]).toBe('mcp__legion');
+
+    const without = adapter.buildCommand(base).args;
+    expect(without).not.toContain('--mcp-config');
+    expect(without).not.toContain('--allowedTools');
+    expect(without).not.toContain('--strict-mcp-config');
+  });
+
+  it('Codex app-server recibe mcp_servers por -c', () => {
+    const args = buildAppServerArgs({ agent: agent('codex'), prompt: 'x', cwd: 'C:/repo', mcp: MCP });
+    expect(args[0]).toBe('app-server');
+    expect(args).toEqual(
+      expect.arrayContaining(['-c', `mcp_servers.legion.url="${MCP.url}"`, '-c', 'mcp_servers.legion.http_headers={Authorization="Bearer t"}'])
+    );
+    expect(buildAppServerArgs({ agent: agent('codex'), prompt: 'x', cwd: 'C:/repo' })).toEqual(['app-server']);
+  });
+
+  it.runIf(process.platform === 'win32')('resolveExecutable(codex) prefiere el codex.exe nativo al wrapper .cmd', () => {
+    const bin = mkdtempSync(join(tmpdir(), 'legion-npm-'));
+    writeFileSync(join(bin, 'codex.cmd'), '@echo off\r\n');
+    const triple = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
+    const pkg = process.arch === 'arm64' ? 'codex-win32-arm64' : 'codex-win32-x64';
+    const nativeDir = join(bin, 'node_modules', '@openai', 'codex', 'node_modules', '@openai', pkg, 'vendor', triple, 'bin');
+    mkdirSync(nativeDir, { recursive: true });
+    writeFileSync(join(nativeDir, 'codex.exe'), '');
+    const oldPath = process.env.PATH;
+    try {
+      process.env.PATH = `${bin};${oldPath}`;
+      expect(resolveExecutable('codex')?.toLowerCase()).toBe(join(nativeDir, 'codex.exe').toLowerCase());
+    } finally {
+      process.env.PATH = oldPath;
+    }
+  });
+
+  // Agente ACP falso: guarda los params de session/new|load|resume y pide permiso con los payloads reales
+  // (sondeo 2026-12-13): agy `call_mcp_tool` + rawInput.ServerName/ToolName, Qwen `_meta.toolName`, y un Bash.
+  const FAKE_ACP_MCP = `
+import { createInterface } from 'node:readline';
+const NL = String.fromCharCode(10);
+const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + NL);
+const waiting = new Map();
+let next = 1000;
+const ask = (method, params) => new Promise((resolve) => { const id = next++; waiting.set(id, resolve); out({ id, method, params }); });
+const caps = process.argv.includes('load') ? { loadSession: true } : { loadSession: true, sessionCapabilities: { resume: {} } };
+const seen = {};
+const OPTS = [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }];
+const CALLS = [
+  { toolCallId: 'a1', name: 'call_mcp_tool', kind: 'execute', title: 'MCP Tool legion_listar_cuentas', status: 'pending',
+    args: { Arguments: {}, ServerName: 'legion', ToolName: 'legion_listar_cuentas' }, rawInput: { Arguments: {}, ServerName: 'legion', ToolName: 'legion_listar_cuentas' } },
+  { toolCallId: 'q1', status: 'pending', title: '{}', content: [], locations: [], kind: 'other', rawInput: {}, _meta: { toolName: 'mcp__legion__legion_estado_hijas' } },
+  { toolCallId: 'a2', name: 'call_mcp_tool', kind: 'execute', title: 'MCP Tool legion_listar_cuentas', status: 'pending',
+    rawInput: { Arguments: {}, ServerName: 'otro', ToolName: 'legion_listar_cuentas' } },
+  { toolCallId: 'b1', name: 'run_command', kind: 'execute', title: 'Bash', status: 'pending', rawInput: { CommandLine: 'npm test' } },
+];
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line);
+  if (m.method === undefined) { waiting.get(m.id)?.(m.result ?? { error: m.error }); return; }
+  const p = m.params ?? {};
+  const reply = (result) => out({ id: m.id, result });
+  switch (m.method) {
+    case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: caps });
+    case 'session/new': seen.new = p.mcpServers; return reply({ sessionId: 's-nueva' });
+    case 'session/load': seen.load = p.mcpServers; return reply({});
+    case 'session/resume': seen.resume = p.mcpServers; return reply({});
+    case 'session/set_mode': return reply({});
+    case 'session/prompt': {
+      const picks = [];
+      for (const toolCall of CALLS) {
+        const r = await ask('session/request_permission', { sessionId: p.sessionId, toolCall, options: OPTS });
+        picks.push(toolCall.toolCallId + '=' + (r.outcome?.optionId ?? 'cancelled'));
+      }
+      out({ method: 'session/update', params: { sessionId: p.sessionId, update: { sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: JSON.stringify({ seen, picks }) } } } });
+      return reply({ stopReason: 'end_turn' });
+    }
+    default: out({ id: m.id, error: { code: -32601, message: 'no' } });
+  }
+});
+`;
+
+  it('ACP manda mcpServers en session/new y en session/load', async () => {
+    const cli = writeFakeCli(FAKE_ACP_MCP, 'agy');
+    const servers = [{ type: 'http' as const, name: 'legion', url: MCP.url, headers: [{ name: 'Authorization', value: 'Bearer t' }] }];
+    const fresh = await runAcpTurn({ command: cli, args: ['acp'], cwd: tmpdir(), prompt: 'x', mcpServers: servers, autoApprove: true });
+    expect(JSON.parse(fresh.text).seen).toEqual({ new: servers });
+    const loaded = await runAcpTurn({ command: cli, args: ['load'], cwd: tmpdir(), prompt: 'x', sessionId: 's-7', mcpServers: servers, autoApprove: true });
+    expect(JSON.parse(loaded.text).seen).toEqual({ load: servers });
+    const resumed = await runAcpTurn({ command: cli, args: ['acp'], cwd: tmpdir(), prompt: 'x', sessionId: 's-7', mcpServers: servers, autoApprove: true });
+    expect(JSON.parse(resumed.text).seen).toEqual({ resume: servers });
+    const none = await runAcpTurn({ command: cli, args: ['acp'], cwd: tmpdir(), prompt: 'x', autoApprove: true });
+    expect(JSON.parse(none.text).seen).toEqual({ new: [] });
+
+    // Antigravity y Qwen traducen RunRequest.mcp a esa forma.
+    const agy = await new AntigravityAdapter(cli).run({
+      agent: agent('antigravity'), prompt: 'x', cwd: tmpdir(), permissionMode: 'bypass', mcp: MCP, onPermissionRequest: async () => ({ approve: true }),
+    });
+    expect(JSON.parse(agy.text).seen).toEqual({ new: servers });
+    const qwen = await new QwenAdapter({ cliPath: join(dirname(cli), 'fake.mjs') }).run({
+      agent: agent('qwen', { baseUrl: 'http://127.0.0.1:4780/v1/accounts/q' }), prompt: 'x', cwd: tmpdir(), permissionMode: 'bypass', mcp: MCP,
+      onPermissionRequest: async () => ({ approve: true }),
+    });
+    expect(JSON.parse(qwen.text).seen).toEqual({ new: servers });
+  }, 30_000);
+
+  it('ACP aprueba sola una herramienta de Legion y pregunta las demás', async () => {
+    const asked: string[] = [];
+    const res = await new AntigravityAdapter(writeFakeCli(FAKE_ACP_MCP, 'agy')).run({
+      agent: agent('antigravity'), prompt: 'x', cwd: tmpdir(), permissionMode: 'auto', mcp: MCP,
+      onPermissionRequest: async (r) => {
+        asked.push(r.toolName);
+        return { approve: false };
+      },
+    });
+    expect(res.errorMessage).toBeNull();
+    // a2 dice ToolName legion_* pero de otro servidor: no se puede identificar sin dudas, se pregunta.
+    expect(JSON.parse(res.text).picks).toEqual(['a1=allow', 'q1=allow', 'a2=deny', 'b1=deny']);
+    expect(asked).toEqual(['call_mcp_tool', 'run_command']);
+  }, 20_000);
+
+  // app-server falso: una herramienta MCP de legion y otra de otro servidor piden aprobación por elicitation
+  // (forma real de Codex 0.160, sondeo 2026-12-13).
+  const FAKE_CODEX_MCP = `
+import { createInterface } from 'node:readline';
+const NL = String.fromCharCode(10);
+const out = (o) => process.stdout.write(JSON.stringify(o) + NL);
+const waiting = new Map();
+let next = 0;
+const ask = (method, params) => new Promise((resolve) => { const id = next++; waiting.set(id, resolve); out({ id, method, params }); });
+const elicit = (server, tool) => ({ threadId: 'th', turnId: 'turn-1', serverName: server, mode: 'form',
+  _meta: { codex_approval_kind: 'mcp_tool_call', persist: ['session', 'always'], tool_description: 'd', tool_params: {}, tool_params_display: [] },
+  message: 'Allow the ' + server + ' MCP server to run tool "' + tool + '"?', requestedSchema: { type: 'object', properties: {} } });
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line);
+  if (m.method === undefined) { waiting.get(m.id)?.(m.result ?? { error: m.error }); return; }
+  const p = m.params ?? {};
+  const reply = (result) => out({ id: m.id, result });
+  if (m.method === 'initialize') return reply({ userAgent: 'fake' });
+  if (m.method === 'initialized') return;
+  if (m.method === 'thread/start') return reply({ thread: { id: 'th' } });
+  if (m.method === 'turn/start') {
+    reply({ turn: { id: 'turn-1', status: 'inProgress' } });
+    const res = [];
+    for (const [server, tool] of [['legion', 'legion_listar_cuentas'], ['github', 'create_issue'], ['otro', 'legion_listar_cuentas']]) {
+      out({ method: 'item/started', params: { item: { type: 'mcpToolCall', id: 'call_' + tool + server, server, tool, status: 'inProgress', arguments: {} } } });
+      const r = await ask('mcpServer/elicitation/request', elicit(server, tool));
+      res.push(server + '=' + r.action);
+    }
+    const text = res.join(' ');
+    out({ method: 'turn/completed', params: { threadId: 'th', turn: { id: 'turn-1', status: 'completed', items: [{ type: 'agentMessage', text }] } } });
+    return;
+  }
+  out({ id: m.id, error: { code: -32601, message: 'no' } });
+});
+`;
+
+  it('Codex aprueba solo las herramientas de Legion y pregunta las demás MCP', async () => {
+    const asked: string[] = [];
+    const res = await new CodexAdapter(writeFakeCli(FAKE_CODEX_MCP, 'codex')).run({
+      agent: agent('codex'), prompt: 'x', cwd: tmpdir(), permissionMode: 'auto', mcp: MCP,
+      onPermissionRequest: async (r) => {
+        asked.push(r.toolName);
+        return { approve: r.toolName === 'mcp__github__create_issue' };
+      },
+    });
+    expect(res.errorMessage).toBeNull();
+    expect(res.text).toBe('legion=accept github=accept otro=decline');
+    expect(asked).toEqual(['mcp__github__create_issue', 'mcp__otro__legion_listar_cuentas']);
+  }, 20_000);
 });

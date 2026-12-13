@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { PermissionMode } from '@legion/shared';
-import { runAcpTurn } from './acp-client.js';
+import { acpMcpServers, runAcpTurn } from './acp-client.js';
 import { resolveQwenCli } from './discovery.js';
 import type { AgentAdapter, CommandCatalog, CommandSpec, RunRequest, RunResult } from './types.js';
 
@@ -97,6 +97,7 @@ export class QwenAdapter implements AgentAdapter {
       sessionId: req.externalSessionId,
       modeId: qwenMode(req.permissionMode),
       extraDirs: req.extraDirs?.map((dir) => resolve(dir)),
+      mcpServers: acpMcpServers(req.mcp),
       autoApprove: req.permissionMode === 'bypass',
       onPermissionRequest: req.onPermissionRequest,
     });
