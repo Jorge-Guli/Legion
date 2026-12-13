@@ -350,18 +350,10 @@ export function SessionChat({ onOpenFreeModels }: { onOpenFreeModels?: () => voi
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {!isChats && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-zinc-700 px-2.5 py-0.5 text-[11px] text-zinc-300">
-            {workspace.mode === 'git' ? (
-              <>
-                <GitBranch className="h-3 w-3" /> {workspace.defaultBranch}
-              </>
-            ) : (
-              <>
-                <Folder className="h-3 w-3" /> Carpeta
-              </>
-            )}
-          </span>
+          {!isChats && workspace.mode === 'git' && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-zinc-700 px-2.5 py-0.5 text-[11px] text-zinc-300">
+              <GitBranch className="h-3 w-3" /> {workspace.defaultBranch}
+            </span>
           )}
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] ${

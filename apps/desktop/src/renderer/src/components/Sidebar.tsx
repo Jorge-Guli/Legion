@@ -3,7 +3,6 @@ import {
   ChevronDown,
   ChevronRight,
   FolderPlus,
-  Folder,
   GitBranch,
   Loader2,
   MessageSquarePlus,
@@ -265,15 +264,10 @@ export function Sidebar() {
                           <Loader2 aria-label="Trabajando" className="h-3 w-3 shrink-0 animate-spin text-indigo-300" />
                         )}
                       </button>
-                      {ws.mode === 'git' ? (
+                      {ws.mode === 'git' && (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
                           <GitBranch className="h-2.5 w-2.5" />
                           Git
-                        </span>
-                      ) : (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                          <Folder className="h-2.5 w-2.5" />
-                          Carpeta
                         </span>
                       )}
                       <button

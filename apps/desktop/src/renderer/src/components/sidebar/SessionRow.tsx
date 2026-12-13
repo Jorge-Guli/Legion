@@ -1,8 +1,9 @@
-import { Loader2, X } from 'lucide-react';
+import { useState } from 'react';
+import { Loader2, Pencil, X } from 'lucide-react';
 import { ACTIVE_CHILD_STATUSES, type ChatSession } from '@legion/shared';
 import { CHILD_STATUS_LABEL } from '../../lib/childStatus';
 
-/** Fila de una sesión en el panel izquierdo. Clic abre, doble clic renombra, ✕ borra. */
+/** Fila de una sesión en el panel izquierdo. Clic abre, doble clic (o el lápiz) renombra, ✕ borra. */
 export function SessionRow({
   session,
   active,
@@ -28,6 +29,41 @@ export function SessionRow({
   const waiting = pending || childStatus === 'esperando';
   // Una hija activa tiene el lugar de escritura del proyecto y le debe un aviso a la principal: primero se detiene.
   const activeChild = childStatus !== null && ACTIVE_CHILD_STATUSES.includes(childStatus);
+  // Electron no implementa window.prompt: el nombre se edita en la misma fila.
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(session.title);
+  const startEditing = () => {
+    setDraft(session.title);
+    setEditing(true);
+  };
+  const finishEditing = (save: boolean) => {
+    setEditing(false);
+    const title = draft.trim().slice(0, 120);
+    if (save && title && title !== session.title) onRename(title);
+  };
+
+  if (editing) {
+    return (
+      <div className={`flex items-center rounded-md bg-zinc-800 ring-1 ring-indigo-500/60 ${child ? 'ml-4' : ''}`}>
+        <span className="ml-2 h-3 w-3 shrink-0" />
+        <input
+          autoFocus
+          aria-label="Nombre de la sesión"
+          value={draft}
+          maxLength={120}
+          onChange={(e) => setDraft(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') finishEditing(true);
+            else if (e.key === 'Escape') finishEditing(false);
+          }}
+          onBlur={() => finishEditing(true)}
+          className="min-w-0 flex-1 bg-transparent py-1 pl-1.5 pr-2 text-xs text-zinc-100 outline-none"
+        />
+      </div>
+    );
+  }
+
   return (
     <div
       className={`group flex items-center rounded-md text-xs transition ${child ? 'ml-4 ' : ''}${
@@ -37,10 +73,7 @@ export function SessionRow({
       <button
         type="button"
         onClick={onSelect}
-        onDoubleClick={() => {
-          const title = window.prompt('Nombre de la sesión', session.title);
-          if (title && title.trim()) onRename(title.trim());
-        }}
+        onDoubleClick={startEditing}
         title="Doble clic para renombrar"
         className="flex min-w-0 flex-1 items-center gap-1.5 py-1 pl-2 pr-1 text-left"
       >
@@ -66,6 +99,15 @@ export function SessionRow({
             className={`h-2 w-2 shrink-0 rounded-full bg-amber-400 ${childStatus ? '' : 'ml-auto'}`}
           />
         )}
+      </button>
+      <button
+        type="button"
+        aria-label="Renombrar sesión"
+        title="Renombrar"
+        onClick={startEditing}
+        className="hidden rounded p-0.5 text-zinc-500 hover:text-zinc-200 group-hover:block"
+      >
+        <Pencil className="h-3 w-3" />
       </button>
       {!busy && activeChild && (
         <button
