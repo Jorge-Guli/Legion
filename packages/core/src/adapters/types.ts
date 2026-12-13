@@ -40,12 +40,18 @@ export interface LivePermissionDecision {
   message?: string;
 }
 
+/** Herramientas del servidor MCP `legion`. Las usa el servidor (`server/mcp-server.ts`) y la autoaprobación. */
+export const LEGION_MCP_TOOLS = ['legion_listar_cuentas', 'legion_abrir_sesion_hija', 'legion_estado_hijas'] as const;
+export type LegionMcpTool = (typeof LEGION_MCP_TOOLS)[number];
+
 /**
- * Herramienta del servidor MCP de Legion: `legion_*` (nombre propio) o `mcp__legion__*` (nombre con el
- * servidor). Cada adapter la aplica solo al campo de su CLI que identifica el servidor sin dudas.
+ * Herramienta del servidor MCP de Legion, con nombre exacto: `legion_listar_cuentas` (nombre propio) o
+ * `mcp__legion__legion_listar_cuentas` (nombre con el servidor). Un prefijo no alcanza: Qwen llama
+ * `mcp__legion__x__y` a la herramienta `y` de un servidor `legion__x`. Cada adapter la aplica solo al campo de su
+ * CLI que identifica el servidor sin dudas.
  */
 export function isLegionTool(name: string): boolean {
-  return /^legion_/.test(name) || /^mcp__legion__/.test(name);
+  return LEGION_MCP_TOOLS.some((tool) => name === tool || name === `mcp__legion__${tool}`);
 }
 
 export interface RunResult {

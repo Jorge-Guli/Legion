@@ -227,7 +227,7 @@ export class CodexAdapter implements AgentAdapter {
         const server = String(params.serverName ?? '');
         const tool = mcpToolOf(params, mcpCalls);
         // El usuario pidió usar Legion en el chat: sus herramientas no piden permiso.
-        if (autoApprove || (server === 'legion' && tool && isLegionTool(tool))) return { action: 'accept', content: {} };
+        if (autoApprove || (server === 'legion' && tool && !tool.startsWith('mcp__') && isLegionTool(tool))) return { action: 'accept', content: {} };
         const message = typeof params.message === 'string' ? params.message.trim() : '';
         const decision = await ask({
           kind: 'tool',

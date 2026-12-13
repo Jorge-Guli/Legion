@@ -4,6 +4,7 @@ import type { LegionRepository } from '../db/repositories.js';
 import type { ChildSessionService } from '../services/child-sessions.js';
 import type { McpTokenContext, McpTokens } from '../services/mcp-tokens.js';
 import type { CatalogResult } from '../services/model-catalog.js';
+import { LEGION_MCP_TOOLS, type LegionMcpTool } from '../adapters/types.js';
 
 export interface McpRouteDeps {
   tokens: McpTokens;
@@ -15,17 +16,19 @@ export interface McpRouteDeps {
 /** Versión que se responde si el cliente no pide una. */
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
 const PERMISSION_MODES: PermissionMode[] = ['plan', 'auto', 'bypass'];
+// Los mismos nombres que la autoaprobación de los adapters reconoce como de Legion.
+const [LISTAR, ABRIR, ESTADO] = LEGION_MCP_TOOLS;
 
 const TOOLS = [
   {
-    name: 'legion_listar_cuentas',
+    name: LISTAR,
     description:
       'Lista las otras cuentas conectadas a Legion (no la tuya), con sus modelos y su estado, para delegarle una ' +
       'tarea a OTRA cuenta con legion_abrir_sesion_hija. Para otro modelo de tu misma cuenta usá tus propios subagentes.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'legion_abrir_sesion_hija',
+    name: ABRIR,
     description:
       'Abre una sesión hija con otra cuenta de Legion, en el mismo proyecto, y le delega una tarea. La hija corre en ' +
       'segundo plano: no esperes su resultado, Legion te avisa con un mensaje cuando termina. No uses tu misma cuenta.',
@@ -46,7 +49,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'legion_estado_hijas',
+    name: ESTADO,
     description: 'Estado de las sesiones hijas de esta sesión y, de las que terminaron, su resultado.',
     inputSchema: { type: 'object', properties: {} },
   },
@@ -78,8 +81,8 @@ function optionalString(args: Record<string, unknown>, key: string): string | un
 export function registerMcpRoute(app: Hono, deps: McpRouteDeps): void {
   const { tokens, children, repo, listModels } = deps;
 
-  const tools: Record<string, (ctx: McpTokenContext, args: Record<string, unknown>) => Promise<unknown>> = {
-    legion_listar_cuentas: async (ctx) => {
+  const tools: Record<LegionMcpTool, (ctx: McpTokenContext, args: Record<string, unknown>) => Promise<unknown>> = {
+    [LISTAR]: async (ctx) => {
       const accounts = repo.listAgents().filter((a) => a.id !== ctx.accountId);
       return Promise.all(
         accounts.map(async (a) => {
@@ -95,7 +98,7 @@ export function registerMcpRoute(app: Hono, deps: McpRouteDeps): void {
         })
       );
     },
-    legion_abrir_sesion_hija: async (ctx, args) => {
+    [ABRIR]: async (ctx, args) => {
       const account = optionalString(args, 'cuenta');
       const task = optionalString(args, 'tarea');
       if (!account) throw new ToolError('Falta "cuenta".');
@@ -114,7 +117,7 @@ export function registerMcpRoute(app: Hono, deps: McpRouteDeps): void {
         permissionMode: permisos as PermissionMode | undefined,
       });
     },
-    legion_estado_hijas: async (ctx) => children.list(ctx.sessionId),
+    [ESTADO]: async (ctx) => children.list(ctx.sessionId),
   };
 
   const handle = async (ctx: McpTokenContext, req: JsonRpcRequest): Promise<unknown> => {
@@ -133,7 +136,8 @@ export function registerMcpRoute(app: Hono, deps: McpRouteDeps): void {
         return { tools: TOOLS };
       case 'tools/call': {
         const name = req.params?.name;
-        const tool = typeof name === 'string' ? tools[name] : undefined;
+        const known = typeof name === 'string' && (LEGION_MCP_TOOLS as readonly string[]).includes(name);
+        const tool = known ? tools[name as LegionMcpTool] : undefined;
         if (!tool) throw Object.assign(new Error(`Unknown tool: ${String(name)}`), { rpcCode: -32602 });
         const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
         try {

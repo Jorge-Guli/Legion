@@ -10,7 +10,7 @@ import { ClaudeAdapter, toLiveRequest } from '../adapters/claude.js';
 import { parseAgyModelsOutput, parseOpenCodeModelsOutput, resolveExecutable } from '../adapters/discovery.js';
 import { OpenCodeAdapter } from '../adapters/opencode.js';
 import { QWEN_SETTINGS, QwenAdapter, qwenMode } from '../adapters/qwen.js';
-import { isLegionTool, isRateLimitText } from '../adapters/types.js';
+import { isLegionTool, isRateLimitText, LEGION_MCP_TOOLS } from '../adapters/types.js';
 
 describe('Adapters', () => {
   it('runs Qwen Code with the endpoint only in env and its own QWEN_HOME', () => {
@@ -721,6 +721,11 @@ describe('MCP de Legion en cada CLI', () => {
     expect(isLegionTool('Bash')).toBe(false);
     expect(isLegionTool('mcp__legionx__legion_listar_cuentas')).toBe(false);
     expect(isLegionTool('mcp__github__legion_listar_cuentas')).toBe(false);
+    // Solo las tres herramientas de Legion, con nombre exacto.
+    expect(LEGION_MCP_TOOLS).toEqual(['legion_listar_cuentas', 'legion_abrir_sesion_hija', 'legion_estado_hijas']);
+    expect(isLegionTool('legion_foo')).toBe(false);
+    expect(isLegionTool('mcp__legion__x__y')).toBe(false);
+    expect(isLegionTool('mcp__legion__legion_foo')).toBe(false);
   });
 
   it('Claude agrega --mcp-config con headers y permite mcp__legion', () => {
@@ -789,6 +794,9 @@ const CALLS = [
   { toolCallId: 'q1', status: 'pending', title: '{}', content: [], locations: [], kind: 'other', rawInput: {}, _meta: { toolName: 'mcp__legion__legion_estado_hijas' } },
   { toolCallId: 'a2', name: 'call_mcp_tool', kind: 'execute', title: 'MCP Tool legion_listar_cuentas', status: 'pending',
     rawInput: { Arguments: {}, ServerName: 'otro', ToolName: 'legion_listar_cuentas' } },
+  { toolCallId: 'a3', name: 'call_mcp_tool', kind: 'execute', title: 'MCP Tool legion_foo', status: 'pending',
+    rawInput: { Arguments: {}, ServerName: 'legion', ToolName: 'legion_foo' } },
+  { toolCallId: 'q2', status: 'pending', title: '{}', kind: 'other', rawInput: {}, _meta: { toolName: 'mcp__legion__x__y' } },
   { toolCallId: 'b1', name: 'run_command', kind: 'execute', title: 'Bash', status: 'pending', rawInput: { CommandLine: 'npm test' } },
 ];
 createInterface({ input: process.stdin }).on('line', async (line) => {
@@ -852,8 +860,9 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     });
     expect(res.errorMessage).toBeNull();
     // a2 dice ToolName legion_* pero de otro servidor: no se puede identificar sin dudas, se pregunta.
-    expect(JSON.parse(res.text).picks).toEqual(['a1=allow', 'q1=allow', 'a2=deny', 'b1=deny']);
-    expect(asked).toEqual(['call_mcp_tool', 'run_command']);
+    // a3: herramienta desconocida del servidor legion; q2: servidor 'legion__x' de Qwen (mcp__legion__x__y). Se preguntan.
+    expect(JSON.parse(res.text).picks).toEqual(['a1=allow', 'q1=allow', 'a2=deny', 'a3=deny', 'q2=deny', 'b1=deny']);
+    expect(asked).toEqual(['call_mcp_tool', 'call_mcp_tool', 'mcp__legion__x__y', 'run_command']);
   }, 20_000);
 
   // app-server falso: una herramienta MCP de legion y otra de otro servidor piden aprobación por elicitation
@@ -879,7 +888,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   if (m.method === 'turn/start') {
     reply({ turn: { id: 'turn-1', status: 'inProgress' } });
     const res = [];
-    for (const [server, tool] of [['legion', 'legion_listar_cuentas'], ['github', 'create_issue'], ['otro', 'legion_listar_cuentas']]) {
+    for (const [server, tool] of [['legion', 'legion_listar_cuentas'], ['github', 'create_issue'], ['otro', 'legion_listar_cuentas'], ['legion', 'legion_foo']]) {
       out({ method: 'item/started', params: { item: { type: 'mcpToolCall', id: 'call_' + tool + server, server, tool, status: 'inProgress', arguments: {} } } });
       const r = await ask('mcpServer/elicitation/request', elicit(server, tool));
       res.push(server + '=' + r.action);
@@ -902,7 +911,73 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       },
     });
     expect(res.errorMessage).toBeNull();
-    expect(res.text).toBe('legion=accept github=accept otro=decline');
-    expect(asked).toEqual(['mcp__github__create_issue', 'mcp__otro__legion_listar_cuentas']);
+    expect(res.text).toBe('legion=accept github=accept otro=decline legion=decline');
+    expect(asked).toEqual(['mcp__github__create_issue', 'mcp__otro__legion_listar_cuentas', 'mcp__legion__legion_foo']);
+  }, 20_000);
+});
+
+describe('Qwen espera a que su MCP esté listo antes del prompt', () => {
+  // Qwen falso: `qwen/status/session/resources` dice in_progress hasta 500 ms después de session/new (o nunca,
+  // si el modelo es "nunca"). El prompt informa si llegó después de completed y cuánto tardó.
+  const FAKE_QWEN = `
+import { createInterface } from 'node:readline';
+const NL = String.fromCharCode(10);
+const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + NL);
+const never = process.env.OPENAI_MODEL === 'nunca';
+let createdAt = 0, polls = 0;
+const ready = () => !never && createdAt && Date.now() - createdAt >= 500;
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const m = JSON.parse(line);
+  if (m.method === undefined) return;
+  const p = m.params ?? {};
+  const reply = (result) => out({ id: m.id, result });
+  switch (m.method) {
+    case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true } });
+    case 'session/new': createdAt = Date.now(); return reply({ sessionId: 'q-1' });
+    case 'session/set_mode': return reply({});
+    case 'qwen/status/session/resources': polls++; return reply({ v: 1, sessionId: p.sessionId, mcp: { discoveryState: ready() ? 'completed' : 'in_progress' } });
+    case 'session/prompt': {
+      const text = JSON.stringify({ ready: ready(), polls, waited: Date.now() - createdAt });
+      out({ method: 'session/update', params: { sessionId: p.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
+      return reply({ stopReason: 'end_turn' });
+    }
+    default: out({ id: m.id, error: { code: -32601, message: 'no' } });
+  }
+});
+`;
+  const MCP = { name: 'legion' as const, url: 'http://127.0.0.1:4780/mcp', token: 't' };
+  const qwenAgent = (model: string): AgentProfile => ({
+    id: 'q', name: 'Qwen', provider: 'qwen', model, configDir: null, baseUrl: 'http://127.0.0.1:4780/v1/accounts/q', hasApiKey: false,
+    endpointPreset: null, status: 'ready', lastError: null, favorite: false, createdAt: '', updatedAt: '',
+  });
+  const cli = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legion-fake-qwen-'));
+    writeFileSync(join(dir, 'fake.mjs'), FAKE_QWEN);
+    return join(dir, 'fake.mjs');
+  };
+  const run = (model: string, mcp?: typeof MCP, timeout = 5000) =>
+    new QwenAdapter({ cliPath: cli(), mcpReadyTimeoutMs: timeout }).run({
+      agent: qwenAgent(model), prompt: 'x', cwd: tmpdir(), permissionMode: 'auto', mcp, onPermissionRequest: async () => ({ approve: true }),
+    });
+
+  it('manda el prompt recién cuando qwen/status/session/resources dice completed', async () => {
+    const res = JSON.parse((await run('m', MCP)).text);
+    expect(res.ready).toBe(true);
+    expect(res.polls).toBeGreaterThan(1);
+    expect(res.waited).toBeGreaterThanOrEqual(500);
+  }, 20_000);
+
+  it('si nunca queda listo, manda el prompt igual al vencer la espera', async () => {
+    const started = Date.now();
+    const res = JSON.parse((await run('nunca', MCP, 400)).text);
+    expect(res.ready).toBe(false);
+    expect(res.waited).toBeGreaterThanOrEqual(400);
+    expect(Date.now() - started).toBeLessThan(5000);
+  }, 20_000);
+
+  it('sin MCP no espera ni pregunta el estado', async () => {
+    const res = JSON.parse((await run('m')).text);
+    expect(res.polls).toBe(0);
+    expect(res.ready).toBe(false);
   }, 20_000);
 });

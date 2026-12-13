@@ -60,7 +60,7 @@ configuración por sesión y se registró qué pedía el CLI al servidor. En los
 | CLI | Cómo recibe el MCP de Legion | Resultado | Permiso al llamar una herramienta (sondeo con `tools/call`) |
 |---|---|---|---|
 | Antigravity 1.5.30 (`agy acp`) | `mcpServers: [{ type: 'http', name, url, headers: [{ name, value }] }]` en `session/new` (ACP) | conectó, token y `tools/list` ✔ | modo `auto`: pide `session/request_permission` (`autoReview: escalated`). `toolCall.name: 'call_mcp_tool'`, `rawInput: { ServerName: 'legion', ToolName: 'legion_listar_cuentas', Arguments }`, `title: 'MCP Tool legion_listar_cuentas'`. Turno real, cuenta de agy. agy guarda el esquema de cada herramienta en `~/.gemini/antigravity-cli/mcp/legion/*.json` (caché, no configuración) y el modelo lo leyó antes de llamar. |
-| Qwen Code (bundled, `--acp`) | igual que Antigravity | conectó, token y `tools/list` ✔ | modo `auto-edit`: pide `session/request_permission`. `toolCall._meta.toolName: 'mcp__legion__legion_listar_cuentas'`, `title: '{}'`, `kind: 'other'`. Las herramientas MCP son diferidas: el modelo las llama con `tool_search` (`select:mcp__legion__…`) + `tool_call`. Sondeado con un endpoint OpenAI falso que guiaba esas llamadas, no con un modelo real. |
+| Qwen Code (bundled, `--acp`) | igual que Antigravity | conectó, token y `tools/list` ✔ | modo `auto-edit`: pide `session/request_permission`. `toolCall._meta.toolName: 'mcp__legion__legion_listar_cuentas'`, `title: '{}'`, `kind: 'other'`. Las herramientas MCP son diferidas: el modelo las llama con `tool_search` (`select:mcp__legion__…`) + `tool_call`. Sondeado con un endpoint OpenAI falso que guiaba esas llamadas, no con un modelo real. Qwen conecta los MCP en segundo plano después de `session/new`: con el prompt inmediato, 2 de 3 turnos no encontraron la herramienta. No avisa por ACP; su estado está en `qwen/status/session/resources` (`mcp.discoveryState`: `in_progress` → `completed` en ~100 ms). Legion lo consulta antes del prompt (tope 5 s, después manda igual): 5 de 5 turnos del sondeo y 3 de 3 por el `QwenAdapter` real llamaron la herramienta. |
 | Claude Code (`claude.exe -p`) | `--mcp-config '{"mcpServers":{"legion":{"type":"http","url":…,"headers":{"Authorization":…}}}}'` | conectó, token y `tools/list` ✔ | no sondeado con `tools/call` (la cuenta por defecto devolvió 429, límite semanal). `--allowedTools mcp__legion` (regla por servidor de Claude) evita el pedido. |
 | Codex 0.160 (`app-server`) | `-c mcp_servers.legion.url="…"` y `-c mcp_servers.legion.http_headers={Authorization="Bearer …"}` | conectó, token y `tools/list` ✔ (`mcpServerStatus/list`: `ready`, `authStatus: bearerToken`) | `workspace-write` + `on-request`: pide `mcpServer/elicitation/request` con `serverName: 'legion'`, `_meta.codex_approval_kind: 'mcp_tool_call'` y `message: 'Allow the legion MCP server to run tool "legion_listar_cuentas"?'`; antes llega `item/started` de un `mcpToolCall` con `server` y `tool`. Se aprueba con `{ action: 'accept', content: {} }`. Sondeado con un endpoint Responses falso (sin cuenta de Codex conectada), `CODEX_HOME` temporal. |
 | OpenCode (legado) | no se agrega | solo puede ser hija, no principal | — |
@@ -70,9 +70,11 @@ En ACP, los `mcpServers` van también en `session/load` / `session/resume`, porq
 (sin shell): con el wrapper `codex.cmd` y `shell: true`, cmd.exe rompe las comillas y llaves de `-c`; si solo está el
 wrapper, la sesión sigue sin el MCP de Legion.
 
-Legion aprueba sola una herramienta solo si el payload la identifica sin dudas: agy `call_mcp_tool` con
-`ServerName: 'legion'` y `ToolName` `legion_*`; Qwen `_meta.toolName` `mcp__legion__*`; Codex
-`codex_approval_kind: 'mcp_tool_call'` con `serverName: 'legion'` y herramienta `legion_*`. Cualquier otro pedido se
+Legion aprueba sola una herramienta solo si el payload la identifica sin dudas, comparando con los tres nombres
+exactos (`LEGION_MCP_TOOLS`, compartidos con el servidor): agy `call_mcp_tool` con `ServerName: 'legion'` y
+`ToolName` uno de ellos; Qwen `_meta.toolName` exactamente `mcp__legion__<herramienta>` (un prefijo no alcanza: un
+servidor `legion__x` daría `mcp__legion__x__y`); Codex `codex_approval_kind: 'mcp_tool_call'` con
+`serverName: 'legion'` y una de esas herramientas. Cualquier otro pedido se
 pregunta (en Codex, las herramientas MCP de otros servidores ahora se preguntan en vez de rechazarse).
 
 Si un CLI no acepta el MCP, sus sesiones funcionan igual que hoy, sin la herramienta. Puede ser hija, pero no

@@ -32,6 +32,11 @@ export interface AcpTurnOptions {
   extraDirs?: string[];
   /** Servidores MCP de la sesión: van en `session/new`, `session/load` y `session/resume`. */
   mcpServers?: AcpMcpServer[];
+  /**
+   * Espera propia del CLI a que sus `mcpServers` estén listos, justo antes de `session/prompt` (solo si hay).
+   * Recibe cómo pedirle algo al CLI; tiene que acotar su propia espera.
+   */
+  waitForMcp?: (request: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>, sessionId: string) => Promise<void>;
   /** "Sin preguntar": Legion aprueba solo cada pedido, sin mostrarlo. */
   autoApprove?: boolean;
   onPermissionRequest?: (request: LivePermissionRequest) => Promise<LivePermissionDecision>;
@@ -205,6 +210,10 @@ export async function runAcpTurn(opts: AcpTurnOptions): Promise<RunResult> {
       }
     }
 
+    if (opts.mcpServers?.length && opts.waitForMcp) {
+      await opts.waitForMcp((method, params) => call(method, params), sessionId).catch(() => undefined);
+    }
+
     if (opts.signal) {
       opts.signal.addEventListener('abort', () => send({ method: 'session/cancel', params: { sessionId } }), { once: true });
     }
@@ -279,12 +288,14 @@ async function answerPermission(
  */
 export function legionToolName(toolCall: Record<string, unknown>): string | null {
   const meta = (toolCall._meta ?? {}) as Record<string, unknown>;
-  if (typeof meta.toolName === 'string' && meta.toolName.startsWith('mcp__legion__') && isLegionTool(meta.toolName)) {
+  // Nombre completo exacto (mcp__legion__<herramienta>): así un servidor `legion__x` no pasa.
+  if (typeof meta.toolName === 'string' && meta.toolName.startsWith('mcp__') && isLegionTool(meta.toolName)) {
     return meta.toolName;
   }
   const input = (toolCall.rawInput ?? {}) as Record<string, unknown>;
-  if (toolCall.name === 'call_mcp_tool' && input.ServerName === 'legion' && typeof input.ToolName === 'string' && isLegionTool(input.ToolName)) {
-    return input.ToolName;
+  const tool = input.ToolName;
+  if (toolCall.name === 'call_mcp_tool' && input.ServerName === 'legion' && typeof tool === 'string' && !tool.startsWith('mcp__') && isLegionTool(tool)) {
+    return tool;
   }
   return null;
 }

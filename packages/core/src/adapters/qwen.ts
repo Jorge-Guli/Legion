@@ -16,6 +16,8 @@ export interface QwenAdapterOptions {
   home?: string;
   /** Ruta a cli.js de @qwen-code/qwen-code. Por defecto LEGION_QWEN_PATH o el paquete instalado. */
   cliPath?: string;
+  /** Tope de la espera a que el MCP de Legion esté listo antes del prompt. */
+  mcpReadyTimeoutMs?: number;
 }
 
 /**
@@ -33,6 +35,33 @@ export const QWEN_SETTINGS = {
 };
 
 /** Modo de Legion → modo de Qwen. "auto" de Qwen usa un clasificador con el modelo (pedidos extra): no se usa. */
+/** Tope por defecto de la espera al MCP: si no queda listo, el turno sigue sin esperar más. */
+export const QWEN_MCP_READY_TIMEOUT_MS = 5000;
+const QWEN_MCP_POLL_MS = 100;
+
+/**
+ * Qwen conecta los MCP de la sesión en segundo plano después de `session/new`: un prompt inmediato no ve sus
+ * herramientas (sondeo 2026-12-13: 2 de 3 turnos sin espera fallaron, 5 de 5 con espera anduvieron). Su estado
+ * por sesión está en `qwen/status/session/resources` (`mcp.discoveryState`: not_started | in_progress | completed).
+ * Se consulta hasta completed o hasta el tope; si Qwen no entiende el método, no se espera.
+ */
+export async function waitForQwenMcp(
+  request: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>,
+  sessionId: string,
+  timeoutMs = QWEN_MCP_READY_TIMEOUT_MS
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<'expired'>((resolve) => (timer = setTimeout(() => resolve('expired'), deadline - Date.now())));
+    const status = await Promise.race([request('qwen/status/session/resources', { sessionId }), expired]).finally(() => clearTimeout(timer));
+    if (status === 'expired') return;
+    const mcp = (status.mcp ?? {}) as Record<string, unknown>;
+    if (mcp.discoveryState === 'completed') return;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(QWEN_MCP_POLL_MS, Math.max(0, deadline - Date.now()))));
+  }
+}
+
 export function qwenMode(mode: PermissionMode | undefined): string {
   if (mode === 'plan') return 'plan';
   if (mode === 'bypass') return 'yolo';
@@ -98,6 +127,7 @@ export class QwenAdapter implements AgentAdapter {
       modeId: qwenMode(req.permissionMode),
       extraDirs: req.extraDirs?.map((dir) => resolve(dir)),
       mcpServers: acpMcpServers(req.mcp),
+      waitForMcp: (request, sessionId) => waitForQwenMcp(request, sessionId, this.opts.mcpReadyTimeoutMs),
       autoApprove: req.permissionMode === 'bypass',
       onPermissionRequest: req.onPermissionRequest,
     });
