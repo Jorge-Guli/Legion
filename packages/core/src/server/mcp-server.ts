@@ -1,7 +1,7 @@
-import type { AgentProfile, PermissionMode } from '@legion/shared';
+import type { AgentProfile, CliModelOption, PermissionMode } from '@legion/shared';
 import type { Hono } from 'hono';
 import type { LegionRepository } from '../db/repositories.js';
-import type { ChildSessionService } from '../services/child-sessions.js';
+import { resolveAccount, SAME_ACCOUNT_ERROR, type ChildSessionService } from '../services/child-sessions.js';
 import type { McpTokenContext, McpTokens } from '../services/mcp-tokens.js';
 import type { CatalogResult } from '../services/model-catalog.js';
 import { LEGION_MCP_TOOLS, type LegionMcpTool } from '../adapters/types.js';
@@ -11,7 +11,18 @@ export interface McpRouteDeps {
   children: ChildSessionService;
   repo: LegionRepository;
   listModels: (agent: AgentProfile) => Promise<CatalogResult>;
+  /** Tope de espera del catálogo de cada cuenta (por defecto `CATALOG_TIMEOUT_MS`). */
+  catalogTimeoutMs?: number;
 }
+
+/** Una cuenta lenta (o caída) no traba la lista: pasado este tope sale sin modelos. */
+export const CATALOG_TIMEOUT_MS = 3000;
+/**
+ * Ids de modelo por cuenta en la lista general. Hay catálogos de cientos de modelos (Kilo, OpenRouter) y la respuesta
+ * entera pasaba el tope de salida de las herramientas MCP de los CLIs; la lista completa se pide con `cuenta`.
+ */
+export const LIST_MODELS_MAX = 20;
+const ERROR_MAX_CHARS = 200;
 
 /** Versión que se responde si el cliente no pide una. */
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
@@ -23,9 +34,17 @@ const TOOLS = [
   {
     name: LISTAR,
     description:
-      'Lista las otras cuentas conectadas a Legion (no la tuya), con sus modelos y su estado, para delegarle una ' +
-      'tarea a OTRA cuenta con legion_abrir_sesion_hija. Para otro modelo de tu misma cuenta usá tus propios subagentes.',
-    inputSchema: { type: 'object', properties: {} },
+      'Lista las otras cuentas conectadas a Legion (no la tuya), con su estado, su modelo por defecto, cuántos ' +
+      `modelos tiene y hasta ${LIST_MODELS_MAX} ids de modelo, para delegarle una tarea a OTRA cuenta con ` +
+      'legion_abrir_sesion_hija. Con "cuenta" devuelve solo esa cuenta con todos sus modelos; con "buscar" filtra ' +
+      'los modelos por id. Para otro modelo de tu misma cuenta usá tus propios subagentes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cuenta: { type: 'string', description: 'Id o nombre de una cuenta: devuelve solo esa, con la lista completa de modelos.' },
+        buscar: { type: 'string', description: 'Texto que tiene que estar en el id del modelo (sin distinguir mayúsculas).' },
+      },
+    },
   },
   {
     name: ABRIR,
@@ -37,7 +56,11 @@ const TOOLS = [
       properties: {
         cuenta: { type: 'string', description: 'Id o nombre de la cuenta (ver legion_listar_cuentas).' },
         tarea: { type: 'string', description: 'Qué tiene que hacer la hija, con todo el contexto que necesita.' },
-        modelo: { type: 'string', description: 'Modelo de esa cuenta. Sin él, el modelo por defecto de la cuenta.' },
+        modelo: {
+          type: 'string',
+          description:
+            'Id de un modelo de esa cuenta, tal como lo da legion_listar_cuentas. Sin él, el modelo por defecto de la cuenta.',
+        },
         titulo: { type: 'string', description: 'Título corto de la sesión hija.' },
         permisos: {
           type: 'string',
@@ -64,8 +87,21 @@ interface JsonRpcRequest {
 
 class ToolError extends Error {}
 
-const text = (data: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
+// JSON compacto: los CLIs cortan las salidas grandes de las herramientas MCP.
+const text = (data: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(data) }] });
 const toolError = (message: string) => ({ content: [{ type: 'text', text: message }], isError: true });
+
+function clipError(message: string): string {
+  return message.length > ERROR_MAX_CHARS ? `${message.slice(0, ERROR_MAX_CHARS)}…` : message;
+}
+
+/** Los primeros `LIST_MODELS_MAX` ids en el orden del catálogo, sin dejar afuera el modelo por defecto. */
+function firstIds(ids: string[], defaultModel: string | null): string[] {
+  if (ids.length <= LIST_MODELS_MAX) return ids;
+  const first = ids.slice(0, LIST_MODELS_MAX);
+  if (!defaultModel || first.includes(defaultModel) || !ids.includes(defaultModel)) return first;
+  return [...ids.slice(0, LIST_MODELS_MAX - 1), defaultModel];
+}
 
 function optionalString(args: Record<string, unknown>, key: string): string | undefined {
   const value = args[key];
@@ -80,20 +116,62 @@ function optionalString(args: Record<string, unknown>, key: string): string | un
  */
 export function registerMcpRoute(app: Hono, deps: McpRouteDeps): void {
   const { tokens, children, repo, listModels } = deps;
+  const catalogTimeoutMs = deps.catalogTimeoutMs ?? CATALOG_TIMEOUT_MS;
+
+  /** Catálogo de una cuenta con tope de tiempo; si falla o tarda, solo esa cuenta queda sin modelos. */
+  const catalogOf = async (agent: AgentProfile): Promise<{ models: CliModelOption[] } | { error: string }> => {
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('El catálogo de modelos no respondió a tiempo.')), catalogTimeoutMs);
+    });
+    try {
+      const result = await Promise.race([listModels(agent), expired]);
+      if (result.error && result.models.length === 0) return { error: clipError(result.error) };
+      return { models: result.models };
+    } catch (err) {
+      return { error: clipError(err instanceof Error ? err.message : String(err)) };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   const tools: Record<LegionMcpTool, (ctx: McpTokenContext, args: Record<string, unknown>) => Promise<unknown>> = {
-    [LISTAR]: async (ctx) => {
-      const accounts = repo.listAgents().filter((a) => a.id !== ctx.accountId);
+    [LISTAR]: async (ctx, args) => {
+      const query = optionalString(args, 'cuenta');
+      const search = optionalString(args, 'buscar')?.toLowerCase();
+      const matches = (m: CliModelOption) => !search || m.id.toLowerCase().includes(search);
+      // Ni la cuenta del turno ni la actual de la sesión principal (pueden diferir si el usuario la cambió).
+      const excluded = new Set([ctx.accountId, repo.getSession(ctx.sessionId)?.accountId]);
+      const describe = (a: AgentProfile, catalog: { models: CliModelOption[] } | { error: string }) => ({
+        id: a.id,
+        nombre: a.name,
+        proveedor: a.provider,
+        estado: a.status,
+        modeloPorDefecto: a.model ?? null,
+        cantidadModelos: 'models' in catalog ? catalog.models.length : null,
+      });
+
+      if (query) {
+        const account = resolveAccount(repo.listAgents(), query);
+        if (excluded.has(account.id)) throw new ToolError(SAME_ACCOUNT_ERROR);
+        const catalog = await catalogOf(account);
+        const models = 'models' in catalog ? catalog.models.filter(matches) : [];
+        return {
+          ...describe(account, catalog),
+          modelos: models.map((m) => ({ id: m.id, gratis: Boolean(m.free) })),
+          ...('error' in catalog ? { error: catalog.error } : {}),
+        };
+      }
+
+      const accounts = repo.listAgents().filter((a) => !excluded.has(a.id));
       return Promise.all(
         accounts.map(async (a) => {
-          // Una cuenta cuyos modelos no se pueden listar no hace fallar la lista.
-          const models = await listModels(a).catch(() => ({ models: [] }) as CatalogResult);
+          const catalog = await catalogOf(a);
+          const ids = 'models' in catalog ? catalog.models.filter(matches).map((m) => m.id) : [];
           return {
-            id: a.id,
-            nombre: a.name,
-            proveedor: a.provider,
-            modelos: models.models.map((m) => ({ id: m.id, etiqueta: m.label, gratis: Boolean(m.free) })),
-            estado: a.status,
+            ...describe(a, catalog),
+            modelos: firstIds(ids, a.model),
+            ...('error' in catalog ? { error: catalog.error } : {}),
           };
         })
       );

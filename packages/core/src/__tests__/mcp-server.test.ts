@@ -6,6 +6,11 @@ import type { RunRequest, RunResult } from '../adapters/types.js';
 import { MockAdapter } from '../adapters/mock.js';
 import { AdapterRegistry } from '../adapters/registry.js';
 import { startLegionCore } from '../index.js';
+import { Hono } from 'hono';
+import type { AgentProfile, CliModelOption } from '@legion/shared';
+import { registerMcpRoute } from '../server/mcp-server.js';
+import { McpTokens } from '../services/mcp-tokens.js';
+import type { CatalogResult } from '../services/model-catalog.js';
 
 const tempDirs: string[] = [];
 
@@ -100,6 +105,9 @@ describe('Servidor MCP de Legion', () => {
       expect(open.inputSchema.properties.permisos.enum).toEqual(['plan', 'auto', 'bypass']);
       expect(open.description).toMatch(/segundo plano/);
       expect(tools[0].description).toMatch(/subagentes/);
+      expect(Object.keys(tools[0].inputSchema.properties).sort()).toEqual(['buscar', 'cuenta']);
+      expect(tools[0].inputSchema.required).toBeUndefined();
+      expect(open.inputSchema.properties.modelo.description).toMatch(/legion_listar_cuentas/);
     } finally {
       await t.core.close();
     }
@@ -138,7 +146,15 @@ describe('Servidor MCP de Legion', () => {
       const accounts = JSON.parse(result.content[0].text);
       expect(accounts.map((a: any) => a.id).sort()).toEqual(['cl', 'cx']);
       for (const a of accounts) {
-        expect(Object.keys(a).sort()).toEqual(['estado', 'id', 'modelos', 'nombre', 'proveedor']);
+        expect(Object.keys(a).sort()).toEqual([
+          'cantidadModelos',
+          'estado',
+          'id',
+          'modeloPorDefecto',
+          'modelos',
+          'nombre',
+          'proveedor',
+        ]);
         expect(a.estado).toBe('ready');
         expect(Array.isArray(a.modelos)).toBe(true);
       }
@@ -313,5 +329,120 @@ describe('Servidor MCP de Legion', () => {
     } finally {
       await t.core.close();
     }
+  });
+
+  describe('legion_listar_cuentas con catálogos grandes', () => {
+    /** MCP con un catálogo falso por cuenta, llamado con el token de `accountId` en la sesión principal. */
+    async function withCatalog(listModels: (agent: AgentProfile) => Promise<CatalogResult>) {
+      const t = await boot(() => ({ text: 'ok' }));
+      const tokens = new McpTokens();
+      const app = new Hono();
+      registerMcpRoute(app, { tokens, children: t.core.children, repo: t.core.repo, listModels, catalogTimeoutMs: 50 });
+      const call = async (accountId: string, args: Record<string, unknown> = {}) => {
+        const token = tokens.issue({ sessionId: t.parent.id, accountId });
+        const res = await app.request('/mcp', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'legion_listar_cuentas', arguments: args },
+          }),
+        });
+        const json = (await res.json()) as { result: { content: { text: string }[]; isError?: boolean } };
+        return json.result;
+      };
+      return { t, call };
+    }
+
+    const many = (n: number): CliModelOption[] =>
+      Array.from({ length: n }, (_, i) => ({ id: `vendor/modelo-${i}`, label: `Modelo número ${i}`, free: i % 2 === 0 }));
+
+    it('500 modelos por cuenta: respuesta compacta, bajo 10 KB, 20 ids que incluyen el por defecto', async () => {
+      const { t, call } = await withCatalog(async () => ({ models: many(500) }));
+      try {
+        t.core.repo.updateAgent('cl', { model: 'vendor/modelo-321' });
+        const result = await call('ag');
+        expect(result.isError).toBeFalsy();
+        const text = result.content[0].text;
+        expect(text.length).toBeLessThan(10_000);
+        expect(text).not.toContain('\n');
+        const accounts = JSON.parse(text);
+        const claude = accounts.find((a: any) => a.id === 'cl');
+        expect(claude).toMatchObject({
+          nombre: 'Claude',
+          proveedor: 'mock',
+          estado: 'ready',
+          modeloPorDefecto: 'vendor/modelo-321',
+          cantidadModelos: 500,
+        });
+        expect(claude.modelos).toHaveLength(20);
+        expect(claude.modelos.every((m: unknown) => typeof m === 'string')).toBe(true);
+        expect(claude.modelos).toContain('vendor/modelo-321');
+        expect(claude.modelos.slice(0, 19)).toEqual(many(19).map((m) => m.id));
+        const codex = accounts.find((a: any) => a.id === 'cx');
+        expect(codex.modelos).toEqual(many(20).map((m) => m.id));
+      } finally {
+        await t.core.close();
+      }
+    });
+
+    it('cuenta devuelve esa cuenta con la lista completa; buscar filtra por id', async () => {
+      const { t, call } = await withCatalog(async () => ({ models: many(500) }));
+      try {
+        const full = JSON.parse((await call('ag', { cuenta: 'claude' })).content[0].text);
+        expect(full).toMatchObject({ id: 'cl', nombre: 'Claude', cantidadModelos: 500 });
+        expect(full.modelos).toHaveLength(500);
+        expect(full.modelos[0]).toEqual({ id: 'vendor/modelo-0', gratis: true });
+        expect(full.modelos[1]).toEqual({ id: 'vendor/modelo-1', gratis: false });
+
+        const found = JSON.parse((await call('ag', { cuenta: 'cx', buscar: 'MODELO-49' })).content[0].text);
+        expect(found.id).toBe('cx');
+        expect(found.modelos.map((m: any) => m.id)).toEqual([
+          'vendor/modelo-49',
+          ...Array.from({ length: 10 }, (_, i) => `vendor/modelo-49${i}`),
+        ]);
+
+        const own = await call('ag', { cuenta: 'Antigravity' });
+        expect(own.isError).toBe(true);
+      } finally {
+        await t.core.close();
+      }
+    });
+
+    it('una cuenta cuyo catálogo falla o no responde no hace fallar ni trabar la lista', async () => {
+      const { t, call } = await withCatalog(async (agent) => {
+        if (agent.id === 'cl') throw new Error('catálogo caído');
+        if (agent.id === 'cx') return new Promise<CatalogResult>(() => undefined);
+        return { models: many(3) };
+      });
+      try {
+        t.core.repo.createAgent({ id: 'qw', name: 'Gratis', provider: 'mock', model: 'auto' });
+        const started = Date.now();
+        const result = await call('ag');
+        expect(Date.now() - started).toBeLessThan(2000);
+        expect(result.isError).toBeFalsy();
+        const accounts = JSON.parse(result.content[0].text);
+        const byId = Object.fromEntries(accounts.map((a: any) => [a.id, a]));
+        expect(byId.cl).toMatchObject({ cantidadModelos: null, modelos: [], error: 'catálogo caído' });
+        expect(byId.cx).toMatchObject({ cantidadModelos: null, modelos: [] });
+        expect(typeof byId.cx.error).toBe('string');
+        expect(byId.qw).toMatchObject({ cantidadModelos: 3, modelos: many(3).map((m) => m.id) });
+      } finally {
+        await t.core.close();
+      }
+    });
+
+    it('excluye la cuenta del token y la cuenta actual de la sesión principal', async () => {
+      const { t, call } = await withCatalog(async () => ({ models: [] }));
+      try {
+        // La sesión principal es de Antigravity; el turno que llama corre con Claude (el usuario cambió de cuenta).
+        const accounts = JSON.parse((await call('cl')).content[0].text);
+        expect(accounts.map((a: any) => a.id)).toEqual(['cx']);
+      } finally {
+        await t.core.close();
+      }
+    });
   });
 });
