@@ -3,7 +3,7 @@ import type { Message } from '@legion/shared';
 /** Presupuesto total del contexto (~10k tokens). */
 const CONTEXT_MAX_CHARS = 40_000;
 /** Tope por mensaje intermedio. El último mensaje y el objetivo inicial no se recortan salvo que excedan el total. */
-const CONTEXT_MESSAGE_MAX_CHARS = 6_000;
+export const CONTEXT_MESSAGE_MAX_CHARS = 6_000;
 
 function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}… [recortado]` : text;

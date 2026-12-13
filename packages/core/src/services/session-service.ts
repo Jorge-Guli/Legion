@@ -3,12 +3,14 @@ import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import {
+  ACTIVE_CHILD_STATUSES,
   CHATS_WORKSPACE_ID,
   DEFAULT_AGENT_PRESETS,
   type AgentProfile,
   type ChatSession,
   type CliCommand,
   type Message,
+  type MessageOrigin,
   type PermissionMode,
   type Workspace,
   type WorkspaceMode,
@@ -17,6 +19,7 @@ import {
 import type { AdapterRegistry } from '../adapters/registry.js';
 import type { LivePermissionDecision, LivePermissionRequest } from '../adapters/types.js';
 import type { LegionRepository } from '../db/repositories.js';
+import type { McpTokens } from './mcp-tokens.js';
 import { buildPrompt, buildSessionContext } from './prompt-builder.js';
 import { listCliCommands } from './cli-commands.js';
 
@@ -40,7 +43,12 @@ export interface SessionServiceOptions {
    * El CLI a veces termina el turno sin contar por qué: así el chat muestra el motivo real.
    */
   takeEndpointError?: (key: string, since: number) => string | null;
+  /** MCP de Legion para las sesiones principales: tokens por turno y URL del servidor (null si aún no escucha). */
+  mcp?: { tokens: McpTokens; url: () => string | null };
 }
+
+/** Cómo terminó un turno, para quien lo espera (p. ej. las sesiones hijas). */
+export type TurnOutcome = 'terminada' | 'error' | 'limite' | 'detenida' | 'esperando';
 
 /**
  * Legion guarda las cuentas y las conversaciones; cada CLI hace su trabajo (agentes, tools, subagentes).
@@ -279,9 +287,26 @@ export class SessionService extends EventEmitter {
     const session = this.repo.getSession(id);
     if (!session) return false;
     if (this.repo.busySessions.has(id)) throw new Error('La sesión tiene un turno en curso; esperá a que termine.');
+    if (this.repo.listChildSessions(id).some((c) => c.childStatus && ACTIVE_CHILD_STATUSES.includes(c.childStatus))) {
+      throw new Error('La sesión tiene sesiones hijas trabajando; esperá a que terminen o detenelas.');
+    }
     const deleted = this.repo.deleteSession(id);
     if (deleted) this.emitWs({ type: 'session:deleted', sessionId: id, workspaceId: session.workspaceId });
     return deleted;
+  }
+
+  /** Turno que lanza Legion (no el usuario): queda marcado con su origen y puede llevar contexto extra. */
+  enqueueInternal(
+    sessionId: string,
+    text: string,
+    opts: { origin: MessageOrigin; extraContext?: string }
+  ): Promise<{ userMessage: Message; replyMessage: Message }> {
+    return this.enqueue(sessionId, () => this.runTurn(sessionId, text, undefined, opts));
+  }
+
+  /** Hay un turno en curso o esperando en la cola de la sesión. */
+  isQueuedOrRunning(sessionId: string): boolean {
+    return (this.pending.get(sessionId) ?? 0) > 0;
   }
 
   private enqueue<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
@@ -314,7 +339,8 @@ export class SessionService extends EventEmitter {
   private async runTurn(
     sessionId: string,
     text: string,
-    grant?: string[]
+    grant?: string[],
+    opts: { origin?: MessageOrigin; extraContext?: string } = {}
   ): Promise<{ userMessage: Message; replyMessage: Message }> {
     // Leer la sesión al momento del turno: la cuenta/modelo pueden haber cambiado mientras esperaba en cola.
     const session = this.repo.getSession(sessionId);
@@ -333,6 +359,8 @@ export class SessionService extends EventEmitter {
       accountId: account.id,
       hasSession: Boolean(cliSessionId),
       labelOf: (m) => {
+        if (m.origin === 'child_report') return 'Legion';
+        if (m.origin === 'parent_task') return 'tarea delegada';
         if (m.role === 'user') return 'usuario';
         const name = m.accountId ? (accounts.get(m.accountId)?.name ?? m.accountId) : 'asistente';
         return m.model ? `${name} · ${m.model}` : name;
@@ -345,6 +373,7 @@ export class SessionService extends EventEmitter {
       content: text,
       accountId: account.id,
       model,
+      ...(opts.origin ? { origin: opts.origin } : {}),
     });
     this.emitWs({ type: 'message:created', message: userMessage });
 
@@ -354,12 +383,18 @@ export class SessionService extends EventEmitter {
     this.running.set(session.id, controller);
     let finalStatus: AgentProfile['status'] = 'ready';
     let finalError: string | null = null;
+    let outcome: TurnOutcome = 'error';
+    let outcomeText = '';
+    // Solo las sesiones principales reciben el MCP; la hija no puede abrir otras (sin nietas).
+    const mcp = this.opts.mcp;
+    const mcpUrl = mcp && !session.parentSessionId && account.provider !== 'opencode' ? mcp.url() : null;
+    const mcpToken = mcp && mcpUrl ? mcp.tokens.issue({ sessionId: session.id, accountId: account.id }) : null;
     try {
       const endpoint = this.endpointFor(account);
       const startedAt = Date.now();
       const res = await this.adapters.get(account.provider).run({
         agent: { ...account, model, baseUrl: endpoint.baseUrl },
-        prompt: buildPrompt({ context, userMessage: text }),
+        prompt: buildPrompt({ context: [opts.extraContext, context].filter(Boolean).join('\n\n'), userMessage: text }),
         cwd: workspace.path,
         externalSessionId: cliSessionId,
         apiKey: endpoint.apiKey,
@@ -367,6 +402,7 @@ export class SessionService extends EventEmitter {
         extraDirs: workspace.extraDirs,
         grant,
         signal: controller.signal,
+        ...(mcpToken && mcpUrl ? { mcp: { name: 'legion' as const, url: mcpUrl, token: mcpToken } } : {}),
         onPermissionRequest: (request) => this.askLive(session.id, account, model, request, liveIds),
       });
 
@@ -382,6 +418,8 @@ export class SessionService extends EventEmitter {
         .filter((a) => a?.status === 'rejected')
         .flatMap((a) => a!.details);
       if (controller.signal.aborted) {
+        outcome = 'detenida';
+        outcomeText = res.text;
         if (res.text.trim()) {
           const partial = this.repo.createMessage({ sessionId: session.id, role: 'assistant', accountId: account.id, model, content: res.text });
           this.emitWs({ type: 'message:created', message: partial });
@@ -396,6 +434,8 @@ export class SessionService extends EventEmitter {
       } else if (endpointError && (res.rateLimited || (res.exitCode !== 0 && !res.text))) {
         finalStatus = 'error';
         finalError = endpointError;
+        outcome = 'error';
+        outcomeText = endpointError;
         replyMessage = this.repo.createMessage({
           sessionId: session.id,
           role: 'system',
@@ -406,6 +446,8 @@ export class SessionService extends EventEmitter {
       } else if (res.rateLimited) {
         finalStatus = 'rate_limited';
         finalError = res.errorMessage ?? 'Rate limit';
+        outcome = 'limite';
+        outcomeText = finalError;
         replyMessage = this.repo.createMessage({
           sessionId: session.id,
           role: 'system',
@@ -424,6 +466,8 @@ export class SessionService extends EventEmitter {
       } else if (res.exitCode !== 0 && !res.text) {
         finalStatus = 'error';
         finalError = res.errorMessage ?? 'Error de ejecución';
+        outcome = 'error';
+        outcomeText = finalError;
         replyMessage = this.repo.createMessage({
           sessionId: session.id,
           role: 'system',
@@ -433,6 +477,8 @@ export class SessionService extends EventEmitter {
         });
       } else {
         const denied = res.deniedActions ?? [];
+        outcome = 'terminada';
+        outcomeText = res.text;
         if (res.text.trim()) {
           replyMessage = this.repo.createMessage({
             sessionId: session.id,
@@ -444,6 +490,7 @@ export class SessionService extends EventEmitter {
         }
         if (denied.length > 0 && session.permissionMode !== 'plan') {
           // El CLI necesitaba permiso y sin pantalla no pudo preguntar: la pregunta la hace Legion.
+          outcome = 'esperando';
           if (res.text.trim()) this.emitWs({ type: 'message:created', message: replyMessage! });
           const details = res.deniedDetails?.length ? res.deniedDetails : denied;
           replyMessage = this.repo.createMessage({
@@ -458,6 +505,8 @@ export class SessionService extends EventEmitter {
           // El servicio cortó el turno (sin cuota, clave rechazada…): se muestra el motivo, haya texto o no.
           if (res.text.trim()) this.emitWs({ type: 'message:created', message: replyMessage! });
           finalError = endpointError;
+          outcome = 'error';
+          outcomeText = endpointError;
           replyMessage = this.repo.createMessage({
             sessionId: session.id,
             role: 'system',
@@ -486,11 +535,15 @@ export class SessionService extends EventEmitter {
     } catch (err) {
       finalStatus = 'error';
       finalError = err instanceof Error ? err.message : String(err);
+      outcome = 'error';
+      outcomeText = finalError;
       throw err;
     } finally {
+      if (mcp && mcpToken) mcp.tokens.revoke(mcpToken);
       if (this.running.get(session.id) === controller) this.running.delete(session.id);
       this.expireLive(liveIds);
       this.endAccountTurn(account.id, finalStatus, finalError);
+      this.emit('turn:end', { sessionId: session.id, outcome, text: outcomeText, accountId: account.id, model });
     }
   }
 

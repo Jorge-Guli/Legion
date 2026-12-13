@@ -12,6 +12,8 @@ export interface RunRequest {
   /** Herramientas que el usuario aprobó desde Legion para este turno. */
   grant?: string[];
   signal?: AbortSignal;
+  /** Servidor MCP de Legion (HTTP) que el CLI puede usar en este turno. Cada adapter lo traduce a su formato. */
+  mcp?: { name: 'legion'; url: string; token: string };
   /**
    * Si el CLI puede pausar el turno para preguntar (permiso, plan, pregunta), el adapter llama acá y espera
    * la respuesta del usuario. Un adapter que no lo soporta lo ignora y reporta las negaciones al final.

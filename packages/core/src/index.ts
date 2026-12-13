@@ -11,6 +11,7 @@ export * from './adapters/registry.js';
 export * from './services/prompt-builder.js';
 export * from './services/cli-commands.js';
 export * from './services/session-service.js';
+export * from './services/mcp-tokens.js';
 export * from './services/account-proxy.js';
 export * from './services/freellmapi-service.js';
 export * from './server/http-server.js';
@@ -25,6 +26,7 @@ import { SecretBox } from './security/crypto.js';
 import { createLegionHttpApp } from './server/http-server.js';
 import { AccountProxy, type AgentEndpointResolver } from './services/account-proxy.js';
 import { FreeLlmApiService, isFreeLlmApiAccount } from './services/freellmapi-service.js';
+import { McpTokens } from './services/mcp-tokens.js';
 import { SessionService, type SessionServiceOptions } from './services/session-service.js';
 
 export interface StartLegionCoreOptions {
@@ -73,8 +75,10 @@ export async function startLegionCore(options: StartLegionCoreOptions = {}) {
   const adapters = options.adapters ?? new AdapterRegistry({ qwen: new QwenAdapter({ home: join(dataDir, 'qwen') }) });
   // Clave efímera para el proxy de cuentas: solo la conocen este daemon y los CLIs que lanza.
   const proxyToken = randomBytes(24).toString('hex');
+  const mcpTokens = new McpTokens();
   const serviceOpts: SessionServiceOptions = {
     proxyToken,
+    mcp: { tokens: mcpTokens, url: () => (serviceOpts.apiBaseUrl ? `${serviceOpts.apiBaseUrl}/mcp` : null) },
     takeEndpointError: (key, since) => accountProxy.takeError(key, since),
   };
   const sessions = new SessionService(repo, adapters, serviceOpts);
@@ -101,6 +105,7 @@ export async function startLegionCore(options: StartLegionCoreOptions = {}) {
     accountProxy,
     adapters,
     sessions,
+    mcpTokens,
     app: httpApp.app,
     port: serverHandle.port,
     host: serverHandle.host,

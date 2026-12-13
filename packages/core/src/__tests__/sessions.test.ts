@@ -567,3 +567,97 @@ describe('Turno fallido de una cuenta con endpoint', () => {
     expect(repo.getAgent(account.id)).toMatchObject({ status: 'error', lastError: reason });
   });
 });
+
+describe('Sesiones: resultado del turno, MCP y turnos internos', () => {
+  async function outcomeOf(handler: Parameters<typeof boot>[0], permissionMode: 'plan' | 'auto' | 'bypass' = 'auto') {
+    const { core, ws } = await boot(handler);
+    try {
+      const [account] = core.repo.listAgents();
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id, permissionMode });
+      const events: Array<Record<string, unknown>> = [];
+      core.sessions.on('turn:end', (e) => events.push(e));
+      await core.sessions.send(session.id, { message: 'hacé algo' });
+      return { events, session, account };
+    } finally {
+      await core.close();
+    }
+  }
+
+  it('turn:end informa el resultado', async () => {
+    const ok = await outcomeOf(() => ({ text: 'listo' }));
+    expect(ok.events).toEqual([
+      { sessionId: ok.session.id, outcome: 'terminada', text: 'listo', accountId: ok.account.id, model: ok.account.model },
+    ]);
+    const limit = await outcomeOf(() => ({ text: '', exitCode: 1, rateLimited: true, errorMessage: 'Rate limit' }));
+    expect(limit.events[0]).toMatchObject({ outcome: 'limite', text: 'Rate limit' });
+    const error = await outcomeOf(() => ({ text: '', exitCode: 1, errorMessage: 'se rompió' }));
+    expect(error.events[0]).toMatchObject({ outcome: 'error', text: 'se rompió' });
+    const waiting = await outcomeOf(() => ({ text: '', deniedActions: ['Bash'] }), 'auto');
+    expect(waiting.events[0]).toMatchObject({ outcome: 'esperando' });
+  });
+
+  it('una sesión principal recibe mcp y el token muere con el turno', async () => {
+    let seen: { url: string; token: string; ctx: unknown } | undefined;
+    const holder: { core?: Awaited<ReturnType<typeof boot>>['core'] } = {};
+    const { core, ws } = await boot((req) => {
+      seen = { url: req.mcp!.url, token: req.mcp!.token, ctx: holder.core!.mcpTokens.resolve(req.mcp!.token) };
+      return { text: 'ok' };
+    });
+    holder.core = core;
+    try {
+      const [account] = core.repo.listAgents();
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      await core.sessions.send(session.id, { message: 'hola' });
+      expect(seen!.url.endsWith('/mcp')).toBe(true);
+      expect(seen!.ctx).toEqual({ sessionId: session.id, accountId: account.id });
+      expect(core.mcpTokens.resolve(seen!.token)).toBeNull();
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('una sesión hija no recibe mcp', async () => {
+    const { core, mock, ws } = await boot(() => ({ text: 'ok' }));
+    try {
+      const [account] = core.repo.listAgents();
+      const parent = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      const child = core.repo.createSession({ workspaceId: ws.id, accountId: account.id, parentSessionId: parent.id });
+      await core.sessions.send(child.id, { message: 'hola' });
+      expect(mock.calls[0].mcp).toBeUndefined();
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('enqueueInternal guarda el origen y antepone el contexto extra', async () => {
+    const { core, mock, ws } = await boot(() => ({ text: 'ok' }));
+    try {
+      const [account] = core.repo.listAgents();
+      const session = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      const { userMessage } = await core.sessions.enqueueInternal(session.id, 'la tarea', {
+        origin: 'parent_task',
+        extraContext: '[CONTEXTO EXTRA]',
+      });
+      expect(userMessage.origin).toBe('parent_task');
+      expect(mock.calls[0].prompt.startsWith('[CONTEXTO EXTRA]')).toBe(true);
+      expect(lastLine(mock.calls[0].prompt)).toBe('la tarea');
+      expect(core.sessions.isQueuedOrRunning(session.id)).toBe(false);
+    } finally {
+      await core.close();
+    }
+  });
+
+  it('no borra una sesión con hijas activas', async () => {
+    const { core, ws } = await boot(() => ({ text: 'ok' }));
+    try {
+      const [account] = core.repo.listAgents();
+      const parent = core.repo.createSession({ workspaceId: ws.id, accountId: account.id });
+      const child = core.repo.createSession({ workspaceId: ws.id, accountId: account.id, parentSessionId: parent.id, childStatus: 'corriendo' });
+      expect(() => core.sessions.deleteSession(parent.id)).toThrow('sesiones hijas trabajando');
+      core.repo.setChildStatus(child.id, 'terminada');
+      expect(core.sessions.deleteSession(parent.id)).toBe(true);
+    } finally {
+      await core.close();
+    }
+  });
+});
